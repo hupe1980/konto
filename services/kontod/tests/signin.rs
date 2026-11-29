@@ -671,6 +671,7 @@ async fn a_customer_session_reaches_only_its_routes() {
         "/v1/accounts/{account}/statement",
         "/v1/accounts/{account}/items",
         "/v1/bills/{number}",
+        "/v1/bills/{number}/document",
         "/v1/bills/{number}/html",
         "/v1/bills/{number}/pdf",
         "/v1/bills/{number}/xrechnung",

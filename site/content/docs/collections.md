@@ -24,6 +24,7 @@ sends its rules as `collection-terms@1`, and konto evaluates them exactly.
 | suspension | whether the engine suspends at all |
 | plan | the instalment ranges the law allows |
 | letter blocks | the texts every letter must carry |
+| legal basis | the norms the terms implement, as the law cites them |
 
 Public holidays differ per Land and are an input; konto keeps no calendar of law.
 
@@ -63,6 +64,9 @@ ranges, exact to the cent; earlier instalments carry any extra cent:
 
 ## In the service
 
-`POST /v1/accounts/{account}/collections/assess` takes the contracts with their terms,
-the date and the holidays, reads the account's open claims from the ledger and answers
-the assessment.
+`POST /v1/accounts/{account}/collections/assess` takes the contracts with their terms as
+`collection-terms@1` documents, the date and the holidays, reads the account's open
+claims from the ledger and answers the assessment. konto counts only claims that are due
+and only claims from bills, so the profile's `not_yet_due` and `advance_payment`
+exclusions always hold; an exclusion or a currency konto does not evaluate is refused
+(`unknown_terms`).

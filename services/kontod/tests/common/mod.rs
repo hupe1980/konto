@@ -40,8 +40,7 @@ fn day_before(date: &str) -> String {
     konto_core::day::format(d)
 }
 
-/// The household charges as their producers would deliver them: `rated-charge@1`. The
-/// December correction arrives as an ordinary January credit (the profile has no `corrects`).
+/// The household charges as their producers would deliver them: `rated-charge@1`.
 pub fn rated() -> Value {
     let charges = request()["charges"].as_array().unwrap().clone();
     json!(
@@ -49,7 +48,8 @@ pub fn rated() -> Value {
             .iter()
             .map(|c| {
                 let amount = &c["amount"];
-                let net = if amount["kind"] == "metered" {
+                let metered = amount["kind"] == "metered";
+                let net = if metered {
                     let q: rust_decimal::Decimal =
                         amount["quantity"].as_str().unwrap().parse().unwrap();
                     let p: rust_decimal::Decimal =
@@ -58,21 +58,60 @@ pub fn rated() -> Value {
                 } else {
                     amount["net"].as_str().unwrap().to_owned()
                 };
-                let scale = net.split_once('.').map_or(0, |(_, f)| f.len());
+                let scale = |v: &str| v.split_once('.').map_or(0, |(_, f)| f.len());
                 let rate: rust_decimal::Decimal =
                     c["vat"]["rate"].as_str().unwrap().parse().unwrap();
-                json!({
+                let mut doc = json!({
                     "profile": "rated-charge@1",
                     "client_reference": c["id"],
                     "source_reference": c["contract"],
                     "product": c["product"],
                     "section": c["section"],
-                    "service_period": { "from": "2027-01-01", "to": day_before("2027-02-01") },
-                    "net_amount": { "currency": "EUR", "value": net, "scale": scale },
+                    "service_period": { "from": "2027-01-01", "to": day_before("2027-02-01"), "zone": "Europe/Berlin" },
+                    "net_amount": { "currency": "EUR", "value": net, "scale": scale(&net) },
                     "tax_category": "S",
                     "tax_rate": (rate / rust_decimal::Decimal::ONE_HUNDRED).normalize().to_string(),
                     "description": c["description"],
                     "rating_evidence_digest": format!("sha256:{}", c["evidence"].as_str().unwrap()),
+                });
+                if metered {
+                    let price = amount["unit_price"].as_str().unwrap();
+                    doc["quantity"] = json!({ "value": amount["quantity"], "unit": amount["unit"] });
+                    doc["unit_price"] = json!({ "currency": "EUR", "value": price, "scale": scale(price) });
+                }
+                if let Some(corrects) = c.get("corrects") {
+                    doc["corrects"] = corrects.clone();
+                }
+                doc
+            })
+            .collect::<Vec<_>>()
+    )
+}
+
+/// The household's sections as their producers would deliver them: `bill-section@1`, one
+/// per contract.
+pub fn sections() -> Value {
+    let charges = request()["charges"].as_array().unwrap().clone();
+    json!(
+        request()["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                let contract = charges
+                    .iter()
+                    .find(|c| c["section"] == s["key"])
+                    .map(|c| c["contract"].clone())
+                    .unwrap();
+                json!({
+                    "profile": "bill-section@1",
+                    "key": s["key"],
+                    "producer": s["producer"],
+                    "contract": contract,
+                    "ordinal": s["ordinal"],
+                    "title": s["title"],
+                    "legal_basis": ["§ 40 EnWG"],
+                    "blocks": s["blocks"],
                 })
             })
             .collect::<Vec<_>>()
@@ -85,7 +124,12 @@ pub fn december_charges() -> Value {
     for c in charges.as_array_mut().unwrap() {
         let reference = format!("{}-dez", c["client_reference"].as_str().unwrap());
         c["client_reference"] = json!(reference);
-        c["service_period"] = json!({ "from": "2026-12-01", "to": "2026-12-31" });
+        c["service_period"] =
+            json!({ "from": "2026-12-01", "to": "2026-12-31", "zone": "Europe/Berlin" });
+        // At nine tenths the net is no longer quantity times price.
+        let doc = c.as_object_mut().unwrap();
+        doc.remove("quantity");
+        doc.remove("unit_price");
         let text = c["description"]
             .as_str()
             .unwrap()
@@ -119,7 +163,7 @@ pub async fn seal_december(app: &Router) -> Value {
         TOKEN_P,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": request()["sections"] })),
+        Some(&json!({ "sections": sections() })),
     )
     .await;
     let review = ok(
@@ -145,14 +189,36 @@ pub fn january() -> Value {
     json!({ "period": { "start": "2027-01-01", "end": "2027-02-01" }, "issue_date": "2027-02-03", "due_date": "2027-02-17" })
 }
 
+/// The household's contracts for an assessment, the terms as `collection-terms@1`.
 pub fn contracts() -> Value {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../crates/konto-collect/tests/fixtures/account.json"
     ))
     .unwrap();
+    let euro = |v: &Value| json!({ "currency": "EUR", "value": v, "scale": v.as_str().unwrap().split_once('.').map_or(0, |(_, f)| f.len()) });
     let mut contracts = fixture["contracts"].clone();
     for c in contracts.as_array_mut().unwrap() {
-        c.as_object_mut().unwrap().remove("letters");
+        let c = c.as_object_mut().unwrap();
+        c.remove("letters");
+        let t = c["terms"].as_object_mut().unwrap();
+        t.insert("profile".into(), json!("collection-terms@1"));
+        t.entry("legal_basis")
+            .or_insert(json!(["§ 19 Abs. 2 StromGVV"]));
+        t.entry("announcement_lead")
+            .or_insert(json!({ "days": 8, "unit": "working_days" }));
+        let at_least = t["minimum"]["at_least"].clone();
+        t["minimum"]["at_least"] = euro(&at_least);
+        if let Some(ranges) = t
+            .get_mut("plan")
+            .and_then(|p| p.get_mut("ranges"))
+            .and_then(Value::as_array_mut)
+        {
+            for r in ranges {
+                if let Some(above) = r.get("above").cloned() {
+                    r["above"] = euro(&above);
+                }
+            }
+        }
     }
     contracts
 }
@@ -386,7 +452,7 @@ async fn deliver_household(app: &Router) {
         TOKEN_P,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": request()["sections"] })),
+        Some(&json!({ "sections": sections() })),
     )
     .await;
     for payment in request()["payments"].as_array().unwrap() {

@@ -69,6 +69,10 @@
 
   for s in d.sections {
     heading(level: 2, s.title)
+    if s.facts.len() > 0 {
+      grid(columns: (auto, 1fr), column-gutter: 1em, row-gutter: 0.3em,
+        ..s.facts.map(f => (text(size: 8.5pt, fill: muted, f.at(0)), text(size: 8.5pt, f.at(1)))).flatten())
+    }
     for b in s.blocks { block(above: 0.35em, below: 0.35em, text(size: 8.5pt, fill: muted, b)) }
     table(
       // The same widths in every section, so amounts line up from table to table.

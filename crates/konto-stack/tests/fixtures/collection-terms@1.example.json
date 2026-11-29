@@ -1,0 +1,28 @@
+{
+  "profile": "collection-terms@1",
+  "contract": "mako:vertrag/V-77",
+  "producer": "mako",
+  "title": "Strom",
+  "claim_nature": "civil",
+  "minimum": {
+    "at_least": { "currency": "EUR", "value": "100", "scale": 0 },
+    "instalment_multiple": "2",
+    "annual_fraction": "0.1666666667"
+  },
+  "excluded": ["disputed", "in_plan", "in_dispute_procedure", "paused"],
+  "threat_lead": { "days": 28, "unit": "calendar_days" },
+  "announcement_lead": { "days": 8, "unit": "working_days" },
+  "suspension": true,
+  "plan": {
+    "ranges": [
+      { "min_months": 6, "max_months": 18 },
+      { "above": { "currency": "EUR", "value": "300", "scale": 0 }, "min_months": 12, "max_months": 24 }
+    ],
+    "interest_free": true
+  },
+  "blocks": {
+    "threat": [ { "id": "einwand", "text": "Sie können Einwände gegen die Forderung erheben und eine Abwendungsvereinbarung verlangen." } ],
+    "announcement": []
+  },
+  "legal_basis": ["§ 19 Abs. 2 StromGVV", "§ 41f EnWG", "§ 41g EnWG"]
+}

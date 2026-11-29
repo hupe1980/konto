@@ -204,9 +204,11 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
           </tfoot>
         </table>
       </section>
-      <p className="text-sm break-all text-text-2">
-        Prüfsumme (SHA-256) <code className="font-mono">{bill.digest}</code>
-      </p>
+      {answer.digest && (
+        <p className="text-sm break-all text-text-2">
+          Prüfsumme <code className="font-mono">{answer.digest}</code>
+        </p>
+      )}
     </article>
   );
 }

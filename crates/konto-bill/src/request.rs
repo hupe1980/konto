@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-use crate::charge::{Charge, ChargeAmount, PaymentReceived, Section, VatTreatment};
+use crate::charge::{Charge, ChargeAmount, Exemption, PaymentReceived, Section, VatTreatment};
 use crate::party::{Buyer, Seller};
 
 /// At most this many charges on one bill.
@@ -123,6 +123,14 @@ impl BillRequest {
             for block in &section.blocks {
                 text("Textbaustein", &block.id)?;
                 text("Textbaustein", &block.text)?;
+            }
+            for fact in &section.facts {
+                for value in [&fact.id, &fact.label, &fact.value] {
+                    text("Angabe", value)?;
+                }
+            }
+            for norm in &section.legal_basis {
+                text("Rechtsgrundlage", norm)?;
             }
             if !keys.insert(&section.key) {
                 return Err(duplicate("Abschnitt", section.key.as_str()));
@@ -257,12 +265,41 @@ impl Charge {
                 ),
             )
             .about(about())),
-            VatTreatment::Exempt { reason } | VatTreatment::ReverseCharge { reason } => {
-                text("Steuerbefreiungsgrund", reason).map_err(|r| r.about(about()))
+            VatTreatment::Exempt { exemption } | VatTreatment::ReverseCharge { exemption } => {
+                exemption_ok(exemption).map_err(|r| r.about(about()))
             }
             VatTreatment::Standard { .. } | VatTreatment::ZeroRated => Ok(()),
         }
     }
+}
+
+/// A reason in words, a VATEX code, or both.
+fn exemption_ok(e: &Exemption) -> Result<(), Refusal> {
+    if let Some(t) = &e.text {
+        text("Steuerbefreiungsgrund", t)?;
+    }
+    if let Some(code) = &e.code {
+        let vatex = code.len() <= 32
+            && code.strip_prefix("VATEX-").is_some_and(|rest| {
+                !rest.is_empty()
+                    && rest
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-')
+            });
+        if !vatex {
+            return Err(Refusal::new(
+                RefusalKind::InvalidText,
+                format!("{code} ist kein Code der VATEX-Liste."),
+            ));
+        }
+    }
+    if e.text.is_none() && e.code.is_none() {
+        return Err(Refusal::new(
+            RefusalKind::InvalidText,
+            "Eine steuerfreie Position braucht einen Befreiungsgrund oder einen VATEX-Code.",
+        ));
+    }
+    Ok(())
 }
 
 fn duplicate(what: &str, id: &str) -> Refusal {

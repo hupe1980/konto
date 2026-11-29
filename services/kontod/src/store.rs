@@ -20,30 +20,45 @@ pub struct Migration {
 
 /// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. A released migration is
 /// never edited: a change to the schema is a new migration at the end.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "the tables of kontod 0.1",
-    // `IF NOT EXISTS` adopts a database created before versioning.
-    statements: &[
-        "CREATE TABLE IF NOT EXISTS tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
-        "CREATE TABLE IF NOT EXISTS series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
-        "CREATE TABLE IF NOT EXISTS bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, number))",
-        "CREATE TABLE IF NOT EXISTS used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, PRIMARY KEY (creditor, reference))",
-        "CREATE TABLE IF NOT EXISTS sections (creditor TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, key))",
-        "CREATE TABLE IF NOT EXISTS payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
-        "CREATE TABLE IF NOT EXISTS holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY (creditor, account))",
-        "CREATE TABLE IF NOT EXISTS deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
-        "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
-        "CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, creditor TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, ends TEXT, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, expires BIGINT NOT NULL, ended_by TEXT, ended BIGINT)",
-        "CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, person TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, ends TEXT, granted_by TEXT NOT NULL, granted BIGINT NOT NULL, name TEXT NOT NULL, revoked_by TEXT, revoked BIGINT)",
-        "CREATE TABLE IF NOT EXISTS ceremonies (id TEXT PRIMARY KEY, kind TEXT NOT NULL, invitation TEXT, state TEXT NOT NULL, expires BIGINT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, passkey TEXT NOT NULL, expires BIGINT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, reference))",
-        "CREATE TABLE IF NOT EXISTS account_changes (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, at BIGINT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, account, seq))",
-    ],
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        name: "the tables of kontod 0.1",
+        // `IF NOT EXISTS` adopts a database created before versioning.
+        statements: &[
+            "CREATE TABLE IF NOT EXISTS tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
+            "CREATE TABLE IF NOT EXISTS series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
+            "CREATE TABLE IF NOT EXISTS bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, number))",
+            "CREATE TABLE IF NOT EXISTS used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, PRIMARY KEY (creditor, reference))",
+            "CREATE TABLE IF NOT EXISTS sections (creditor TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, key))",
+            "CREATE TABLE IF NOT EXISTS payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
+            "CREATE TABLE IF NOT EXISTS holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY (creditor, account))",
+            "CREATE TABLE IF NOT EXISTS deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
+            "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
+            "CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, creditor TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, ends TEXT, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, expires BIGINT NOT NULL, ended_by TEXT, ended BIGINT)",
+            "CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, person TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, ends TEXT, granted_by TEXT NOT NULL, granted BIGINT NOT NULL, name TEXT NOT NULL, revoked_by TEXT, revoked BIGINT)",
+            "CREATE TABLE IF NOT EXISTS ceremonies (id TEXT PRIMARY KEY, kind TEXT NOT NULL, invitation TEXT, state TEXT NOT NULL, expires BIGINT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, passkey TEXT NOT NULL, expires BIGINT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, reference))",
+            "CREATE TABLE IF NOT EXISTS account_changes (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, at BIGINT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, account, seq))",
+        ],
+    },
+    Migration {
+        name: "sections per contract with their digest; the zone of charges and bills",
+        statements: &[
+            // Sections were per key; a section's facts belong to one contract, so engines
+            // deliver their sections again after this migration.
+            "DROP TABLE sections",
+            "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
+            "ALTER TABLE charges ADD COLUMN zone TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE bills ADD COLUMN stack TEXT NOT NULL DEFAULT '{}'",
+            "CREATE TABLE erasures (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, document TEXT NOT NULL, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+            "CREATE TABLE erasure_confirmations (creditor TEXT NOT NULL, erasure TEXT NOT NULL, consumer TEXT NOT NULL, document TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, erasure, consumer))",
+        ],
+    },
+];
 
 /// The schema version this kontod writes and reads.
 #[expect(
@@ -57,7 +72,7 @@ const MIGRATIONS_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 19] = [
+pub const TABLES: [&str; 21] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -77,6 +92,8 @@ pub const TABLES: [&str; 19] = [
     "sessions",
     "mandates",
     "account_changes",
+    "erasures",
+    "erasure_confirmations",
 ];
 
 /// Why the database cannot be used.
@@ -207,8 +224,8 @@ pub struct Write {
     pub actor: String,
     /// `(series, previous, next)`: a compare-and-set on the series.
     pub series: Option<(String, u64, u64)>,
-    /// `(number, account, digest, body)` of a sealed bill.
-    pub bill: Option<(String, String, String, String)>,
+    /// A sealed bill.
+    pub bill: Option<BillRow>,
     /// `(review id, action)` of the confirmed review.
     pub review: Option<(String, String)>,
     /// `(id, account, body)` of a received payment.
@@ -217,6 +234,34 @@ pub struct Write {
     pub billed: Option<(String, Vec<String>)>,
     /// The sealed bill's delivery, queued with the seal.
     pub delivery: Option<Delivery>,
+}
+
+/// A sealed bill as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillRow {
+    /// Its number.
+    pub number: String,
+    /// The contract account.
+    pub account: String,
+    /// konto's digest of the bill.
+    pub digest: String,
+    /// The bill as JSON.
+    pub body: String,
+    /// What the stack's `bill@1` needs beyond the bill: the zone and the section digests.
+    pub stack: String,
+}
+
+/// One received charge, with the zone its dates are in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChargeRow {
+    /// The producer's reference.
+    pub reference: String,
+    /// The contract account.
+    pub account: String,
+    /// konto's charge as JSON.
+    pub body: String,
+    /// The IANA zone of its service period.
+    pub zone: String,
 }
 
 /// One sealed bill on its way to the customer.
@@ -294,17 +339,18 @@ fn uint(value: i64) -> u64 {
 async fn keep_bill(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     w: &Write,
-    (number, account, digest, body): &(String, String, String, String),
+    row: &BillRow,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO bills (creditor, number, account, seq, digest, body) VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO bills (creditor, number, account, seq, digest, body, stack) VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(&w.creditor)
-    .bind(number)
-    .bind(account)
+    .bind(&row.number)
+    .bind(&row.account)
     .bind(int(w.seq))
-    .bind(digest)
-    .bind(body)
+    .bind(&row.digest)
+    .bind(&row.body)
+    .bind(&row.stack)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -428,6 +474,24 @@ impl Store {
     /// The database's error.
     pub async fn bill(&self, creditor: &str, number: &str) -> Result<Option<String>, sqlx::Error> {
         let row = sqlx::query("SELECT body FROM bills WHERE creditor = $1 AND number = $2")
+            .bind(creditor)
+            .bind(number)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| r.get(0)))
+    }
+
+    /// A sealed bill's stack context as JSON: the zone and the section digests.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn bill_stack(
+        &self,
+        creditor: &str,
+        number: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let row = sqlx::query("SELECT stack FROM bills WHERE creditor = $1 AND number = $2")
             .bind(creditor)
             .bind(number)
             .fetch_optional(&self.pool)
@@ -588,29 +652,34 @@ impl Store {
     pub async fn put_charges(
         &self,
         creditor: &str,
-        account: &str,
-        charges: &[(String, String)],
+        charges: &[ChargeRow],
     ) -> Result<(usize, usize), ChargeError> {
         let db = ChargeError::Database;
         let mut tx = self.pool.begin().await.map_err(db)?;
         let (mut received, mut replayed) = (0, 0);
-        for (reference, body) in charges {
-            let stored =
-                sqlx::query("SELECT body FROM charges WHERE creditor = $1 AND reference = $2")
-                    .bind(creditor)
-                    .bind(reference)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?;
+        for c in charges {
+            let stored = sqlx::query(
+                "SELECT body, zone FROM charges WHERE creditor = $1 AND reference = $2",
+            )
+            .bind(creditor)
+            .bind(&c.reference)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
             match stored {
-                Some(row) if row.get::<String, _>(0) == *body => replayed += 1,
-                Some(_) => return Err(ChargeError::Changed(reference.clone())),
+                Some(row)
+                    if row.get::<String, _>(0) == c.body && row.get::<String, _>(1) == c.zone =>
+                {
+                    replayed += 1;
+                }
+                Some(_) => return Err(ChargeError::Changed(c.reference.clone())),
                 None => {
-                    sqlx::query("INSERT INTO charges (creditor, reference, account, body) VALUES ($1, $2, $3, $4)")
+                    sqlx::query("INSERT INTO charges (creditor, reference, account, body, zone) VALUES ($1, $2, $3, $4, $5)")
                         .bind(creditor)
-                        .bind(reference)
-                        .bind(account)
-                        .bind(body)
+                        .bind(&c.reference)
+                        .bind(&c.account)
+                        .bind(&c.body)
+                        .bind(&c.zone)
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
@@ -622,7 +691,8 @@ impl Store {
         Ok((received, replayed))
     }
 
-    /// Store sections `(key, body)`, replacing earlier deliveries of the same keys.
+    /// Store sections `(contract, key, body, digest)`, each replacing the contract's earlier
+    /// section of that key.
     ///
     /// # Errors
     ///
@@ -630,26 +700,29 @@ impl Store {
     pub async fn put_sections(
         &self,
         creditor: &str,
-        sections: &[(String, String)],
+        sections: &[(String, String, String, String)],
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        for (key, body) in sections {
-            sqlx::query("DELETE FROM sections WHERE creditor = $1 AND key = $2")
+        for (contract, key, body, digest) in sections {
+            sqlx::query("DELETE FROM sections WHERE creditor = $1 AND contract = $2 AND key = $3")
                 .bind(creditor)
+                .bind(contract)
                 .bind(key)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("INSERT INTO sections (creditor, key, body) VALUES ($1, $2, $3)")
+            sqlx::query("INSERT INTO sections (creditor, contract, key, body, digest) VALUES ($1, $2, $3, $4, $5)")
                 .bind(creditor)
+                .bind(contract)
                 .bind(key)
                 .bind(body)
+                .bind(digest)
                 .execute(&mut *tx)
                 .await?;
         }
         tx.commit().await
     }
 
-    /// The bodies of `account`'s open charges, by reference.
+    /// The bodies and zones of `account`'s charges not yet billed.
     ///
     /// # Errors
     ///
@@ -658,22 +731,34 @@ impl Store {
         &self,
         creditor: &str,
         account: &str,
-    ) -> Result<Vec<String>, sqlx::Error> {
-        Self::bodies(sqlx::query("SELECT body FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL ORDER BY reference").bind(creditor).bind(account).fetch_all(&self.pool).await?)
+    ) -> Result<Vec<(String, String)>, sqlx::Error> {
+        let rows = sqlx::query("SELECT body, zone FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL ORDER BY reference")
+            .bind(creditor)
+            .bind(account)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
     }
 
-    /// The bodies of the creditor's sections.
+    /// A contract's sections: `(key, body, digest)`.
     ///
     /// # Errors
     ///
     /// The database's error.
-    pub async fn sections(&self, creditor: &str) -> Result<Vec<String>, sqlx::Error> {
-        Self::bodies(
-            sqlx::query("SELECT body FROM sections WHERE creditor = $1 ORDER BY key")
-                .bind(creditor)
-                .fetch_all(&self.pool)
-                .await?,
-        )
+    pub async fn sections_of(
+        &self,
+        creditor: &str,
+        contract: &str,
+    ) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+        let rows = sqlx::query("SELECT key, body, digest FROM sections WHERE creditor = $1 AND contract = $2 ORDER BY key")
+            .bind(creditor)
+            .bind(contract)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect())
     }
 
     /// The bodies of `account`'s received payments.
@@ -1681,6 +1766,172 @@ impl Store {
                 body: r.get(3),
             })
             .collect())
+    }
+}
+
+/// What an erasure removes and records, in one transaction.
+#[derive(Debug, Clone)]
+pub struct Erasure {
+    /// Its id, the id of the `erasure@1` konto emits.
+    pub id: String,
+    /// The contract account.
+    pub account: String,
+    /// The `erasure@1` document.
+    pub document: String,
+    /// When, in Unix seconds.
+    pub at: i64,
+}
+
+impl Store {
+    /// The bodies of every charge ever received for `account`, billed or not.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn charges_ever(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        Self::bodies(
+            sqlx::query(
+                "SELECT body FROM charges WHERE creditor = $1 AND account = $2 ORDER BY reference",
+            )
+            .bind(creditor)
+            .bind(account)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    /// Erase an account's personal data that no law requires konto to keep: the holder and
+    /// delivery choice, mandates, the change log, unbilled charges, pending invitations and
+    /// grants, and the sign-in of every person left without a grant. Sealed bills, their
+    /// deliveries, payments and the books stay. Records the `erasure@1` document.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn erase(&self, creditor: &str, e: &Erasure) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let account = e.account.as_str();
+        for statement in [
+            "DELETE FROM holders WHERE creditor = $1 AND account = $2",
+            "DELETE FROM mandates WHERE creditor = $1 AND account = $2",
+            "DELETE FROM account_changes WHERE creditor = $1 AND account = $2",
+            "DELETE FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL",
+            "DELETE FROM invitations WHERE creditor = $1 AND account = $2",
+        ] {
+            sqlx::query(statement)
+                .bind(creditor)
+                .bind(account)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let people: Vec<String> =
+            sqlx::query("SELECT DISTINCT person FROM grants WHERE creditor = $1 AND account = $2")
+                .bind(creditor)
+                .bind(account)
+                .fetch_all(&mut *tx)
+                .await?
+                .iter()
+                .map(|r| r.get(0))
+                .collect();
+        sqlx::query("DELETE FROM grants WHERE creditor = $1 AND account = $2")
+            .bind(creditor)
+            .bind(account)
+            .execute(&mut *tx)
+            .await?;
+        for person in &people {
+            let left: i64 = sqlx::query("SELECT COUNT(*) FROM grants WHERE person = $1")
+                .bind(person)
+                .fetch_one(&mut *tx)
+                .await?
+                .get(0);
+            if left == 0 {
+                for statement in [
+                    "DELETE FROM sessions WHERE person = $1",
+                    "DELETE FROM passkeys WHERE person = $1",
+                    "DELETE FROM people WHERE id = $1",
+                ] {
+                    sqlx::query(statement)
+                        .bind(person)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+        }
+        sqlx::query(
+            "INSERT INTO erasures (creditor, id, account, document, created) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(creditor)
+        .bind(&e.id)
+        .bind(account)
+        .bind(&e.document)
+        .bind(e.at)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+
+    /// An erasure's document and its confirmations, by consumer.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn erasure(
+        &self,
+        creditor: &str,
+        id: &str,
+    ) -> Result<Option<(String, Vec<String>)>, sqlx::Error> {
+        let Some(row) =
+            sqlx::query("SELECT document FROM erasures WHERE creditor = $1 AND id = $2")
+                .bind(creditor)
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+        else {
+            return Ok(None);
+        };
+        let confirmations = Self::bodies(
+            sqlx::query("SELECT document FROM erasure_confirmations WHERE creditor = $1 AND erasure = $2 ORDER BY consumer")
+                .bind(creditor)
+                .bind(id)
+                .fetch_all(&self.pool)
+                .await?,
+        )?;
+        Ok(Some((row.get(0), confirmations)))
+    }
+
+    /// Record a consumer's confirmation `(erasure, consumer, document, at)`, replacing its
+    /// earlier one.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn confirm_erasure(
+        &self,
+        creditor: &str,
+        (erasure, consumer, document, at): (&str, &str, &str, i64),
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "DELETE FROM erasure_confirmations WHERE creditor = $1 AND erasure = $2 AND consumer = $3",
+        )
+        .bind(creditor)
+        .bind(erasure)
+        .bind(consumer)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO erasure_confirmations (creditor, erasure, consumer, document, received) VALUES ($1, $2, $3, $4, $5)")
+            .bind(creditor)
+            .bind(erasure)
+            .bind(consumer)
+            .bind(document)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
     }
 }
 

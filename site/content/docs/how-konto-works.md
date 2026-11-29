@@ -28,15 +28,21 @@ konto priced charges and the bill section its law requires. konto places that se
 and never edits it, so it never needs to know what a Konzessionsabgabe or a
 Sperrandrohung is.
 
-## The two contracts between engine and konto
+## The contracts between engine and konto
 
-| Contract | From the engine | konto does |
+konto meets the engines through the Open Utility Stack's profiles only:
+
+| Profile | Direction | Carries |
 |---|---|---|
-| `rated-charge@1` | one priced charge: contract, product, service period, net amount, VAT category and rate, description, evidence digest | holds it in the account's inbox until a bill takes it |
-| `collection-terms@1` | per contract: minimum arrears, excluded claim states, leads, whether it suspends, plan ranges, required letter texts | evaluates the terms exactly and interprets nothing |
+| `rated-charge@1` | engine → konto | one priced line: contract, product, service period with its zone, net amount, quantity and unit price, VAT category, rate and exemption, the line it corrects, evidence digest |
+| `bill-section@1` | engine → konto | per contract: the section's title, the norms it implements, its mandatory figures and texts |
+| `collection-terms@1` | engine → konto | per contract: minimum arrears, exclusions, leads, whether it suspends, plan ranges, letter texts, legal basis |
+| `bill@1` | konto → anyone | the sealed bill, with the stack's digest |
+| `erasure@1` | konto → engines | an erased account, with every engine contract it had |
 
-Because the contracts are the only coupling, either side can be replaced: a utility can
-keep its existing billing system and send the same charges.
+The published crates know konto's own types only; `konto-stack`, which only kontod uses,
+maps the profiles onto them. Because the profiles are the only coupling, either side can
+be replaced: a utility can keep its existing billing system and send the same charges.
 
 ## The pieces
 
@@ -48,7 +54,8 @@ keep its existing billing system and send the same charges.
 | `konto-collect` | evaluates collection terms, proposes and decides, plans instalments |
 | `konto-render` | XRechnung, the PDF, the HTML bill and the delivery notice |
 | `konto` | the command line: check, render and compare bills offline (`cargo install konto`) |
-| `kontod` | the HTTP service: tenancy, persistence, roles, customer sign-in, the charge inbox, delivery |
+| `konto-stack` | the stack's profiles mapped onto konto's types, and the stack's digest; not published |
+| `kontod` | the HTTP service: tenancy, persistence, roles, customer sign-in, the charge inbox, delivery, erasure |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 
 The crates are **pure**: no clock, no network, no files, no randomness and no

@@ -51,6 +51,7 @@ named `R-2027-000001-xrechnung.xml` or `R-2027-000001-en16931.xml`.
 | Specification (BT-24) | `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`, or `urn:cen.eu:en16931:2017` |
 | Business process (BT-23) | the Peppol billing process (XRechnung) |
 | Buyer electronic address (BT-49) | the e-mail address, or the Leitweg-ID |
+| Exemption (BT-120, BT-121) | for an exempt or reverse-charge line: its reason, its VATEX code, or both |
 | Buyer reference (BT-10) | the Leitweg-ID of a public buyer, otherwise the contract account |
 | Payment means | 59 SEPA direct debit with mandate and creditor identifier, or 58 credit transfer |
 

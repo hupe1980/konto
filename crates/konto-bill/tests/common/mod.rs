@@ -40,6 +40,8 @@ pub fn section(key: &str, ordinal: u32, title: &str) -> Section {
         ordinal,
         title: title.into(),
         blocks: vec![],
+        facts: vec![],
+        legal_basis: vec![],
     }
 }
 

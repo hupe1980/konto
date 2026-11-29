@@ -130,7 +130,7 @@ async fn seal_fibre(api: &Router) {
         Some(&json!({ "account": FIBRE_ACCOUNT, "charges": charges })),
     )
     .await;
-    let sections: Vec<serde_json::Value> = common::request()["sections"]
+    let sections: Vec<serde_json::Value> = common::sections()
         .as_array()
         .into_iter()
         .flatten()

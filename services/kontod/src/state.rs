@@ -172,6 +172,8 @@ pub struct Inner {
     pub clock: Arc<dyn Clock>,
     /// Customer sign-in, when an origin is configured.
     pub signin: Option<Signin>,
+    /// Where the contract engines reach kontod.
+    pub public_url: Option<String>,
     tenants: Mutex<HashMap<CreditorId, Arc<Mutex<Tenant>>>>,
 }
 
@@ -225,6 +227,7 @@ impl AppState {
             sellers: config.sellers,
             clock,
             signin,
+            public_url: config.public_url,
             tenants: Mutex::new(HashMap::new()),
         }))
     }

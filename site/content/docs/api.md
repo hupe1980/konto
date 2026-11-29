@@ -22,6 +22,10 @@ it, and this page, equal to the router.
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
 | `POST /v1/bills/preview` | producer, clerk | preview an explicit bill request |
 | `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict |
+| `GET /v1/bills/{number}/document` | clerk, portal, customer | the sealed bill as the stack's `bill@1` document |
+| `POST /v1/accounts/{account}/erasure` | clerk | erase the account's personal data that no law requires konto to keep; answers the `erasure@1` to emit |
+| `GET /v1/erasures/{id}` | clerk | an erasure and the engines' confirmations |
+| `POST /v1/erasures/{id}/confirmations` | producer, clerk | an engine confirms it erased its copies |
 | `GET /v1/bills/{number}/xrechnung` | clerk, courier, portal, customer | the XRechnung, `?syntax=cii` (default) or `ubl` |
 | `GET /v1/bills/{number}/html` | clerk, portal, customer | the German HTML bill |
 | `GET /v1/bills/{number}/pdf` | clerk, courier, portal, customer | the PDF with the e-invoice embedded |

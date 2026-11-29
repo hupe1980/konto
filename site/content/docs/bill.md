@@ -40,9 +40,16 @@ nothing is sealed.
 
 ## The digest
 
-The digest is SHA-256 over a canonical encoding of the status, the number, every input
-and every result. The encoding is published so the digest can be recomputed in any
-language:
+A bill's digest is the Open Utility Stack's: SHA-256 over the RFC 8785 (JSON
+Canonicalization Scheme) form of the bill as a `bill@1` document, written `sha256:<hex>`.
+Anyone recomputes it with a JCS library and no konto code. kontod serves the document at
+`GET /v1/bills/{number}/document`, names its digest in `GET /v1/bills/{number}`, and the
+portal shows it as the Prüfsumme. The household bill in
+`crates/konto-bill/tests/fixtures/household.json` is the stack's `bill@1` example; its
+digest is `sha256:29910f2fa36bb69a2f419edfead0be64622d9ae4b4153b5d261c1a0787555e23`.
+
+Inside, `konto-bill` seals each bill with its own encoding, so the crate needs no
+knowledge of the stack. „Rechnung nachrechnen“ checks that seal:
 
 | Value | Bytes |
 |---|---|
@@ -55,10 +62,6 @@ language:
 | option | `0x00` for none; `0x01` then the value |
 | list | u64 big-endian count, then each element |
 | digest | its 32 raw bytes |
-
-Length prefixes and domain tags make every encoding unambiguous: no two different bills
-give the same bytes. The household bill in `crates/konto-bill/tests/fixtures/household.json`
-is the test vector.
 
 A digest proves that the bill is consistent, not who issued it: anyone who changes a bill
 can compute a new digest. Who issued a bill follows from where it came from, the

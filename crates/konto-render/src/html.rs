@@ -42,6 +42,10 @@ h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; }
 .due .amount { font-size: 1.6rem; margin: 0; }
 .due p { margin: .25rem 0; }
 .block { color: var(--muted); font-size: .9rem; margin: .25rem 0; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1rem; margin: .5rem 0; font-size: .9rem; }
+.facts div { display: contents; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 thead th { font-size: .8rem; color: var(--muted); font-weight: 600; }
@@ -112,6 +116,18 @@ fn sections_html(v: &View) -> String {
             r#"<section aria-labelledby="s-{key}"><h2 id="s-{key}">{title}</h2>"#,
             key = escape(&section.key)
         );
+        if !section.facts.is_empty() {
+            out.push_str(r#"<dl class="facts">"#);
+            for (label, value) in &section.facts {
+                let _ = write!(
+                    out,
+                    "<div><dt>{}</dt><dd>{}</dd></div>",
+                    escape(label),
+                    escape(value)
+                );
+            }
+            out.push_str("</dl>");
+        }
         for block in &section.blocks {
             let _ = write!(out, r#"<p class="block">{}</p>"#, escape(block));
         }

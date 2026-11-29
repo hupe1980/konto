@@ -1,6 +1,6 @@
 +++
 title = "Deliver charges"
-description = "Send rated-charge@1 documents and bill sections to kontod, then preview, review and confirm the bill konto assembles from them."
+description = "Send rated-charge@1 and bill-section@1 documents to kontod, then preview, review and confirm the bill konto assembles from them."
 weight = 75
 
 [extra]
@@ -9,25 +9,26 @@ topic = "Run kontod"
 
 An engine reports what it rated; konto assembles the bill. The engine needs a token with
 the role `producer`.
-
 ## Send charges
 
-Each charge is a `rated-charge@1` document. The account it belongs to comes with the
-delivery:
+Each charge is a `rated-charge@1` document, the Open Utility Stack's profile for one rated
+line. Its account is the document's `account`, or else the delivery's:
 
 ```sh
 curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   -d '{"account":"VK-1000123","charges":[{
         "profile": "rated-charge@1",
-        "client_reference": "strom-2027-01-grund",
+        "client_reference": "strom-2027-01-arbeit",
         "source_reference": "mako:vertrag/V-77",
-        "product": "strom-grundpreis",
+        "product": "strom-arbeitspreis",
         "section": "strom",
-        "service_period": { "from": "2027-01-01", "to": "2027-01-31" },
-        "net_amount": { "currency": "EUR", "value": "12.50", "scale": 2 },
+        "service_period": { "from": "2027-01-01", "to": "2027-01-31", "zone": "Europe/Berlin" },
+        "net_amount": { "currency": "EUR", "value": "97.4688", "scale": 4 },
+        "quantity": { "value": "312.4", "unit": "KWH" },
+        "unit_price": { "currency": "EUR", "value": "0.3120", "scale": 4 },
         "tax_category": "S",
         "tax_rate": "0.19",
-        "description": "Grundpreis Januar",
+        "description": "Arbeitspreis 312,4 kWh × 31,20 ct",
         "rating_evidence_digest": "sha256:…"
       }]}' \
   localhost:8080/v1/charges
@@ -36,27 +37,39 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 
 - **Immutable by reference.** A charge is identified by its `client_reference` per
   creditor. Sending the same document again is a replay; sending other content under the
-  same reference is refused (`409 duplicate_id`). A correction is a new charge with its
-  own reference.
-- **Checked before it is stored.** An exempt charge without a reason, a currency other
-  than EUR or an unknown field is refused, and nothing enters the inbox.
+  same reference is refused (`409 duplicate_id`). A correction is a new charge that names
+  the one it corrects in `corrects`.
+- **Checked before it is stored.** Quantity times unit price must give the net amount. A
+  line in category `E`, `AE` or `O` needs its `tax_exemption` (text, VATEX code or both),
+  which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown
+  field, or a document naming another account than its delivery is refused, and nothing
+  enters the inbox.
+- **The zone travels.** The service period's zone becomes the bill period's zone; a bill
+  whose charges were rated in different zones is refused.
 - **Your extensions stay yours.** Sector `extensions` in the document are accepted and
   never read.
 
 ## Send sections
 
-A section is what the engine's law requires on the bill: a title, its position and its
-mandatory texts, such as the Lieferstelle or the Schlichtungsstelle for energy.
+A section is what the engine's law requires on the bill of one contract, as
+`bill-section@1`: the title, the norms it implements, the mandatory figures (`facts`) and
+texts (`blocks`).
 
 ```sh
 curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
-  -d '{"sections":[{"key":"strom","producer":"mako","ordinal":1,"title":"Strom",
-       "blocks":[{"id":"lieferstelle","text":"Lieferstelle Musterstraße 4, Marktlokation 50000000000"}]}]}' \
+  -d '{"sections":[{"profile":"bill-section@1","key":"strom","producer":"mako",
+       "contract":"mako:vertrag/V-77","ordinal":1,"title":"Strom","legal_basis":["§ 40 EnWG"],
+       "facts":[{"id":"consumption","label":"Verbrauch","value":"312,4 kWh"}],
+       "blocks":[{"id":"lieferstelle","text":"Lieferstelle Musterstraße 4"}]}]}' \
   localhost:8080/v1/sections
 ```
 
-A newer delivery of a key replaces the older one for bills sealed afterwards; a sealed
-bill keeps the section it was sealed with.
+A bill takes, for each section its charges name, the section of the contract they came
+from. A newer delivery for a contract and key replaces the older one for bills sealed
+afterwards; a sealed bill keeps the section it was sealed with, and records the digest
+of the document. `ordinal` is a preference: ties break by key, and a section without one
+goes last. Two contracts on one bill need two keys.
+
 
 ## Preview, review, confirm
 

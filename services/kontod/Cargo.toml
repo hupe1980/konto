@@ -18,6 +18,7 @@ konto-collect.workspace = true
 konto-core.workspace = true
 konto-ledger.workspace = true
 konto-render.workspace = true
+konto-stack.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 sepa.workspace = true

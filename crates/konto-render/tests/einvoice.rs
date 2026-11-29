@@ -120,7 +120,10 @@ fn an_invoice_the_profile_rejects_names_the_rule_and_writes_nothing() {
     // EN 16931 forbids.
     let mut r = household();
     r.charges[1].vat = konto_bill::VatTreatment::ReverseCharge {
-        reason: "Steuerschuldnerschaft des Leistungsempfängers".into(),
+        exemption: konto_bill::Exemption {
+            text: Some("Steuerschuldnerschaft des Leistungsempfängers".into()),
+            code: Some("VATEX-EU-AE".into()),
+        },
     };
     r.payments.clear();
     let bill = sealed(&r);

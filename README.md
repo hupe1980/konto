@@ -56,6 +56,7 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, Kontoauszug, claims |
 | `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
+| `crates/konto-stack` | the Open Utility Stack's profiles mapped onto konto's types, and the stack's digest; not published |
 | `services/kontod` | the HTTP service: tenancy, roles, customer sign-in, persistence, inbox, delivery, account screen |
 | `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |

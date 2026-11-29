@@ -73,6 +73,8 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
             ordinal: u32::try_from(i).unwrap(),
             title: (*k).into(),
             blocks: vec![],
+            facts: vec![],
+            legal_basis: vec![],
         })
         .collect();
     let request = BillRequest {

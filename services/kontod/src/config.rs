@@ -58,6 +58,9 @@ pub struct Config {
     /// `KONTO_SIGNIN_ORIGIN`, `KONTO_SIGNIN_NAME` and `KONTO_SIGNIN_CREDITORS`: where and for
     /// which creditors customers sign in with passkeys. Without an origin, sign-in is off.
     pub signin: Option<SigninConfig>,
+    /// `KONTO_PUBLIC_URL`: where the contract engines reach kontod, such as
+    /// `https://konto.example`; erasures then name where engines confirm.
+    pub public_url: Option<String>,
 }
 
 /// Where customers sign in: the page origin their passkeys are bound to.
@@ -257,6 +260,7 @@ impl Config {
             years,
             sellers,
             signin,
+            public_url: get("KONTO_PUBLIC_URL").map(|u| u.trim().trim_end_matches('/').to_owned()),
         })
     }
 

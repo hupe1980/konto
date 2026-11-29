@@ -9,6 +9,9 @@
 //!
 //! The buffers are ordinary `Vec`s owned here; the only `unsafe` is naming the exports.
 
+// `deny`, not `forbid`: each export below allows it for its name, and nothing else may.
+#![deny(unsafe_code)]
+
 use std::cell::RefCell;
 
 use konto_bill::{Bill, Verdict, recompute as recompute_bill};

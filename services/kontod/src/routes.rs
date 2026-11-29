@@ -1,6 +1,6 @@
 //! The HTTP routes. Every `/v1` route acts for the caller's creditor only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -8,10 +8,10 @@ use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use konto_bill::{
-    Bill, BillRequest, Buyer, Charge, InvoiceNumber, MAX_SECTIONS, PaymentReceived, RatedCharge,
-    Section, Verdict, assemble, confirm_seal, preview, recompute, review_seal,
+    Bill, BillRequest, Buyer, Charge, InvoiceNumber, MAX_SECTIONS, PaymentReceived, Section,
+    Verdict, assemble, confirm_seal, preview, recompute, review_seal,
 };
-use konto_collect::{AccountCase, ClaimState, ContractCase, assess};
+use konto_collect::{AccountCase, ClaimState, ContractCase, Letters, assess};
 use konto_core::{
     AccountId, Confirmation, Digest, PaymentId, Period, Refusal, RefusalKind, Review, ReviewId,
     day, day_list,
@@ -25,16 +25,24 @@ use time::Date;
 use crate::auth::{Caller, Clerk, Courier, Documents, Producer, Reader};
 use crate::problem::Problem;
 use crate::state::{AppState, Command, Tenant};
-use crate::store::{ChargeError, Delivery};
+use konto_stack::Context;
+use konto_stack::rated::{Rated, RatedCharge};
+use konto_stack::terms::TermsDocument;
+
+use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 42] = [
+pub const ROUTES: [(&str, &str); 46] = [
     ("GET", "/health"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
     ("POST", "/v1/sections"),
     ("POST", "/v1/bills/preview"),
     ("GET", "/v1/bills/{number}"),
+    ("GET", "/v1/bills/{number}/document"),
+    ("POST", "/v1/accounts/{account}/erasure"),
+    ("GET", "/v1/erasures/{id}"),
+    ("POST", "/v1/erasures/{id}/confirmations"),
     ("GET", "/v1/bills/{number}/xrechnung"),
     ("GET", "/v1/bills/{number}/html"),
     ("GET", "/v1/bills/{number}/pdf"),
@@ -152,19 +160,44 @@ pub(crate) async fn bill_preview(
     Ok(Json(preview(&request)?))
 }
 
-/// `GET /v1/bills/{number}`: the bill with its recompute verdict.
+/// `GET /v1/bills/{number}`: the bill with its recompute verdict and its `bill@1` digest.
 pub(crate) async fn bill_read(
     State(state): State<AppState>,
     Reader(caller): Reader,
     Path(number): Path<String>,
 ) -> Result<Json<Value>, Problem> {
     let bill = sealed_bill(&state, &caller, &number).await?;
+    let digest = konto_stack::digest(&bill_document(&state, &caller, &bill).await?)?;
     let verdict = recompute(&bill);
     let message = verdict.message_de();
     let matches = verdict == Verdict::Matches;
     Ok(Json(
-        json!({ "bill": bill, "verdict": verdict, "matches": matches, "message": message }),
+        json!({ "bill": bill, "digest": digest, "verdict": verdict, "matches": matches, "message": message }),
     ))
+}
+
+/// `GET /v1/bills/{number}/document`: the sealed bill as the stack's `bill@1`.
+pub(crate) async fn bill_stack_document(
+    State(state): State<AppState>,
+    Reader(caller): Reader,
+    Path(number): Path<String>,
+) -> Result<Json<Value>, Problem> {
+    let bill = sealed_bill(&state, &caller, &number).await?;
+    Ok(Json(bill_document(&state, &caller, &bill).await?))
+}
+
+/// The `bill@1` document of a sealed bill, with the zone and section digests recorded at
+/// sealing.
+async fn bill_document(state: &AppState, caller: &Caller, bill: &Bill) -> Result<Value, Problem> {
+    let number = bill.number().ok_or(Problem::Internal)?.to_string();
+    let stack = state
+        .store
+        .bill_stack(caller.creditor.as_str(), &number)
+        .await
+        .map_err(|e| db(&e))?
+        .ok_or(Problem::Internal)?;
+    let context: Context = serde_json::from_str(&stack).unwrap_or_default();
+    Ok(konto_stack::document(bill, &context)?)
 }
 
 /// `POST /v1/payments`.
@@ -453,13 +486,26 @@ pub(crate) async fn overview(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssessBody {
-    contracts: Vec<ContractCase>,
+    contracts: Vec<ContractInput>,
     #[serde(default, with = "day_list")]
     holidays: Vec<Date>,
     #[serde(with = "day")]
     on: Date,
     #[serde(default)]
     disputes: BTreeMap<String, ClaimState>,
+}
+
+/// One contract to assess: the engine's `collection-terms@1` and what konto records.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContractInput {
+    terms: TermsDocument,
+    #[serde(default)]
+    letters: Letters,
+    #[serde(default, with = "rust_decimal::serde::str_option")]
+    monthly_instalment: Option<rust_decimal::Decimal>,
+    #[serde(default, with = "rust_decimal::serde::str_option")]
+    expected_annual: Option<rust_decimal::Decimal>,
 }
 
 /// `POST /v1/accounts/{account}/collections/assess`.
@@ -472,10 +518,22 @@ pub(crate) async fn collections(
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
     let claims = tenant.books.claims(&account, &body.disputes)?;
+    let contracts = body
+        .contracts
+        .into_iter()
+        .map(|c| {
+            Ok(ContractCase {
+                terms: c.terms.to_terms()?,
+                letters: c.letters,
+                monthly_instalment: c.monthly_instalment,
+                expected_annual: c.expected_annual,
+            })
+        })
+        .collect::<Result<Vec<_>, Refusal>>()?;
     let case = AccountCase {
         account,
         creditor: caller.creditor.clone(),
-        contracts: body.contracts,
+        contracts,
         claims,
         holidays: body.holidays,
     };
@@ -492,11 +550,13 @@ pub const MAX_CHARGES: usize = 1_000;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Charges {
-    account: AccountId,
+    /// The account the charges are for, where a document does not name its own.
+    #[serde(default)]
+    account: Option<AccountId>,
     charges: Vec<RatedCharge>,
 }
 
-/// `POST /v1/charges`: a producer delivers `rated-charge@1` documents for an account.
+/// `POST /v1/charges`: a producer delivers `rated-charge@1` documents.
 pub(crate) async fn deliver_charges(
     State(state): State<AppState>,
     Producer(caller): Producer,
@@ -510,15 +570,17 @@ pub(crate) async fn deliver_charges(
     }
     let mut rows = Vec::with_capacity(body.charges.len());
     for rated in &body.charges {
-        let charge =
-            Charge::from_rated_charge(rated, body.account.clone(), caller.creditor.clone())?;
+        let Rated { charge, zone } =
+            rated.to_charge(body.account.as_ref(), caller.creditor.clone())?;
         charge.validate()?;
-        rows.push((
-            charge.id.to_string(),
-            serde_json::to_string(&charge).map_err(|_| Problem::Internal)?,
-        ));
+        rows.push(ChargeRow {
+            reference: charge.id.to_string(),
+            account: charge.account.to_string(),
+            body: serde_json::to_string(&charge).map_err(|_| Problem::Internal)?,
+            zone,
+        });
     }
-    match state.store.put_charges(caller.creditor.as_str(), body.account.as_str(), &rows).await {
+    match state.store.put_charges(caller.creditor.as_str(), &rows).await {
         Ok((received, replayed)) => Ok(Json(json!({ "received": received, "replayed": replayed }))),
         Err(ChargeError::Changed(reference)) => Err(Problem::Refused(
             Refusal::new(
@@ -535,10 +597,10 @@ pub(crate) async fn deliver_charges(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sections {
-    sections: Vec<Section>,
+    sections: Vec<Value>,
 }
 
-/// `POST /v1/sections`: a producer delivers its bill sections.
+/// `POST /v1/sections`: a producer delivers `bill-section@1` documents, one per contract.
 pub(crate) async fn sections(
     State(state): State<AppState>,
     Producer(caller): Producer,
@@ -553,10 +615,13 @@ pub(crate) async fn sections(
     let rows = body
         .sections
         .iter()
-        .map(|s| {
+        .map(|document| {
+            let received = konto_stack::section::receive(document)?;
             Ok((
-                s.key.to_string(),
-                serde_json::to_string(s).map_err(|_| Problem::Internal)?,
+                received.contract.to_string(),
+                received.section.key.to_string(),
+                serde_json::to_string(&received.section).map_err(|_| Problem::Internal)?,
+                received.digest,
             ))
         })
         .collect::<Result<Vec<_>, Problem>>()?;
@@ -574,13 +639,13 @@ pub(crate) async fn inbox(
     Clerk(caller): Clerk,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
-    let charges = parse::<Charge>(
-        &state
-            .store
-            .open_charges(caller.creditor.as_str(), account.as_str())
-            .await
-            .map_err(|e| db(&e))?,
-    )?;
+    let rows = state
+        .store
+        .open_charges(caller.creditor.as_str(), account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    let bodies: Vec<String> = rows.into_iter().map(|(body, _)| body).collect();
+    let charges = parse::<Charge>(&bodies)?;
     Ok(Json(json!({ "charges": charges })))
 }
 
@@ -621,16 +686,32 @@ async fn assembled(
     tenant: &Tenant,
     account: &AccountId,
     body: &BillPeriod,
-) -> Result<(BillRequest, Channel), Problem> {
+) -> Result<(BillRequest, Channel, Context), Problem> {
     let creditor = caller.creditor.as_str();
-    let charges = parse::<Charge>(
-        &state
-            .store
-            .open_charges(creditor, account.as_str())
-            .await
-            .map_err(|e| db(&e))?,
-    )?;
-    let sections = parse::<Section>(&state.store.sections(creditor).await.map_err(|e| db(&e))?)?;
+    let rows = state
+        .store
+        .open_charges(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    let mut charges = Vec::with_capacity(rows.len());
+    let mut zones = BTreeSet::new();
+    for (body_json, zone) in rows {
+        let charge: Charge = serde_json::from_str(&body_json).map_err(|_| Problem::Internal)?;
+        if body.period.contains(&charge.period) {
+            zones.insert(zone);
+        }
+        charges.push(charge);
+    }
+    let (sections, section_digests) = sections_for(state, creditor, &charges, body.period).await?;
+    let zone = match zones.len() {
+        0 | 1 => zones.into_iter().next().unwrap_or_default(),
+        _ => {
+            return Err(Problem::Refused(Refusal::new(
+                RefusalKind::InvalidPeriod,
+                format!("Die Positionen für {account} sind in verschiedenen Zeitzonen bewertet."),
+            )));
+        }
+    };
     let open: BTreeMap<String, rust_decimal::Decimal> = tenant
         .books
         .items(account)?
@@ -687,7 +768,61 @@ async fn assembled(
         &sections,
         &payments,
     )?;
-    Ok((request, channel))
+    Ok((
+        request,
+        channel,
+        Context {
+            zone,
+            section_digests,
+        },
+    ))
+}
+
+/// The sections the charges of the period name, each from the contract its charges came
+/// from, with their `bill-section@1` digests by key. One key from two contracts is refused:
+/// the producer gives each contract's section its own key.
+async fn sections_for(
+    state: &AppState,
+    creditor: &str,
+    charges: &[Charge],
+    period: Period,
+) -> Result<(Vec<Section>, BTreeMap<String, String>), Problem> {
+    let mut wanted: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for charge in charges.iter().filter(|c| period.contains(&c.period)) {
+        wanted
+            .entry(charge.section.as_str())
+            .or_default()
+            .insert(charge.contract.as_str());
+    }
+    let mut sections = Vec::new();
+    let mut digests = BTreeMap::new();
+    let contracts: BTreeSet<&str> = wanted.values().flatten().copied().collect();
+    for contract in contracts {
+        for (key, body, digest) in state
+            .store
+            .sections_of(creditor, contract)
+            .await
+            .map_err(|e| db(&e))?
+        {
+            if !wanted
+                .get(key.as_str())
+                .is_some_and(|c| c.contains(contract))
+            {
+                continue;
+            }
+            if digests.insert(key.clone(), digest).is_some() {
+                return Err(Problem::Refused(
+                    Refusal::new(
+                        RefusalKind::DuplicateId,
+                        format!("Der Abschnitt {key} kommt von zwei Verträgen; jeder Vertrag braucht einen eigenen Abschnitt."),
+                    )
+                    .about(key),
+                ));
+            }
+            sections.push(serde_json::from_str(&body).map_err(|_| Problem::Internal)?);
+        }
+    }
+    Ok((sections, digests))
 }
 
 fn series(body: &BillPeriod) -> Result<&str, Problem> {
@@ -708,7 +843,7 @@ pub(crate) async fn account_preview(
 ) -> Result<Json<Bill>, Problem> {
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
-    let (request, _) = assembled(&state, &caller, &tenant, &account, &body).await?;
+    let (request, _, _) = assembled(&state, &caller, &tenant, &account, &body).await?;
     Ok(Json(preview(&request)?))
 }
 
@@ -722,7 +857,7 @@ pub(crate) async fn account_review(
     let series = series(&body)?;
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
-    let (request, _) = assembled(&state, &caller, &tenant, &account, &body).await?;
+    let (request, _, _) = assembled(&state, &caller, &tenant, &account, &body).await?;
     let last = state
         .store
         .last_number(caller.creditor.as_str(), series)
@@ -799,15 +934,16 @@ pub(crate) async fn account_confirm(
         series: series.clone(),
         sequence: last,
     });
-    let (request, channel) = match assembled(&state, &caller, &tenant, &account, &body).await {
-        Ok(assembled) => assembled,
-        Err(Problem::Refused(r)) if r.kind == RefusalKind::EmptySection => {
-            return Err(refuse_stale(
-                "Die Positionen der Prüfung sind nicht mehr offen.".into(),
-            ));
-        }
-        Err(other) => return Err(other),
-    };
+    let (request, channel, context) =
+        match assembled(&state, &caller, &tenant, &account, &body).await {
+            Ok(assembled) => assembled,
+            Err(Problem::Refused(r)) if r.kind == RefusalKind::EmptySection => {
+                return Err(refuse_stale(
+                    "Die Positionen der Prüfung sind nicht mehr offen.".into(),
+                ));
+            }
+            Err(other) => return Err(other),
+        };
     let bill = match confirm_seal(
         &state.key,
         &review,
@@ -832,6 +968,7 @@ pub(crate) async fn account_confirm(
         review: review.clone(),
     };
     let bill_json = serde_json::to_string(&bill).map_err(|_| Problem::Internal)?;
+    let stack_json = serde_json::to_string(&context).map_err(|_| Problem::Internal)?;
     let references: Vec<String> = request.charges.iter().map(|c| c.id.to_string()).collect();
     let delivery = delivery_of(&bill, &account, &channel);
     state
@@ -842,12 +979,13 @@ pub(crate) async fn account_confirm(
             &command,
             |w| {
                 w.series = Some((series.clone(), last, last + 1));
-                w.bill = Some((
-                    number.to_string(),
-                    account.to_string(),
-                    bill.digest.to_string(),
-                    bill_json,
-                ));
+                w.bill = Some(BillRow {
+                    number: number.to_string(),
+                    account: account.to_string(),
+                    digest: bill.digest.to_string(),
+                    body: bill_json,
+                    stack: stack_json,
+                });
                 w.review = Some((review.id.as_str().to_owned(), "seal".to_owned()));
                 w.billed = Some((number.to_string(), references));
                 w.delivery = Some(delivery);

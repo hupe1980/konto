@@ -105,15 +105,27 @@ fn refuse(err: &billing::Error, subject: Option<&ChargeId>) -> Refusal {
     }
 }
 
+/// BT-120 and BT-121 as the billing crate takes them.
+fn billing_exemption(e: &crate::charge::Exemption) -> Exemption {
+    match (&e.text, &e.code) {
+        (Some(text), Some(code)) => Exemption::Both {
+            text: text.clone(),
+            code: code.clone(),
+        },
+        (None, Some(code)) => Exemption::Code(code.clone()),
+        (text, None) => Exemption::Text(text.clone().unwrap_or_default()),
+    }
+}
+
 fn vat(charge: &Charge) -> Result<Vat, Refusal> {
     let result = match &charge.vat {
         VatTreatment::Standard { rate } => Vat::standard(Percent::new(*rate)),
         VatTreatment::ZeroRated => Ok(Vat::zero_rated()),
-        VatTreatment::Exempt { reason } => {
-            Vat::exempt(TaxCategory::Exempt, Exemption::Text(reason.clone()))
+        VatTreatment::Exempt { exemption } => {
+            Vat::exempt(TaxCategory::Exempt, billing_exemption(exemption))
         }
-        VatTreatment::ReverseCharge { reason } => {
-            Vat::exempt(TaxCategory::ReverseCharge, Exemption::Text(reason.clone()))
+        VatTreatment::ReverseCharge { exemption } => {
+            Vat::exempt(TaxCategory::ReverseCharge, billing_exemption(exemption))
         }
         VatTreatment::OutOfScope { .. } => {
             return Err(Refusal::new(

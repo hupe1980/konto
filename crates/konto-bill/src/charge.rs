@@ -10,7 +10,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-/// One rated amount from a producer for one contract account (`rated-charge@1`).
+/// One rated amount from a producer for one contract account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Charge {
@@ -80,21 +80,45 @@ pub enum VatTreatment {
     },
     /// Zero rated.
     ZeroRated,
-    /// Exempt, with the reason printed on the bill.
+    /// Exempt (EN 16931 category `E`).
     Exempt {
-        /// The exemption reason.
-        reason: String,
+        /// Why.
+        exemption: Exemption,
     },
-    /// Reverse charge, with the reason printed on the bill.
+    /// Reverse charge (`AE`): the recipient owes the tax.
     ReverseCharge {
-        /// The reason.
-        reason: String,
+        /// Why.
+        exemption: Exemption,
     },
-    /// Not subject to VAT (a public-law fee). Refused on an invoice.
+    /// Not subject to VAT (`O`), such as a public-law fee. Refused on an invoice.
     OutOfScope {
-        /// The reason.
-        reason: String,
+        /// Why.
+        exemption: Exemption,
     },
+}
+
+/// Why a line carries no VAT: EN 16931 BT-120 (the text) and BT-121 (a code of the VATEX
+/// list, such as `VATEX-EU-AE`). At least one of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exemption {
+    /// The reason as printed on the bill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The VATEX code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+impl Exemption {
+    /// The reason in words, or else its code.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        self.text
+            .as_deref()
+            .or(self.code.as_deref())
+            .unwrap_or_default()
+    }
 }
 
 /// A producer's section: konto places it and never edits its content.
@@ -112,6 +136,25 @@ pub struct Section {
     /// Mandatory texts of the producer's sector.
     #[serde(default)]
     pub blocks: Vec<TextBlock>,
+    /// Mandatory figures, in the order shown: a meter number, the consumption of the same
+    /// period last year.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Fact>,
+    /// The norms whose mandatory content the section carries, as the law cites them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub legal_basis: Vec<String>,
+}
+
+/// A figure a section must show, as the producer words it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fact {
+    /// Its id within the section.
+    pub id: String,
+    /// The German label („Verbrauch“).
+    pub label: String,
+    /// The value as printed („312,4 kWh“).
+    pub value: String,
 }
 
 /// A payment already received (an Abschlag, a transfer), applied as prepaid.
@@ -183,10 +226,20 @@ fn encode_vat(c: &mut Canon, vat: &VatTreatment) {
     match vat {
         VatTreatment::Standard { rate } => c.tag(0).decimal(*rate),
         VatTreatment::ZeroRated => c.tag(1),
-        VatTreatment::Exempt { reason } => c.tag(2).text(reason),
-        VatTreatment::ReverseCharge { reason } => c.tag(3).text(reason),
-        VatTreatment::OutOfScope { reason } => c.tag(4).text(reason),
+        VatTreatment::Exempt { exemption } => encode_exemption(c.tag(2), exemption),
+        VatTreatment::ReverseCharge { exemption } => encode_exemption(c.tag(3), exemption),
+        VatTreatment::OutOfScope { exemption } => encode_exemption(c.tag(4), exemption),
     };
+}
+
+fn encode_exemption<'c>(c: &'c mut Canon, e: &Exemption) -> &'c mut Canon {
+    c.option(e.text.as_ref(), |c, t| {
+        c.text(t);
+    });
+    c.option(e.code.as_ref(), |c, code| {
+        c.text(code);
+    });
+    c
 }
 
 impl Section {
@@ -198,6 +251,14 @@ impl Section {
         c.len(self.blocks.len());
         for block in &self.blocks {
             c.text(&block.id).text(&block.text);
+        }
+        c.len(self.facts.len());
+        for fact in &self.facts {
+            c.text(&fact.id).text(&fact.label).text(&fact.value);
+        }
+        c.len(self.legal_basis.len());
+        for norm in &self.legal_basis {
+            c.text(norm);
         }
     }
 }

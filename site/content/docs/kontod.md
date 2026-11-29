@@ -26,6 +26,7 @@ something is missing or invalid.
 | `KONTO_SIGNIN_ORIGIN` | the origin customers sign in at, `https://…` (`http://localhost` for development); customer sign-in is off without it |
 | `KONTO_SIGNIN_NAME` | the name the passkey dialog shows, default „Kundenkonto“ |
 | `KONTO_SIGNIN_CREDITORS` | the creditors whose customers sign in there, comma-separated; required with several creditors (see [several companies](@/docs/several-creditors.md)) |
+| `KONTO_PUBLIC_URL` | where the contract engines reach kontod, such as `https://konto.example`; an erasure then tells the engines where to confirm |
 
 ```sh
 export KONTO_DATABASE_URL='sqlite://konto.db?mode=rwc'
@@ -98,6 +99,23 @@ migrated is refused at start, untouched; there is no downgrade.
 
 Back up the database before you start a new kontod, and roll out the new version to every
 instance before an old one restarts.
+
+## Erasure
+
+`POST /v1/accounts/{account}/erasure` with `{"basis":"request","client_reference":"…"}`
+erases an account's personal data that no law requires konto to keep: the holder and the
+delivery choice, mandates, the change log, unbilled charges, invitations and grants, and
+the sign-in of every person left without a grant. The sealed bills, their deliveries,
+the payments and the books stay. Treating an issued invoice as a Buchungsbeleg, bills are
+kept eight years [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 4] [HGB § 257 Abs. 4 Satz 1, Abs. 1
+Nr. 4] and the books ten [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 1] [HGB § 257 Abs. 4 Satz 1,
+Abs. 1 Nr. 1], counted from the end of the year of the last bill or booking [AO § 147
+Abs. 4] [HGB § 257 Abs. 5].
+
+The answer is the `erasure@1` document to emit to the engines: it names every engine
+contract the account had, what konto keeps and until when, and with `KONTO_PUBLIC_URL`
+where to confirm. Engines confirm with `POST /v1/erasures/{id}/confirmations`; a clerk
+reads them at `GET /v1/erasures/{id}`.
 
 ## One clock, for the customer's own actions
 

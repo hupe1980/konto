@@ -13,8 +13,6 @@
 //! - [`review_seal`] and [`confirm_seal`] put sealing behind review-then-confirm.
 //! - [`assemble`] builds the bill request of an account and period from held charges,
 //!   sections and open payments; [`Charge::validate`] checks a charge on its own.
-//! - [`Charge::from_rated_charge`] takes a producer's `rated-charge@1` document as it is
-//!   published; its sector `extensions` are accepted and never read.
 //!
 //! konto places the producers' sections and never edits them; it learns no sector law.
 //! The crate is sans I/O: dates, numbers and keys are inputs.
@@ -36,18 +34,16 @@ mod bill;
 mod charge;
 mod compose;
 mod party;
-mod rated;
 mod request;
 mod variance;
 mod verify;
 
 pub use assemble::assemble;
 pub use bill::{Bill, BillStatus, InvoiceNumber, SEAL, confirm_seal, preview, review_seal, seal};
-pub use charge::{Charge, ChargeAmount, PaymentReceived, Section, VatTreatment};
+pub use charge::{Charge, ChargeAmount, Exemption, Fact, PaymentReceived, Section, VatTreatment};
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
 pub use konto_core::TextBlock;
 pub use party::{Address, Buyer, Contact, Seller};
-pub use rated::{NetAmount, RATED_CHARGE_PROFILE, RatedCharge, ServicePeriod};
 pub use request::{BillRequest, MAX_CHARGES, MAX_PAYMENTS, MAX_SECTIONS, MAX_TEXT};
 pub use variance::{Effect, EffectKind, SectionVariance, Variance, variance};
 pub use verify::{Difference, Verdict, recompute};
