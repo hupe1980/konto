@@ -7,7 +7,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-# A service: it ships as the release's binaries, not as a crate.
+# The interim service, built from source; not a crate.
 publish = false
 
 [dependencies]
