@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 env:
-  CRATES: -p konto-core -p konto-bill -p konto-collect -p konto-ledger -p konto-render -p konto -p kontod
-  CRATES_IN_ORDER: konto-core konto-bill konto-collect konto-ledger konto-render konto kontod
+  CRATES: -p konto-core -p konto-bill -p konto-collect -p konto-ledger -p konto-render -p konto
+  CRATES_IN_ORDER: konto-core konto-bill konto-collect konto-ledger konto-render konto
 
 concurrency:
   group: release

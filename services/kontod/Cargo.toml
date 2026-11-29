@@ -7,11 +7,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-keywords = ["billing", "invoice", "utility", "xrechnung", "passkeys"]
-categories = ["finance", "web-programming::http-server"]
-readme = "README.md"
-# The tests and the sandbox read the repository's fixtures and the built portal.
-exclude = ["tests/", "examples/"]
+# A service: it ships as the release's binaries, not as a crate.
+publish = false
 
 [dependencies]
 axum.workspace = true
