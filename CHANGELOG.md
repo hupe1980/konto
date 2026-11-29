@@ -9,13 +9,12 @@ schema moves forward by migration and is never edited.
 A preview, not for production billing.
 
 - **Crates** on crates.io: `konto-core`, `konto-bill`, `konto-ledger`, `konto-collect` and
-  `konto-render`; the `konto` command line (`cargo install konto`) checks, renders and
-  compares bills offline.
-- **kontod**, the service, as binaries for Linux, macOS and Windows on the GitHub
-  release: the charge inbox, review-then-confirm sealing, XRechnung 3.0 or EN 16931 and
-  PDF/A-3b with the e-invoice embedded, the ledger and statement, payment allocation,
-  collections against each sector's terms, delivery through a courier; SQLite or
-  PostgreSQL with versioned migrations.
+  `konto-render`; the `konto` command line (`cargo install konto`, or the binaries on the
+  GitHub release) checks, renders and compares bills offline.
+- **kontod**, the service, built from source: the charge inbox, review-then-confirm
+  sealing, XRechnung 3.0 or EN 16931 and PDF/A-3b with the e-invoice embedded, the ledger
+  and statement, payment allocation, collections against each sector's terms, delivery
+  through a courier; SQLite or PostgreSQL with versioned migrations.
 - **Customers** sign in with passkeys, share an account read-only until a date, manage
   their SEPA mandate and bill delivery, and see the accounts of every company of a group
   in one place.
