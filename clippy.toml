@@ -1,0 +1,32 @@
+# Statute names and German domain terms are words, not identifiers, so
+# `doc_markdown` must not demand backticks for them. Code still gets backticks.
+doc-valid-idents = [
+    "EnWG", "StromGVV", "GasGVV", "TKG", "BGB", "AO", "HGB", "UStG", "GoBD",
+    "BDEW", "BNetzA", "MaLo", "XRechnung", "ZUGFeRD", "CloudEvents", "GiroCode",
+    "Abschlag", "Sperrung", "Stadtwerk", "Stadtwerke", "Konzessionsabgabe",
+    "..",
+]
+
+# ── Purity, as a compiler fact ──────────────────────────────────────────────
+# A bill replays only while no domain crate reads a clock, a socket, the
+# filesystem or the environment, and a float amount is not the amount. These
+# bind every crate; the services opt out by name.
+disallowed-types = [
+    { path = "f32", reason = "a binary float cannot represent 0.10; money is rust_decimal" },
+    { path = "f64", reason = "a binary float cannot represent 0.10; money is rust_decimal" },
+    { path = "std::fs::File", reason = "a pure crate opens no file" },
+    { path = "std::net::TcpStream", reason = "a pure crate opens no socket" },
+    { path = "std::net::UdpSocket", reason = "a pure crate opens no socket" },
+]
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "a pure crate reads no clock; take the instant as an argument" },
+    { path = "std::time::SystemTime::now", reason = "a pure crate reads no clock; take the time as an argument" },
+    { path = "std::env::var", reason = "a pure crate reads no environment" },
+    { path = "std::env::var_os", reason = "a pure crate reads no environment" },
+    { path = "std::env::vars", reason = "a pure crate reads no environment" },
+    { path = "std::env::args", reason = "a pure crate reads no environment" },
+    { path = "std::fs::read", reason = "a pure crate touches no filesystem" },
+    { path = "std::fs::read_to_string", reason = "a pure crate touches no filesystem" },
+    { path = "std::fs::write", reason = "a pure crate touches no filesystem" },
+    { path = "std::process::Command::new", reason = "a pure crate starts no process" },
+]

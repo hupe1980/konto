@@ -1,0 +1,85 @@
+# konto
+
+The customer account for German multi-utilities. One customer gets one account, one bill,
+one ledger and one SEPA mandate, whether they buy electricity, water, broadband, charging
+or all of them, and every bill recomputes to the cent from its own inputs, in the
+customer's browser too.
+
+[Documentation](https://hupe1980.github.io/konto/docs/) ·
+[Live bill](https://hupe1980.github.io/konto/#demo) ·
+[Get started](https://hupe1980.github.io/konto/docs/getting-started/) ·
+[HTTP API](https://hupe1980.github.io/konto/docs/api/)
+
+> **Status:** unreleased; breaking changes happen without notice.
+
+## Why konto
+
+- **Accounts, not contracts.** The sector engines rate electricity, telecom and charging
+  under their own law and send konto priced charges and their bill section. konto keeps
+  the party, contract account, mandate, ledger, bill and dunning, and never learns a
+  sector's law.
+- **A bill that proves itself.** A SHA-256 digest over a published canonical encoding;
+  `recompute` names the first line that differs; „Was hat sich geändert?“ splits every
+  change into effects that add up to the cent.
+- **Legal documents.** Seller and buyer per § 14 UStG, XRechnung 3.0 (EN 16931 for households by post) in CII or UBL
+  validated before it is written, and one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD,
+  with a GiroCode for transfers.
+- **Exact money.** Decimals, never floats; VAT derived once per group; payments allocated
+  in the order of § 366 BGB; review, then confirm for every booking.
+- **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at WCAG 2.2
+  AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
+- **Passkeys, no passwords.** Customers sign in with one tap, share an account read-only
+  with a partner or a Betreuer until a date, grant their SEPA mandate and choose e-mail.
+
+## Try it
+
+```sh
+git clone https://github.com/hupe1980/konto && cd konto
+just portal     # kontod with two household bills; open the printed passkey link
+```
+
+Or check and render a bill without a server:
+
+```sh
+cargo install --path cli
+konto example > rechnung.json && konto check rechnung.json   # Stimmt auf den Cent.
+konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoice inside
+```
+
+## Layout
+
+| Path | Holds |
+|---|---|
+| `crates/konto-core` | identifiers, periods, German money, refusals, the canonical digest, review-then-confirm |
+| `crates/konto-bill` | composition, sealing, recompute and variance |
+| `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, Kontoauszug, claims |
+| `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
+| `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
+| `services/kontod` | the HTTP service: tenancy, roles, customer sign-in, persistence, inbox, delivery, account screen |
+| `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
+| `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
+| `site/` | the website and documentation (Zola) |
+
+The crates are pure: no clock, network, files, randomness or floats. konto depends on the
+money layer (`doubleentry`, `billing`, `en16931`, `sepa`, `rutmf`) and never on an engine.
+
+## Develop
+
+```sh
+just ci            # the gate: format, lint, purity, tests, time budgets, WebAssembly, Kundenportal, site, licences, docs
+just test-db       # kontod on PostgreSQL in Docker
+just portal-check  # the Kundenportal in Chromium against the sandbox, with axe
+just site-serve    # the website with live reload
+```
+
+Nothing is done until `just ci` passes. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).
+
+## Licence
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT licence](LICENSE-MIT) at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for
+inclusion in this work, as defined in the Apache-2.0 licence, shall be dual licensed as
+above, without any additional terms or conditions.

@@ -1,0 +1,24 @@
+{% set docs = get_section(path="docs/_index.md") %}
+<nav class="docnav" aria-label="Documentation">
+  {% include "docs/search-form.html" %}
+  <details id="doc-menu" open>
+    <summary>All guides</summary>
+    {% for topic in config.extra.doc_topics %}
+    <p class="nav-topic">{{ topic }}</p>
+    <ul class="guide-links">
+      {% for guide in docs.pages %}{% if guide.extra.topic == topic %}
+      <li><a href="{{ guide.permalink | safe }}"{% if page and page.permalink == guide.permalink %} aria-current="page"{% endif %}>{{ guide.title }}</a></li>
+      {% endif %}{% endfor %}
+    </ul>
+    {% endfor %}
+  </details>
+</nav>
+<script>
+(function () {
+  var menu = document.getElementById('doc-menu');
+  var compact = matchMedia('(max-width: 60rem)');
+  function layout() { menu.open = !compact.matches; }
+  layout();
+  compact.addEventListener('change', layout);
+})();
+</script>

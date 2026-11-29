@@ -1,0 +1,126 @@
+//! # kontod
+//!
+//! konto as a service: the bill, its documents and delivery, the ledger, collections and
+//! the account screen over HTTP.
+//!
+//! - **One tenant per creditor.** The bearer token names the creditor, the actor and the
+//!   role (`clerk`, `producer`, `courier`, `portal`); no route takes a creditor from the
+//!   caller, and each route admits its roles before the body is read.
+//! - **Customers sign in with passkeys.** A session cookie reaches only the accounts of the
+//!   person's current grants, read on every request; holders share read-only until a date.
+//!   One person may hold accounts at every creditor of the sign-in group, and each request
+//!   reaches one creditor's (`?creditor=`).
+//! - **The charge inbox.** Producers deliver `rated-charge@1` and their sections; konto
+//!   assembles each account's bill from what it holds and previews the next one.
+//! - **Review, then confirm.** Sealing and allocation are two calls; a confirmed review is
+//!   recorded in the same transaction as its effect and refused the second time. Sealing
+//!   also queues the bill's delivery for a courier.
+//! - **Commands, replayed.** Every booking appends one command with the journal head after
+//!   it; on first use a tenant's books are rebuilt by replaying the commands and every head
+//!   must match, which finds a changed or lost command. The heads are plain digests, so a
+//!   writer who rewrites a head with its command is the database's access control to stop.
+//! - **Mandate and delivery are konto's.** The holder, signed in, or a clerk grants or ends
+//!   the SEPA mandate and chooses e-mail or post; every change is logged.
+//! - **One clock, for the customer's own actions.** Expiry, consent and change times; every
+//!   booking date is in the request.
+//! - **German problems.** Errors are RFC 9457 documents with konto's refusal codes.
+
+#![forbid(unsafe_code)]
+
+pub mod access;
+pub mod auth;
+pub mod config;
+pub mod problem;
+pub mod routes;
+pub mod settings;
+pub mod state;
+pub mod store;
+
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{delete, get, post, put};
+
+pub use config::Config;
+pub use state::AppState;
+pub use store::Store;
+
+/// The largest request body, in bytes.
+pub const MAX_BODY: usize = 16 * 1024 * 1024;
+
+/// The service's router.
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/health", get(routes::health))
+        .route("/openapi.json", get(routes::openapi))
+        .route("/v1/bills/preview", post(routes::bill_preview))
+        .route("/v1/charges", post(routes::deliver_charges))
+        .route("/v1/sections", post(routes::sections))
+        .route("/v1/accounts/{account}/charges", get(routes::inbox))
+        .route(
+            "/v1/accounts/{account}/bills/preview",
+            post(routes::account_preview),
+        )
+        .route(
+            "/v1/accounts/{account}/bills/review",
+            post(routes::account_review),
+        )
+        .route(
+            "/v1/accounts/{account}/bills/confirm",
+            post(routes::account_confirm),
+        )
+        .route("/v1/bills/{number}", get(routes::bill_read))
+        .route("/v1/bills/{number}/xrechnung", get(routes::xrechnung))
+        .route("/v1/bills/{number}/html", get(routes::bill_html))
+        .route("/v1/bills/{number}/pdf", get(routes::bill_pdf))
+        .route("/v1/deliveries", get(routes::deliveries))
+        .route("/v1/deliveries/{number}/sent", post(routes::delivery_sent))
+        .route(
+            "/v1/deliveries/{number}/failed",
+            post(routes::delivery_failed),
+        )
+        .route(
+            "/v1/deliveries/{number}/requeue",
+            post(routes::delivery_requeue),
+        )
+        .route("/v1/accounts/{account}/holder", put(routes::holder))
+        .route("/v1/payments", post(routes::payment))
+        .route(
+            "/v1/accounts/{account}/allocations/review",
+            post(routes::allocation_review),
+        )
+        .route(
+            "/v1/accounts/{account}/allocations/confirm",
+            post(routes::allocation_confirm),
+        )
+        .route("/v1/accounts/{account}/items", get(routes::items))
+        .route("/v1/accounts/{account}/statement", get(routes::statement))
+        .route("/v1/accounts/{account}/overview", get(routes::overview))
+        .route(
+            "/v1/accounts/{account}/collections/assess",
+            post(routes::collections),
+        )
+        .route(
+            "/v1/accounts/{account}/invitations",
+            post(access::invite_holder),
+        )
+        .route("/v1/accounts/{account}/access", get(access::access))
+        .route("/v1/accounts/{account}/access/{id}", delete(access::revoke))
+        .route("/v1/passkeys/{id}", delete(access::remove_passkey))
+        .route("/v1/accounts/{account}/settings", get(settings::settings))
+        .route("/v1/accounts/{account}/payment", put(settings::payment))
+        .route("/v1/accounts/{account}/delivery", put(settings::delivery))
+        .route("/v1/signin", post(access::signin_start))
+        .route("/v1/signin/finish", post(access::signin_finish))
+        .route("/v1/signin/register", post(access::register_start))
+        .route("/v1/signin/register/finish", post(access::register_finish))
+        .route("/v1/signout", post(access::signout))
+        .route("/v1/me", get(access::me_read))
+        .route("/v1/me/invitations", post(access::redeem))
+        .route(
+            "/v1/me/delegations",
+            get(access::delegations).post(access::share),
+        )
+        .route("/v1/me/delegations/{id}", delete(access::unshare))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .with_state(state)
+}

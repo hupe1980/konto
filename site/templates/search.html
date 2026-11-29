@@ -1,0 +1,75 @@
+<script src="{{ get_url(path='elasticlunr.min.js') | safe }}" defer></script>
+<script src="{{ get_url(path='search_index.en.js') | safe }}" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.elasticlunr || !window.searchIndex) return;
+  const index = elasticlunr.Index.load(window.searchIndex);
+  const input = document.getElementById('q');
+  const form = input.form;
+  const list = document.getElementById('results');
+  const status = document.getElementById('search-status');
+  form.hidden = false;
+
+  function dismiss() {
+    list.hidden = true;
+    status.textContent = '';
+  }
+
+  function search() {
+    const term = input.value.trim();
+    if (term.length < 2) {
+      dismiss();
+      return;
+    }
+    const hits = index.search(term, { bool: 'AND', expand: true }).slice(0, 8);
+    list.replaceChildren();
+    for (const hit of hits) {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = hit.ref;
+      link.textContent = index.documentStore.getDoc(hit.ref).title;
+      item.append(link);
+      list.append(item);
+    }
+    if (!hits.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No matching guide';
+      list.append(empty);
+    }
+    status.textContent = hits.length ? hits.length + ' results shown' : 'No matching guide';
+    list.hidden = false;
+  }
+
+  input.addEventListener('input', search);
+  form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dismiss();
+      input.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (list.hidden) search();
+      const links = Array.from(list.querySelectorAll('a'));
+      if (list.hidden || !links.length) return;
+      event.preventDefault();
+      const current = links.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown') links[Math.min(current + 1, links.length - 1)].focus();
+      else if (current > 0) links[current - 1].focus();
+      else input.focus();
+    }
+  });
+  form.addEventListener('focusout', event => {
+    if (!form.contains(event.relatedTarget)) dismiss();
+  });
+  document.addEventListener('click', event => {
+    if (!form.contains(event.target)) dismiss();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !event.target.closest('input, textarea, [contenteditable]')) {
+      event.preventDefault();
+      input.focus();
+    }
+  });
+});
+</script>

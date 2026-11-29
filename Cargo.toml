@@ -1,0 +1,89 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/konto-core",
+    "crates/konto-bill",
+    "crates/konto-collect",
+    "crates/konto-ledger",
+    "crates/konto-render",
+    "services/kontod",
+    "crates/konto",
+    "web/konto-wasm",
+]
+
+[workspace.package]
+version      = "0.1.0"
+authors      = ["hupe1980"]
+edition      = "2024"
+license      = "MIT OR Apache-2.0"
+repository   = "https://github.com/hupe1980/konto"
+rust-version = "1.96"
+
+# konto stands on the money layer (billing and doubleentry now; en16931, sepa and
+# rutmf as the slices that use them land) and on generic crates only. It never
+# depends on an engine (mako, telco, emob), and no engine on konto (G9).
+[workspace.dependencies]
+konto-core = { path = "crates/konto-core", version = "0.1.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.1.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.1.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.1.0" }
+konto-render = { path = "crates/konto-render", version = "0.1.0" }
+clap          = { version = "4.6", features = ["derive"] }
+
+billing    = { version = "0.17", default-features = false, features = ["serde"] }
+# The e-invoice: the EN 16931 model with its business rules, and its CII and UBL syntaxes.
+en16931         = { version = "0.11", default-features = false, features = ["billing", "time"] }
+en16931-formats = { version = "0.11", default-features = false, features = ["cii", "ubl", "zugferd"] }
+# The PDF: typeset by Typst as PDF/A-3b and PDF/UA-1, as elsewhere in the stack.
+typst           = "0.15.1"
+typst-layout    = "0.15.1"
+typst-pdf       = "0.15.1"
+typst-assets    = { version = "0.15.1", features = ["fonts"] }
+qrcodegen       = "1.8"
+# SEPA identifiers: the creditor's IBAN and creditor identifier are checked at start.
+sepa       = { version = "0.10", default-features = false }
+# The ledger. Its façade can draw a memo salt from getrandom; konto writes no memos.
+doubleentry = { version = "0.10", default-features = false }
+hmac       = "0.13"
+rust_decimal = { version = "1.43", default-features = false, features = ["serde-with-str"] }
+serde      = { version = "1", default-features = false, features = ["derive", "std"] }
+sha2       = { version = "0.11", default-features = false }
+serde_json = "1"
+time       = { version = "0.3.47", default-features = false }
+
+# The service shell (services/ only).
+axum       = "0.8"
+sqlx       = { version = "0.9", default-features = false, features = ["any", "sqlite", "postgres", "runtime-tokio"] }
+tokio      = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync"] }
+# Customer sign-in: the passkey ceremonies, and randomness for codes and session tokens.
+webauthn-rs = { version = "0.6", default-features = false, features = ["danger-allow-state-serialisation", "conditional-ui"] }
+# Tests only: an independent passkey client and authenticator, for real ceremonies.
+passkey-authenticator = "0.6"
+passkey-client = "0.6"
+passkey-crypto = "0.1"
+passkey-types = { version = "0.6", features = ["serialize_bytes_as_base64_string"] }
+public-suffix = "0.1"
+async-trait = "0.1"
+getrandom  = "0.4"
+
+http-body-util = "0.1"
+proptest   = "1"
+tempfile   = "3"
+tower      = { version = "0.5", features = ["util"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+float_arithmetic = "deny"
+
+# The browser's recompute module: small over fast (`just wasm`).
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

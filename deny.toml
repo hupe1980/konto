@@ -1,0 +1,61 @@
+# cargo-deny: licences, advisories, sources. `just deny`; CI runs it on every push.
+
+[graph]
+all-features = true
+
+[licenses]
+# Permissive only: a utility links konto into its own estate.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "MIT-0",
+    "CC0-1.0",
+    "0BSD",
+    # foldhash, through sqlx's hashbrown: permissive, OSI and FSF approved.
+    "Zlib",
+]
+confidence-threshold = 0.9
+# MPL-2.0 is file-level copyleft: unmodified use creates no obligation. Allowed for the
+# passkey library only, the one maintained WebAuthn relying party in Rust.
+exceptions = [
+    { name = "webauthn-rs", allow = ["MPL-2.0"] },
+    { name = "webauthn-rs-core", allow = ["MPL-2.0"] },
+    { name = "webauthn-rs-proto", allow = ["MPL-2.0"] },
+    { name = "webauthn-attestation-ca", allow = ["MPL-2.0"] },
+    { name = "crypto-glue", allow = ["MPL-2.0"] },
+]
+# The list is the policy, not an inventory of today's graph.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[advisories]
+yanked = "deny"
+# An ignored advisory is a decision: each entry names the exposure, the
+# upstream it waits on, and the date it is looked at again.
+ignore = [
+  # All transitive in typst 0.15.1, the newest release; looked at again on 2027-03-01 or
+  # with the next typst release. konto's typesetting world serves its own template, the
+  # bill as JSON and a QR SVG only: no bibliography, no YAML, no XML and no font a caller
+  # supplies ever reach typst.
+  { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 only behind typst's bibliography (citationberg), never invoked" },
+  { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 only behind typst's bibliography (citationberg), never invoked" },
+  { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via typst-library; konto feeds typst no YAML" },
+  { id = "RUSTSEC-2024-0320", reason = "yaml-rust via syntect; konto feeds typst no YAML and no code block syntax" },
+  { id = "RUSTSEC-2025-0141", reason = "bincode via syntect's bundled syntax sets; unmaintained, no maintained release" },
+  { id = "RUSTSEC-2024-0436", reason = "paste is a proc-macro via biblatex; compile time only" },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz via krilla; shapes the bundled fonts only" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser via krilla; parses the bundled fonts only" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

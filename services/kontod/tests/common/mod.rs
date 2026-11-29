@@ -1,0 +1,479 @@
+//! Shared harness: a kontod over a database, calls, and the household inbox money path.
+
+#![allow(dead_code, reason = "each test binary uses a different part")]
+
+use std::collections::BTreeMap;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use konto_core::Digest;
+use kontod::{AppState, Config, Store, app};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+pub const A: &str = "stadtwerke-musterstadt";
+pub const TOKEN_A: &str = "token-of-anna";
+pub const TOKEN_B: &str = "token-of-bob";
+pub const TOKEN_P: &str = "token-of-mako";
+pub const TOKEN_C: &str = "token-of-courier";
+pub const TOKEN_PORTAL: &str = "token-of-portal";
+pub const ACCOUNT: &str = "VK-1000123";
+
+pub fn fixture() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../crates/konto-bill/tests/fixtures/household.json"
+    ))
+    .unwrap()
+}
+
+pub fn request() -> Value {
+    fixture()["request"].clone()
+}
+
+fn day_before(date: &str) -> String {
+    let d = konto_core::day::parse(date)
+        .unwrap()
+        .previous_day()
+        .unwrap();
+    konto_core::day::format(d)
+}
+
+/// The household charges as their producers would deliver them: `rated-charge@1`. The
+/// December correction arrives as an ordinary January credit (the profile has no `corrects`).
+pub fn rated() -> Value {
+    let charges = request()["charges"].as_array().unwrap().clone();
+    json!(
+        charges
+            .iter()
+            .map(|c| {
+                let amount = &c["amount"];
+                let net = if amount["kind"] == "metered" {
+                    let q: rust_decimal::Decimal =
+                        amount["quantity"].as_str().unwrap().parse().unwrap();
+                    let p: rust_decimal::Decimal =
+                        amount["unit_price"].as_str().unwrap().parse().unwrap();
+                    (q * p).normalize().to_string()
+                } else {
+                    amount["net"].as_str().unwrap().to_owned()
+                };
+                let scale = net.split_once('.').map_or(0, |(_, f)| f.len());
+                let rate: rust_decimal::Decimal =
+                    c["vat"]["rate"].as_str().unwrap().parse().unwrap();
+                json!({
+                    "profile": "rated-charge@1",
+                    "client_reference": c["id"],
+                    "source_reference": c["contract"],
+                    "product": c["product"],
+                    "section": c["section"],
+                    "service_period": { "from": "2027-01-01", "to": day_before("2027-02-01") },
+                    "net_amount": { "currency": "EUR", "value": net, "scale": scale },
+                    "tax_category": "S",
+                    "tax_rate": (rate / rust_decimal::Decimal::ONE_HUNDRED).normalize().to_string(),
+                    "description": c["description"],
+                    "rating_evidence_digest": format!("sha256:{}", c["evidence"].as_str().unwrap()),
+                })
+            })
+            .collect::<Vec<_>>()
+    )
+}
+
+/// The household's December: the same charges at nine tenths, under their own references.
+pub fn december_charges() -> Value {
+    let mut charges = rated();
+    for c in charges.as_array_mut().unwrap() {
+        let reference = format!("{}-dez", c["client_reference"].as_str().unwrap());
+        c["client_reference"] = json!(reference);
+        c["service_period"] = json!({ "from": "2026-12-01", "to": "2026-12-31" });
+        let text = c["description"]
+            .as_str()
+            .unwrap()
+            .replace("Januar", "Dezember");
+        c["description"] = json!(text);
+        let net: rust_decimal::Decimal =
+            c["net_amount"]["value"].as_str().unwrap().parse().unwrap();
+        let less = (net * rust_decimal::Decimal::new(9, 1)).round_dp(2);
+        c["net_amount"] = json!({ "currency": "EUR", "value": less.to_string(), "scale": 2 });
+    }
+    charges
+}
+
+pub fn december() -> Value {
+    json!({ "period": { "start": "2026-12-01", "end": "2027-01-01" }, "issue_date": "2027-01-04", "due_date": "2027-01-18" })
+}
+
+/// Seal the household's December bill (series R-2026), holder recorded.
+pub async fn seal_december(app: &Router) -> Value {
+    holder(app).await;
+    as_(
+        app,
+        TOKEN_P,
+        "POST",
+        "/v1/charges",
+        Some(&json!({ "account": ACCOUNT, "charges": december_charges() })),
+    )
+    .await;
+    as_(
+        app,
+        TOKEN_P,
+        "POST",
+        "/v1/sections",
+        Some(&json!({ "sections": request()["sections"] })),
+    )
+    .await;
+    let review = ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/review"),
+        Some(&with(&december(), &json!({ "series": "R-2026" }))),
+    )
+    .await;
+    ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/confirm"),
+        Some(&with(
+            &december(),
+            &json!({ "series": "R-2026", "number": review["number"], "review": review["review"] }),
+        )),
+    )
+    .await
+}
+
+pub fn january() -> Value {
+    json!({ "period": { "start": "2027-01-01", "end": "2027-02-01" }, "issue_date": "2027-02-03", "due_date": "2027-02-17" })
+}
+
+pub fn contracts() -> Value {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../crates/konto-collect/tests/fixtures/account.json"
+    ))
+    .unwrap();
+    let mut contracts = fixture["contracts"].clone();
+    for c in contracts.as_array_mut().unwrap() {
+        c.as_object_mut().unwrap().remove("letters");
+    }
+    contracts
+}
+
+pub async fn service(url: &str) -> (Router, Store) {
+    let (app, store, _) = service_with(url, &[]).await;
+    (app, store)
+}
+
+/// Where the test customers sign in.
+pub const ORIGIN: &str = "https://kunden.example";
+
+/// A kontod with customer sign-in at [`ORIGIN`] on a test clock at 01.03.2027, 09:00 UTC.
+pub async fn signin_service(
+    url: &str,
+) -> (Router, Store, std::sync::Arc<kontod::state::TestClock>) {
+    service_with(
+        url,
+        &[
+            ("KONTO_SIGNIN_ORIGIN", ORIGIN),
+            ("KONTO_SIGNIN_CREDITORS", A),
+        ],
+    )
+    .await
+}
+
+pub async fn service_with(
+    url: &str,
+    extra: &[(&str, &str)],
+) -> (Router, Store, std::sync::Arc<kontod::state::TestClock>) {
+    let clock = std::sync::Arc::new(kontod::state::TestClock::new(
+        time::OffsetDateTime::from_unix_timestamp(1_803_891_600).unwrap(), // 01.03.2027, 09:00 UTC
+    ));
+    let (app, store) = service_on(url, extra, clock.clone()).await;
+    (app, store, clock)
+}
+
+/// A kontod with `extra` configuration on `clock`.
+pub async fn service_on(
+    url: &str,
+    extra: &[(&str, &str)],
+    clock: std::sync::Arc<dyn kontod::state::Clock>,
+) -> (Router, Store) {
+    let tokens = json!([
+        { "sha256": Digest::of(TOKEN_A.as_bytes()).to_string(), "creditor": A, "actor": "clerk:anna" },
+        { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
+        { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer" },
+        { "sha256": Digest::of(TOKEN_C.as_bytes()).to_string(), "creditor": A, "actor": "courier:mail", "role": "courier" },
+        { "sha256": Digest::of(TOKEN_PORTAL.as_bytes()).to_string(), "creditor": A, "actor": "portal:web", "role": "portal" },
+    ]);
+    let vars = BTreeMap::from([
+        ("KONTO_DATABASE_URL".to_owned(), url.to_owned()),
+        ("KONTO_REVIEW_KEY".to_owned(), "ab".repeat(32)),
+        ("KONTO_TOKENS".to_owned(), tokens.to_string()),
+        ("KONTO_YEARS".to_owned(), "2026-2028".to_owned()),
+        (
+            "KONTO_CREDITORS".to_owned(),
+            json!({ A: request()["seller"], "andere-gmbh": request()["seller"] }).to_string(),
+        ),
+    ]);
+    let mut vars = vars;
+    for (k, v) in extra {
+        vars.insert((*k).to_owned(), (*v).to_owned());
+    }
+    let store = Store::open(url).await.unwrap();
+    (
+        app(AppState::with_clock(
+            store.clone(),
+            Config::from_vars(&vars).unwrap(),
+            clock,
+        )),
+        store,
+    )
+}
+
+pub fn sqlite(dir: &tempfile::TempDir) -> String {
+    format!(
+        "sqlite://{}?mode=rwc",
+        dir.path().join("konto.db").display()
+    )
+}
+
+pub async fn call(
+    app: &Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&Value>,
+) -> (StatusCode, Value, String) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(t) = token {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    let req = match body {
+        Some(b) => req
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let response = app.clone().oneshot(req).await.unwrap();
+    let status = response.status();
+    let kind = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    };
+    (status, value, kind)
+}
+
+pub async fn as_(
+    app: &Router,
+    token: &str,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Value {
+    let (status, value, _) = call(app, method, path, Some(token), body).await;
+    assert_eq!(status, StatusCode::OK, "{method} {path}: {value}");
+    value
+}
+
+pub async fn ok(app: &Router, method: &str, path: &str, body: Option<&Value>) -> Value {
+    as_(app, TOKEN_A, method, path, body).await
+}
+
+pub fn with(base: &Value, extra: &Value) -> Value {
+    let mut out = base.clone();
+    for (k, v) in extra.as_object().unwrap() {
+        out[k] = v.clone();
+    }
+    out
+}
+
+/// The producer delivers charges and sections, the clerk receives the Abschläge, reviews and
+/// confirms January, receives 30 € and allocates it. Returns the confirmation body.
+/// The household's holder body: the buyer, who agreed to bills by e-mail.
+pub fn holder_body() -> Value {
+    let mut buyer = request()["buyer"].clone();
+    let fields = buyer.as_object_mut().unwrap();
+    fields.remove("mandate");
+    fields.remove("iban");
+    fields.remove("electronic_address");
+    json!({ "buyer": buyer })
+}
+
+/// The holder's choice of bills by e-mail, recorded by the clerk.
+pub async fn email_delivery(app: &Router) {
+    let body = json!({ "channel": "email", "address": request()["buyer"]["electronic_address"], "consent": true });
+    let (status, value, _) = call(
+        app,
+        "PUT",
+        &format!("/v1/accounts/{ACCOUNT}/delivery"),
+        Some(TOKEN_A),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+}
+
+/// The holder's paper mandate, signed 02.11.2026, recorded by the clerk.
+pub async fn paper_mandate(app: &Router) {
+    let body = json!({
+        "method": "direct_debit",
+        "iban": request()["buyer"]["iban"],
+        "account_holder": request()["buyer"]["name"],
+        "signed": "2026-11-02",
+    });
+    let (status, value, _) = call(
+        app,
+        "PUT",
+        &format!("/v1/accounts/{ACCOUNT}/payment"),
+        Some(TOKEN_A),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+}
+
+/// The account holder of the household, as the clerk records it.
+pub async fn holder(app: &Router) {
+    let (status, value, _) = call(
+        app,
+        "PUT",
+        &format!("/v1/accounts/{ACCOUNT}/holder"),
+        Some(TOKEN_A),
+        Some(&holder_body()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    email_delivery(app).await;
+    paper_mandate(app).await;
+}
+
+pub async fn money_path(app: &Router) -> Value {
+    holder(app).await;
+    money_path_without_holder(app).await
+}
+
+/// Charges, sections and payments delivered; the January review, not yet confirmed.
+pub async fn prepared_review(app: &Router) -> Value {
+    holder(app).await;
+    deliver_household(app).await;
+    ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/review"),
+        Some(&with(&january(), &json!({ "series": "R-2027" }))),
+    )
+    .await
+}
+
+async fn deliver_household(app: &Router) {
+    let delivered = as_(
+        app,
+        TOKEN_P,
+        "POST",
+        "/v1/charges",
+        Some(&json!({ "account": ACCOUNT, "charges": rated() })),
+    )
+    .await;
+    assert_eq!(delivered, json!({ "received": 5, "replayed": 0 }));
+    as_(
+        app,
+        TOKEN_P,
+        "POST",
+        "/v1/sections",
+        Some(&json!({ "sections": request()["sections"] })),
+    )
+    .await;
+    for payment in request()["payments"].as_array().unwrap() {
+        ok(app, "POST", "/v1/payments", Some(payment)).await;
+    }
+}
+
+/// The household money path with the holder already recorded.
+pub async fn money_path_without_holder(app: &Router) -> Value {
+    let confirm = seal_january(app).await;
+    allocate_transfer(app).await;
+    confirm
+}
+
+/// Deliver the household's January and seal it as R-2027-000001; returns the confirm body.
+pub async fn seal_january(app: &Router) -> Value {
+    deliver_household(app).await;
+    let next = ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/preview"),
+        Some(&january()),
+    )
+    .await;
+    assert_eq!(
+        (
+            next["computed"]["gross_total"].clone(),
+            next["computed"]["payable"].clone()
+        ),
+        (json!("187.71"), json!("27.71"))
+    );
+    let review = ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/review"),
+        Some(&with(&january(), &json!({ "series": "R-2027" }))),
+    )
+    .await;
+    assert_eq!(
+        review["number"],
+        json!({ "series": "R-2027", "sequence": 1 })
+    );
+    let confirm = with(
+        &january(),
+        &json!({ "series": "R-2027", "number": review["number"], "review": review["review"] }),
+    );
+    let bill = ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/confirm"),
+        Some(&confirm),
+    )
+    .await;
+    let c = &bill["computed"];
+    assert_eq!(
+        (
+            c["net_total"].clone(),
+            c["vat_total"].clone(),
+            c["payable"].clone()
+        ),
+        (json!("159.09"), json!("28.62"), json!("27.71"))
+    );
+    confirm
+}
+
+/// A transfer of 30 € on 20.02.2027, allocated to January's open items.
+async fn allocate_transfer(app: &Router) {
+    let payment = json!({ "id": "p-3", "account": ACCOUNT, "creditor": A, "date": "2027-02-20", "description": "Überweisung", "amount": "30.00" });
+    ok(app, "POST", "/v1/payments", Some(&payment)).await;
+    let body = json!({ "payment": "p-3", "on": "2027-02-20" });
+    let reviewed = ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/allocations/review"),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(
+        reviewed["summary"],
+        "27,71 € auf 3 offene Posten verteilt, 2,29 € bleiben als Guthaben."
+    );
+    let body = json!({ "payment": "p-3", "on": "2027-02-20", "review": reviewed["review"] });
+    ok(
+        app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/allocations/confirm"),
+        Some(&body),
+    )
+    .await;
+}

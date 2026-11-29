@@ -1,0 +1,1799 @@
+//! The service's own data: tenants, the command log, number series, bills, used reviews,
+//! the charge inbox, holders, the delivery outbox, and customer access (people, passkeys,
+//! invitations, grants, ceremonies, sessions).
+//!
+//! Portable SQL (SQLite in development and tests, PostgreSQL in production) through
+//! `sqlx::AnyPool`; every input is a bound parameter.
+
+use serde::Serialize;
+use sqlx::any::{AnyPoolOptions, install_default_drivers};
+use sqlx::{AnyPool, Row};
+
+/// One step of the schema: its statements, applied together in one transaction with the
+/// record of its version.
+pub struct Migration {
+    /// What it does, recorded with it.
+    pub name: &'static str,
+    /// The statements, in order.
+    pub statements: &'static [&'static str],
+}
+
+/// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. A released migration is
+/// never edited: a change to the schema is a new migration at the end.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    name: "the tables of kontod 0.1",
+    // `IF NOT EXISTS` adopts a database created before versioning.
+    statements: &[
+        "CREATE TABLE IF NOT EXISTS tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
+        "CREATE TABLE IF NOT EXISTS series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
+        "CREATE TABLE IF NOT EXISTS bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, number))",
+        "CREATE TABLE IF NOT EXISTS used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, PRIMARY KEY (creditor, reference))",
+        "CREATE TABLE IF NOT EXISTS sections (creditor TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, key))",
+        "CREATE TABLE IF NOT EXISTS payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE IF NOT EXISTS holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY (creditor, account))",
+        "CREATE TABLE IF NOT EXISTS deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
+        "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
+        "CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, creditor TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, ends TEXT, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, expires BIGINT NOT NULL, ended_by TEXT, ended BIGINT)",
+        "CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, person TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, ends TEXT, granted_by TEXT NOT NULL, granted BIGINT NOT NULL, name TEXT NOT NULL, revoked_by TEXT, revoked BIGINT)",
+        "CREATE TABLE IF NOT EXISTS ceremonies (id TEXT PRIMARY KEY, kind TEXT NOT NULL, invitation TEXT, state TEXT NOT NULL, expires BIGINT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, passkey TEXT NOT NULL, expires BIGINT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, reference))",
+        "CREATE TABLE IF NOT EXISTS account_changes (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, at BIGINT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, account, seq))",
+    ],
+}];
+
+/// The schema version this kontod writes and reads.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "a handful of migrations, far below i64::MAX"
+)]
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+
+/// The record of applied migrations; never part of a migration itself.
+const MIGRATIONS_TABLE: &str =
+    "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
+
+/// The tables, for tests that need a clean database.
+pub const TABLES: [&str; 19] = [
+    "schema_migrations",
+    "tenants",
+    "commands",
+    "series",
+    "bills",
+    "used_reviews",
+    "charges",
+    "sections",
+    "payments",
+    "holders",
+    "deliveries",
+    "people",
+    "passkeys",
+    "invitations",
+    "grants",
+    "ceremonies",
+    "sessions",
+    "mandates",
+    "account_changes",
+];
+
+/// Why the database cannot be used.
+#[derive(Debug)]
+pub enum OpenError {
+    /// The database refused or could not be reached.
+    Database(sqlx::Error),
+    /// A newer kontod has migrated the database; this one does not know its schema.
+    Newer {
+        /// The database's schema version.
+        found: i64,
+        /// The newest this kontod knows.
+        known: i64,
+    },
+    /// A migration failed; it was rolled back and the database is at the version before.
+    Migration {
+        /// The version that failed.
+        version: i64,
+        /// The database's error.
+        error: sqlx::Error,
+    },
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(e) => write!(f, "Datenbank nicht erreichbar: {e}"),
+            Self::Newer { found, known } => write!(
+                f,
+                "Die Datenbank hat das Schema {found}, dieses kontod kennt höchstens {known}: bitte das neuere kontod verwenden."
+            ),
+            Self::Migration { version, error } => write!(
+                f,
+                "Schema-Migration {version} ist fehlgeschlagen und wurde zurückgenommen: {error}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+impl From<sqlx::Error> for OpenError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Database(e)
+    }
+}
+
+/// The database's schema version: 0 before the first migration.
+async fn version(pool: &AnyPool) -> Result<i64, sqlx::Error> {
+    let row = sqlx::query("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
+        .fetch_one(pool)
+        .await?;
+    Ok(row.get(0))
+}
+
+/// Bring the database to the last of `migrations`, each in its own transaction. Another
+/// instance migrating at the same moment records the same version first; this one then
+/// finds it applied and goes on. A database ahead of `migrations` is refused untouched.
+async fn migrate(pool: &AnyPool, migrations: &[Migration]) -> Result<i64, OpenError> {
+    sqlx::query(MIGRATIONS_TABLE).execute(pool).await?;
+    let known = i64::try_from(migrations.len()).unwrap_or(i64::MAX);
+    let found = version(pool).await?;
+    if found > known {
+        return Err(OpenError::Newer { found, known });
+    }
+    for (version_number, migration) in (1..)
+        .zip(migrations)
+        .skip(usize::try_from(found).unwrap_or(0))
+    {
+        let applied = async {
+            let mut tx = pool.begin().await?;
+            // The record first: a concurrent instance waits on it, then fails on the key.
+            sqlx::query("INSERT INTO schema_migrations (version, name) VALUES ($1, $2)")
+                .bind(version_number)
+                .bind(migration.name)
+                .execute(&mut *tx)
+                .await?;
+            for statement in migration.statements {
+                sqlx::query(*statement).execute(&mut *tx).await?;
+            }
+            tx.commit().await
+        }
+        .await;
+        if let Err(error) = applied {
+            if version(pool).await? >= version_number {
+                continue;
+            }
+            return Err(OpenError::Migration {
+                version: version_number,
+                error,
+            });
+        }
+    }
+    Ok(version(pool).await?)
+}
+
+/// The service's database.
+#[derive(Debug, Clone)]
+pub struct Store {
+    pool: AnyPool,
+}
+
+/// One stored command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCommand {
+    /// Its position in the creditor's log, from 1.
+    pub seq: u64,
+    /// The command as JSON.
+    pub body: String,
+    /// The journal head after it.
+    pub head: String,
+}
+
+/// Everything one booking writes, in one transaction.
+#[derive(Debug, Clone)]
+pub struct Write {
+    /// The tenant.
+    pub creditor: String,
+    /// The command's position.
+    pub seq: u64,
+    /// `seal`, `receive` or `allocate`.
+    pub kind: &'static str,
+    /// The command as JSON.
+    pub body: String,
+    /// The journal head after it.
+    pub head: String,
+    /// Who confirmed it.
+    pub actor: String,
+    /// `(series, previous, next)`: a compare-and-set on the series.
+    pub series: Option<(String, u64, u64)>,
+    /// `(number, account, digest, body)` of a sealed bill.
+    pub bill: Option<(String, String, String, String)>,
+    /// `(review id, action)` of the confirmed review.
+    pub review: Option<(String, String)>,
+    /// `(id, account, body)` of a received payment.
+    pub payment: Option<(String, String, String)>,
+    /// `(bill number, charge references)`: charges this bill takes from the inbox.
+    pub billed: Option<(String, Vec<String>)>,
+    /// The sealed bill's delivery, queued with the seal.
+    pub delivery: Option<Delivery>,
+}
+
+/// One sealed bill on its way to the customer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Delivery {
+    /// The bill number.
+    pub number: String,
+    /// The contract account.
+    pub account: String,
+    /// `email` or `post`.
+    pub channel: String,
+    /// The e-mail address, or the postal address as lines.
+    pub address: String,
+    /// `pdf` or `xrechnung`.
+    pub document: String,
+    /// The message subject.
+    pub subject: String,
+    /// The message text.
+    pub text: String,
+    /// `pending`, `sent` or `failed`.
+    pub status: String,
+    /// The courier's reference for a sent delivery.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// Why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+const DELIVERY_COLUMNS: &str =
+    "number, account, channel, address, document, subject, text, status, reference, reason";
+
+fn delivery(r: &sqlx::any::AnyRow) -> Delivery {
+    Delivery {
+        number: r.get(0),
+        account: r.get(1),
+        channel: r.get(2),
+        address: r.get(3),
+        document: r.get(4),
+        subject: r.get(5),
+        text: r.get(6),
+        status: r.get(7),
+        reference: r.get(8),
+        reason: r.get(9),
+    }
+}
+
+/// Why delivered charges did not store.
+#[derive(Debug)]
+pub enum ChargeError {
+    /// A reference is already stored with another body.
+    Changed(String),
+    /// The database failed.
+    Database(sqlx::Error),
+}
+
+/// Why a write did not commit.
+#[derive(Debug)]
+pub enum CommitError {
+    /// Another booking won: the series moved or the review or position is taken.
+    Conflict,
+    /// The database failed.
+    Database(sqlx::Error),
+}
+
+fn int(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn uint(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+/// Store a sealed bill `(number, account, digest, body)` inside the sealing transaction.
+async fn keep_bill(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    w: &Write,
+    (number, account, digest, body): &(String, String, String, String),
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO bills (creditor, number, account, seq, digest, body) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(&w.creditor)
+    .bind(number)
+    .bind(account)
+    .bind(int(w.seq))
+    .bind(digest)
+    .bind(body)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Queue a sealed bill's delivery inside the sealing transaction.
+async fn queue(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    w: &Write,
+    d: &Delivery,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO deliveries (creditor, number, seq, account, channel, address, document, subject, text, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+        .bind(&w.creditor)
+        .bind(&d.number)
+        .bind(int(w.seq))
+        .bind(&d.account)
+        .bind(&d.channel)
+        .bind(&d.address)
+        .bind(&d.document)
+        .bind(&d.subject)
+        .bind(&d.text)
+        .bind(&d.status)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+impl Store {
+    /// Connect and bring the schema to [`SCHEMA_VERSION`].
+    ///
+    /// # Errors
+    ///
+    /// An [`OpenError`]: the database's error, a failed migration (rolled back), or a
+    /// database a newer kontod has migrated.
+    pub async fn open(url: &str) -> Result<Self, OpenError> {
+        install_default_drivers();
+        // SQLite serialises writers anyway; one connection keeps an in-memory database whole.
+        let connections = if url.starts_with("sqlite:") { 1 } else { 8 };
+        let pool = AnyPoolOptions::new()
+            .max_connections(connections)
+            .connect(url)
+            .await?;
+        migrate(&pool, MIGRATIONS).await?;
+        Ok(Self { pool })
+    }
+
+    /// The year range a tenant's books were created with.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn tenant_years(&self, creditor: &str) -> Result<Option<(i32, i32)>, sqlx::Error> {
+        let row = sqlx::query("SELECT first_year, last_year FROM tenants WHERE creditor = $1")
+            .bind(creditor)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| {
+            let (a, b): (i64, i64) = (r.get(0), r.get(1));
+            (i32::try_from(a).unwrap_or(0), i32::try_from(b).unwrap_or(0))
+        }))
+    }
+
+    /// Record a new tenant's year range.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn create_tenant(
+        &self,
+        creditor: &str,
+        years: (i32, i32),
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO tenants (creditor, first_year, last_year) VALUES ($1, $2, $3)")
+            .bind(creditor)
+            .bind(i64::from(years.0))
+            .bind(i64::from(years.1))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// A tenant's commands in order.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn commands(&self, creditor: &str) -> Result<Vec<StoredCommand>, sqlx::Error> {
+        let rows =
+            sqlx::query("SELECT seq, body, head FROM commands WHERE creditor = $1 ORDER BY seq")
+                .bind(creditor)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| StoredCommand {
+                seq: uint(r.get(0)),
+                body: r.get(1),
+                head: r.get(2),
+            })
+            .collect())
+    }
+
+    /// The last sequence used in a series, 0 for a new series.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn last_number(&self, creditor: &str, series: &str) -> Result<u64, sqlx::Error> {
+        let row = sqlx::query("SELECT last FROM series WHERE creditor = $1 AND series = $2")
+            .bind(creditor)
+            .bind(series)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map_or(0, |r| uint(r.get(0))))
+    }
+
+    /// A sealed bill as JSON.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn bill(&self, creditor: &str, number: &str) -> Result<Option<String>, sqlx::Error> {
+        let row = sqlx::query("SELECT body FROM bills WHERE creditor = $1 AND number = $2")
+            .bind(creditor)
+            .bind(number)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| r.get(0)))
+    }
+
+    /// An account's sealed bills as JSON, in the order they were sealed.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn bills_of(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let rows =
+            sqlx::query("SELECT body FROM bills WHERE creditor = $1 AND account = $2 ORDER BY seq")
+                .bind(creditor)
+                .bind(account)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().map(|r| r.get(0)).collect())
+    }
+
+    /// Whether a review was confirmed before.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn review_used(&self, review_id: &str) -> Result<bool, sqlx::Error> {
+        let row = sqlx::query("SELECT 1 FROM used_reviews WHERE review_id = $1")
+            .bind(review_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.is_some())
+    }
+
+    /// The actor and action recorded for a used review.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn review_record(
+        &self,
+        review_id: &str,
+    ) -> Result<Option<(String, String)>, sqlx::Error> {
+        let row = sqlx::query("SELECT actor, action FROM used_reviews WHERE review_id = $1")
+            .bind(review_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Commit one booking: command, series advance, bill and used review, or nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`CommitError::Conflict`] when another booking won; [`CommitError::Database`] otherwise.
+    pub async fn commit(&self, w: &Write) -> Result<(), CommitError> {
+        let db = CommitError::Database;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let conflict = |e: sqlx::Error| match e.as_database_error() {
+            Some(d) if d.is_unique_violation() => CommitError::Conflict,
+            _ => CommitError::Database(e),
+        };
+        sqlx::query("INSERT INTO commands (creditor, seq, kind, body, head, actor) VALUES ($1, $2, $3, $4, $5, $6)")
+            .bind(&w.creditor)
+            .bind(int(w.seq))
+            .bind(w.kind)
+            .bind(&w.body)
+            .bind(&w.head)
+            .bind(&w.actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(conflict)?;
+        if let Some((series, previous, next)) = &w.series {
+            let moved = if *previous == 0 {
+                sqlx::query("INSERT INTO series (creditor, series, last) VALUES ($1, $2, $3)")
+                    .bind(&w.creditor)
+                    .bind(series)
+                    .bind(int(*next))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(conflict)?
+                    .rows_affected()
+            } else {
+                sqlx::query(
+                    "UPDATE series SET last = $1 WHERE creditor = $2 AND series = $3 AND last = $4",
+                )
+                .bind(int(*next))
+                .bind(&w.creditor)
+                .bind(series)
+                .bind(int(*previous))
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?
+                .rows_affected()
+            };
+            if moved != 1 {
+                return Err(CommitError::Conflict);
+            }
+        }
+        if let Some(bill) = &w.bill {
+            keep_bill(&mut tx, w, bill).await.map_err(conflict)?;
+        }
+        if let Some((review_id, action)) = &w.review {
+            sqlx::query("INSERT INTO used_reviews (review_id, creditor, actor, action, seq) VALUES ($1, $2, $3, $4, $5)")
+                .bind(review_id)
+                .bind(&w.creditor)
+                .bind(&w.actor)
+                .bind(action)
+                .bind(int(w.seq))
+                .execute(&mut *tx)
+                .await
+                .map_err(conflict)?;
+        }
+        if let Some((id, account, body)) = &w.payment {
+            sqlx::query(
+                "INSERT INTO payments (creditor, id, account, body) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(&w.creditor)
+            .bind(id)
+            .bind(account)
+            .bind(body)
+            .execute(&mut *tx)
+            .await
+            .map_err(conflict)?;
+        }
+        if let Some((number, references)) = &w.billed {
+            for reference in references {
+                let taken = sqlx::query("UPDATE charges SET bill = $1 WHERE creditor = $2 AND reference = $3 AND bill IS NULL")
+                    .bind(number)
+                    .bind(&w.creditor)
+                    .bind(reference)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?
+                    .rows_affected();
+                if taken != 1 {
+                    return Err(CommitError::Conflict);
+                }
+            }
+        }
+        if let Some(d) = &w.delivery {
+            queue(&mut tx, w, d).await.map_err(conflict)?;
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// Store delivered charges `(reference, body)` for `account`, all or none. An identical
+    /// body is a replay; another body under a stored reference refuses the whole delivery.
+    ///
+    /// # Errors
+    ///
+    /// [`ChargeError::Changed`] naming the reference, or the database's error.
+    pub async fn put_charges(
+        &self,
+        creditor: &str,
+        account: &str,
+        charges: &[(String, String)],
+    ) -> Result<(usize, usize), ChargeError> {
+        let db = ChargeError::Database;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let (mut received, mut replayed) = (0, 0);
+        for (reference, body) in charges {
+            let stored =
+                sqlx::query("SELECT body FROM charges WHERE creditor = $1 AND reference = $2")
+                    .bind(creditor)
+                    .bind(reference)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            match stored {
+                Some(row) if row.get::<String, _>(0) == *body => replayed += 1,
+                Some(_) => return Err(ChargeError::Changed(reference.clone())),
+                None => {
+                    sqlx::query("INSERT INTO charges (creditor, reference, account, body) VALUES ($1, $2, $3, $4)")
+                        .bind(creditor)
+                        .bind(reference)
+                        .bind(account)
+                        .bind(body)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    received += 1;
+                }
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok((received, replayed))
+    }
+
+    /// Store sections `(key, body)`, replacing earlier deliveries of the same keys.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_sections(
+        &self,
+        creditor: &str,
+        sections: &[(String, String)],
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        for (key, body) in sections {
+            sqlx::query("DELETE FROM sections WHERE creditor = $1 AND key = $2")
+                .bind(creditor)
+                .bind(key)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO sections (creditor, key, body) VALUES ($1, $2, $3)")
+                .bind(creditor)
+                .bind(key)
+                .bind(body)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await
+    }
+
+    /// The bodies of `account`'s open charges, by reference.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn open_charges(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        Self::bodies(sqlx::query("SELECT body FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL ORDER BY reference").bind(creditor).bind(account).fetch_all(&self.pool).await?)
+    }
+
+    /// The bodies of the creditor's sections.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn sections(&self, creditor: &str) -> Result<Vec<String>, sqlx::Error> {
+        Self::bodies(
+            sqlx::query("SELECT body FROM sections WHERE creditor = $1 ORDER BY key")
+                .bind(creditor)
+                .fetch_all(&self.pool)
+                .await?,
+        )
+    }
+
+    /// The bodies of `account`'s received payments.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn payments(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        Self::bodies(
+            sqlx::query(
+                "SELECT body FROM payments WHERE creditor = $1 AND account = $2 ORDER BY id",
+            )
+            .bind(creditor)
+            .bind(account)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    /// The charge references a bill took.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn billed(&self, creditor: &str, number: &str) -> Result<Vec<String>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT reference FROM charges WHERE creditor = $1 AND bill = $2 ORDER BY reference",
+        )
+        .bind(creditor)
+        .bind(number)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| r.get(0)).collect())
+    }
+
+    /// Record the account holder (the buyer without mandate and IBAN), keeping its delivery
+    /// channel, by post for a new holder; the change is logged.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_holder(
+        &self,
+        creditor: &str,
+        account: &str,
+        body: &str,
+        (actor, at): (&str, i64),
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let kept = sqlx::query("UPDATE holders SET body = $1 WHERE creditor = $2 AND account = $3")
+            .bind(body)
+            .bind(creditor)
+            .bind(account)
+            .execute(&mut *tx)
+            .await?;
+        if kept.rows_affected() == 0 {
+            sqlx::query(
+                "INSERT INTO holders (creditor, account, body, delivery) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(creditor)
+            .bind(account)
+            .bind(body)
+            .bind(r#"{"channel":"post"}"#)
+            .execute(&mut *tx)
+            .await?;
+        }
+        log(&mut tx, creditor, account, (actor, at), "holder", body).await?;
+        tx.commit().await
+    }
+
+    /// Change how the holder receives bills, and the buyer's electronic address with it;
+    /// false when no holder is recorded.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_delivery(
+        &self,
+        creditor: &str,
+        account: &str,
+        (body, delivery): (&str, &str),
+        (actor, at): (&str, i64),
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let done = sqlx::query(
+            "UPDATE holders SET body = $1, delivery = $2 WHERE creditor = $3 AND account = $4",
+        )
+        .bind(body)
+        .bind(delivery)
+        .bind(creditor)
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() != 1 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        log(
+            &mut tx,
+            creditor,
+            account,
+            (actor, at),
+            "delivery",
+            delivery,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// The account holder and its delivery channel, both as JSON.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn holder(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Option<(String, String)>, sqlx::Error> {
+        let row =
+            sqlx::query("SELECT body, delivery FROM holders WHERE creditor = $1 AND account = $2")
+                .bind(creditor)
+                .bind(account)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Deliveries in one status, oldest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn deliveries(
+        &self,
+        creditor: &str,
+        status: &str,
+        limit: u64,
+    ) -> Result<Vec<Delivery>, sqlx::Error> {
+        let sql = format!(
+            "SELECT {DELIVERY_COLUMNS} FROM deliveries WHERE creditor = $1 AND status = $2 ORDER BY seq LIMIT $3"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(creditor)
+            .bind(status)
+            .bind(int(limit))
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(delivery).collect())
+    }
+
+    /// One bill's delivery.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn delivery(
+        &self,
+        creditor: &str,
+        number: &str,
+    ) -> Result<Option<Delivery>, sqlx::Error> {
+        let sql = format!(
+            "SELECT {DELIVERY_COLUMNS} FROM deliveries WHERE creditor = $1 AND number = $2"
+        );
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(creditor)
+            .bind(number)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.as_ref().map(delivery))
+    }
+
+    /// Move a delivery from status `from` to `to`, with the courier's reference or reason
+    /// and, for a requeue by post, the new channel and address. Returns whether it moved:
+    /// a compare-and-set, so two reports cannot both win.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn move_delivery(
+        &self,
+        creditor: &str,
+        number: &str,
+        from: &str,
+        to: &Delivery,
+    ) -> Result<bool, sqlx::Error> {
+        let moved = sqlx::query("UPDATE deliveries SET status = $1, reference = $2, reason = $3, channel = $4, address = $5 WHERE creditor = $6 AND number = $7 AND status = $8")
+            .bind(&to.status)
+            .bind(&to.reference)
+            .bind(&to.reason)
+            .bind(&to.channel)
+            .bind(&to.address)
+            .bind(creditor)
+            .bind(number)
+            .bind(from)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(moved == 1)
+    }
+
+    #[expect(clippy::unnecessary_wraps, reason = "keeps the callers' `?` uniform")]
+    fn bodies(rows: Vec<sqlx::any::AnyRow>) -> Result<Vec<String>, sqlx::Error> {
+        Ok(rows.into_iter().map(|r| r.get(0)).collect())
+    }
+}
+
+/// An invitation as stored: the code itself never is, only its hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    /// SHA-256 of the code, hex.
+    pub hash: String,
+    /// Its id, which the grant it creates keeps.
+    pub id: String,
+    /// The tenant.
+    pub creditor: String,
+    /// The account it opens.
+    pub account: String,
+    /// `holder` or `delegate`.
+    pub kind: String,
+    /// The invited person's name.
+    pub name: String,
+    /// A delegation's last day, `YYYY-MM-DD`.
+    pub ends: Option<String>,
+    /// Who issued it.
+    pub issued_by: String,
+    /// When, in Unix seconds.
+    pub issued: i64,
+    /// Until when it can be used, in Unix seconds.
+    pub expires: i64,
+    /// When it was used, replaced or revoked.
+    pub ended: Option<i64>,
+}
+
+macro_rules! invitation_columns {
+    () => {
+        "hash, id, creditor, account, kind, name, ends, issued_by, issued, expires, ended"
+    };
+}
+
+fn invitation(r: &sqlx::any::AnyRow) -> Invitation {
+    Invitation {
+        hash: r.get(0),
+        id: r.get(1),
+        creditor: r.get(2),
+        account: r.get(3),
+        kind: r.get(4),
+        name: r.get(5),
+        ends: r.get(6),
+        issued_by: r.get(7),
+        issued: r.get(8),
+        expires: r.get(9),
+        ended: r.get(10),
+    }
+}
+
+/// A person's access to an account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    /// The tenant.
+    pub creditor: String,
+    /// Its id: the id of the invitation it came from.
+    pub id: String,
+    /// The person.
+    pub person: String,
+    /// The account.
+    pub account: String,
+    /// `holder` or `delegate`.
+    pub kind: String,
+    /// A delegation's last day, `YYYY-MM-DD`.
+    pub ends: Option<String>,
+    /// Who granted it: the invitation's issuer.
+    pub granted_by: String,
+    /// When, in Unix seconds.
+    pub granted: i64,
+    /// The name the invitation gave the person: what this creditor knows them as.
+    pub name: String,
+}
+
+macro_rules! grant_columns {
+    () => {
+        "creditor, id, person, account, kind, ends, granted_by, granted, name"
+    };
+}
+
+fn grant(r: &sqlx::any::AnyRow) -> Grant {
+    Grant {
+        creditor: r.get(0),
+        id: r.get(1),
+        person: r.get(2),
+        account: r.get(3),
+        kind: r.get(4),
+        ends: r.get(5),
+        granted_by: r.get(6),
+        granted: r.get(7),
+        name: r.get(8),
+    }
+}
+
+/// A registered passkey, as listed to a clerk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeyRow {
+    /// The credential id, hex.
+    pub id: String,
+    /// The person.
+    pub person: String,
+    /// The library's passkey, as JSON.
+    pub body: String,
+    /// When registered, in Unix seconds.
+    pub created: i64,
+    /// Last sign-in, in Unix seconds.
+    pub used: Option<i64>,
+}
+
+fn passkey(r: &sqlx::any::AnyRow) -> PasskeyRow {
+    PasskeyRow {
+        id: r.get(0),
+        person: r.get(1),
+        body: r.get(2),
+        created: r.get(3),
+        used: r.get(4),
+    }
+}
+
+/// A signed-in session, by the hash of its token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    /// The person.
+    pub person: String,
+    /// The passkey it was started with.
+    pub passkey: String,
+    /// Until when, in Unix seconds.
+    pub expires: i64,
+}
+
+/// Everything a finished registration writes, in one transaction.
+#[derive(Debug, Clone)]
+pub struct Registration {
+    /// The invitation it uses up.
+    pub invitation: Invitation,
+    /// The new person's id, or the signed-in person's.
+    pub person: String,
+    /// Whether the person is new.
+    pub new_person: bool,
+    /// The passkey, when one was registered.
+    pub passkey: Option<(String, String)>,
+    /// The session to start: `(token hash, expires)`, when one starts.
+    pub session: Option<(String, i64)>,
+    /// Now, in Unix seconds.
+    pub now: i64,
+}
+
+impl Store {
+    /// Store an invitation. A holder invitation ends the account's pending one.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_invitation(&self, i: &Invitation) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        if i.kind == "holder" {
+            sqlx::query(
+                "UPDATE invitations SET ended = $1, ended_by = $2 WHERE creditor = $3 AND account = $4 AND kind = 'holder' AND ended IS NULL",
+            )
+            .bind(i.issued)
+            .bind(&i.issued_by)
+            .bind(&i.creditor)
+            .bind(&i.account)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(concat!(
+            "INSERT INTO invitations (",
+            invitation_columns!(),
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
+        ))
+        .bind(&i.hash)
+        .bind(&i.id)
+        .bind(&i.creditor)
+        .bind(&i.account)
+        .bind(&i.kind)
+        .bind(&i.name)
+        .bind(&i.ends)
+        .bind(&i.issued_by)
+        .bind(i.issued)
+        .bind(i.expires)
+        .bind(i.ended)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+
+    /// The invitation with this code hash.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn invitation(&self, hash: &str) -> Result<Option<Invitation>, sqlx::Error> {
+        let row = sqlx::query(concat!(
+            "SELECT ",
+            invitation_columns!(),
+            " FROM invitations WHERE hash = $1"
+        ))
+        .bind(hash)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(invitation))
+    }
+
+    /// An account's invitations that have not ended, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn open_invitations(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<Invitation>, sqlx::Error> {
+        let rows = sqlx::query(concat!("SELECT ", invitation_columns!(), " FROM invitations WHERE creditor = $1 AND account = $2 AND ended IS NULL ORDER BY issued, id"))
+        .bind(creditor)
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(invitation).collect())
+    }
+
+    /// End a pending invitation of an account; false when there was none.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn end_invitation(
+        &self,
+        creditor: &str,
+        account: &str,
+        id: &str,
+        actor: &str,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE invitations SET ended = $1, ended_by = $2 WHERE creditor = $3 AND account = $4 AND id = $5 AND ended IS NULL",
+        )
+        .bind(now)
+        .bind(actor)
+        .bind(creditor)
+        .bind(account)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Write a finished registration: the invitation ends, the person, passkey, grant and
+    /// session start. False, and nothing written, when the invitation ended meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn register(&self, r: &Registration) -> Result<bool, sqlx::Error> {
+        let i = &r.invitation;
+        let mut tx = self.pool.begin().await?;
+        let used = sqlx::query(
+            "UPDATE invitations SET ended = $1, ended_by = $2 WHERE hash = $3 AND ended IS NULL",
+        )
+        .bind(r.now)
+        .bind(format!("person:{}", r.person))
+        .bind(&i.hash)
+        .execute(&mut *tx)
+        .await?;
+        if used.rows_affected() != 1 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        if r.new_person {
+            sqlx::query("INSERT INTO people (id, name, created) VALUES ($1, $2, $3)")
+                .bind(&r.person)
+                .bind(&i.name)
+                .bind(r.now)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some((id, body)) = &r.passkey {
+            sqlx::query(
+                "INSERT INTO passkeys (id, person, body, created, used) VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(id)
+            .bind(&r.person)
+            .bind(body)
+            .bind(r.now)
+            .bind(r.now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(concat!(
+            "INSERT INTO grants (",
+            grant_columns!(),
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+        ))
+        .bind(&i.creditor)
+        .bind(&i.id)
+        .bind(&r.person)
+        .bind(&i.account)
+        .bind(&i.kind)
+        .bind(&i.ends)
+        .bind(&i.issued_by)
+        .bind(r.now)
+        .bind(&i.name)
+        .execute(&mut *tx)
+        .await?;
+        if let (Some((hash, expires)), Some((passkey, _))) = (&r.session, &r.passkey) {
+            sqlx::query(
+                "INSERT INTO sessions (hash, person, passkey, expires) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(hash)
+            .bind(&r.person)
+            .bind(passkey)
+            .bind(expires)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// A person's name, as they set up their first access.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn person(&self, id: &str) -> Result<Option<String>, sqlx::Error> {
+        let row = sqlx::query("SELECT name FROM people WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| r.get(0)))
+    }
+
+    /// The passkey with this credential id.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn passkey(&self, id: &str) -> Result<Option<PasskeyRow>, sqlx::Error> {
+        let row = sqlx::query("SELECT id, person, body, created, used FROM passkeys WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.as_ref().map(passkey))
+    }
+
+    /// A person's passkeys, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn passkeys_of(&self, person: &str) -> Result<Vec<PasskeyRow>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, person, body, created, used FROM passkeys WHERE person = $1 ORDER BY created, id",
+        )
+        .bind(person)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(passkey).collect())
+    }
+
+    /// Record a sign-in: the passkey's new state and the session it starts.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn signed_in(
+        &self,
+        key: &PasskeyRow,
+        session: (&str, i64),
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE passkeys SET body = $1, used = $2 WHERE id = $3")
+            .bind(&key.body)
+            .bind(now)
+            .bind(&key.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO sessions (hash, person, passkey, expires) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(session.0)
+        .bind(&key.person)
+        .bind(&key.id)
+        .bind(session.1)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+
+    /// Remove a passkey of a person who has or had a grant at `creditor`, and end every
+    /// session started with it; false when there was none. A lost device is lost for every
+    /// creditor, so the sessions end everywhere.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn remove_passkey(&self, creditor: &str, id: &str) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let gone = sqlx::query(
+            "DELETE FROM passkeys WHERE id = $1 AND person IN (SELECT person FROM grants WHERE creditor = $2)",
+        )
+        .bind(id)
+        .bind(creditor)
+        .execute(&mut *tx)
+        .await?;
+        if gone.rows_affected() == 1 {
+            sqlx::query("DELETE FROM sessions WHERE passkey = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(gone.rows_affected() == 1)
+    }
+
+    /// The session with this token hash.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn session(&self, hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
+        let row = sqlx::query("SELECT person, passkey, expires FROM sessions WHERE hash = $1")
+            .bind(hash)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| SessionRow {
+            person: r.get(0),
+            passkey: r.get(1),
+            expires: r.get(2),
+        }))
+    }
+
+    /// End a session.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn end_session(&self, hash: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM sessions WHERE hash = $1")
+            .bind(hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// A person's grants at every creditor that are not revoked, by creditor and account.
+    /// Their end dates are the caller's to check.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn grants_of(&self, person: &str) -> Result<Vec<Grant>, sqlx::Error> {
+        let rows = sqlx::query(concat!("SELECT ", grant_columns!(), " FROM grants WHERE person = $1 AND revoked IS NULL ORDER BY creditor, account, granted, id"))
+        .bind(person)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(grant).collect())
+    }
+
+    /// An account's grants that are not revoked, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn grants_on(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<Grant>, sqlx::Error> {
+        let rows = sqlx::query(concat!("SELECT ", grant_columns!(), " FROM grants WHERE creditor = $1 AND account = $2 AND revoked IS NULL ORDER BY granted, id"))
+        .bind(creditor)
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(grant).collect())
+    }
+
+    /// Revoke a grant on an account, keeping its row; false when there was none.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn revoke_grant(
+        &self,
+        creditor: &str,
+        account: &str,
+        id: &str,
+        actor: &str,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE grants SET revoked = $1, revoked_by = $2 WHERE creditor = $3 AND account = $4 AND id = $5 AND revoked IS NULL",
+        )
+        .bind(now)
+        .bind(actor)
+        .bind(creditor)
+        .bind(account)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// A grant's revocation record: `(revoked_by, revoked)`, for audits and tests.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn revocation(&self, id: &str) -> Result<Option<(String, i64)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT revoked_by, revoked FROM grants WHERE id = $1 AND revoked IS NOT NULL",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Open a ceremony: purge expired ones, refuse when `limit` are open. False when full.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn open_ceremony(
+        &self,
+        id: &str,
+        kind: &str,
+        invitation: Option<&str>,
+        state: &str,
+        (now, expires): (i64, i64),
+        limit: i64,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query("DELETE FROM ceremonies WHERE expires <= $1")
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        let open: i64 = sqlx::query("SELECT COUNT(*) FROM ceremonies")
+            .fetch_one(&self.pool)
+            .await?
+            .get(0);
+        if open >= limit {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO ceremonies (id, kind, invitation, state, expires) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(invitation)
+        .bind(state)
+        .bind(expires)
+        .execute(&self.pool)
+        .await?;
+        Ok(true)
+    }
+
+    /// Take a ceremony that has not expired: it is deleted, so only the first finish gets it.
+    /// Returns `(invitation hash, state)`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn take_ceremony(
+        &self,
+        id: &str,
+        kind: &str,
+        now: i64,
+    ) -> Result<Option<(Option<String>, String)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT invitation, state FROM ceremonies WHERE id = $1 AND kind = $2 AND expires > $3",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(now)
+        .fetch_optional(&self.pool)
+        .await?;
+        let taken = sqlx::query("DELETE FROM ceremonies WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(row
+            .filter(|_| taken.rows_affected() == 1)
+            .map(|r| (r.get(0), r.get(1))))
+    }
+}
+
+/// Append one change to an account's log, in the caller's transaction.
+async fn log(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    creditor: &str,
+    account: &str,
+    (actor, at): (&str, i64),
+    kind: &str,
+    body: &str,
+) -> Result<(), sqlx::Error> {
+    let last: Option<i64> =
+        sqlx::query("SELECT MAX(seq) FROM account_changes WHERE creditor = $1 AND account = $2")
+            .bind(creditor)
+            .bind(account)
+            .fetch_one(&mut **tx)
+            .await?
+            .get(0);
+    sqlx::query(
+        "INSERT INTO account_changes (creditor, account, seq, at, actor, kind, body) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(creditor)
+    .bind(account)
+    .bind(last.unwrap_or(0) + 1)
+    .bind(at)
+    .bind(actor)
+    .bind(kind)
+    .bind(body)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// A SEPA direct debit mandate, as issued; ended, never edited.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mandate {
+    /// The mandate reference, `{account}-{nn}`.
+    pub reference: String,
+    /// The account.
+    pub account: String,
+    /// The debtor's IBAN, normalised.
+    pub iban: String,
+    /// The name of the bank account's holder.
+    pub account_holder: String,
+    /// The day it was signed, `YYYY-MM-DD`.
+    pub signed: String,
+    /// `online` or `paper`.
+    pub channel: String,
+    /// The text the debtor agreed to.
+    pub text: String,
+    /// Who issued it.
+    pub issued_by: String,
+    /// When, in Unix seconds.
+    pub issued: i64,
+}
+
+/// One logged change of an account's holder, payment or delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// When, in Unix seconds.
+    pub at: i64,
+    /// Who.
+    pub actor: String,
+    /// `holder`, `payment` or `delivery`.
+    pub kind: String,
+    /// What, as JSON.
+    pub body: String,
+}
+
+impl Store {
+    /// The account's current mandate.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn mandate(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Option<Mandate>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT reference, account, iban, account_holder, signed, channel, text, issued_by, issued FROM mandates WHERE creditor = $1 AND account = $2 AND ended IS NULL",
+        )
+        .bind(creditor)
+        .bind(account)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| Mandate {
+            reference: r.get(0),
+            account: r.get(1),
+            iban: r.get(2),
+            account_holder: r.get(3),
+            signed: r.get(4),
+            channel: r.get(5),
+            text: r.get(6),
+            issued_by: r.get(7),
+            issued: r.get(8),
+        }))
+    }
+
+    /// How many mandates the account ever had, ended ones included.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn mandates_issued(&self, creditor: &str, account: &str) -> Result<i64, sqlx::Error> {
+        Ok(
+            sqlx::query("SELECT COUNT(*) FROM mandates WHERE creditor = $1 AND account = $2")
+                .bind(creditor)
+                .bind(account)
+                .fetch_one(&self.pool)
+                .await?
+                .get(0),
+        )
+    }
+
+    /// End the account's current mandate and issue `next`, if any, logging the change.
+    ///
+    /// # Errors
+    ///
+    /// The database's error, also when another change issued the same reference first.
+    pub async fn replace_mandate(
+        &self,
+        creditor: &str,
+        account: &str,
+        next: Option<&Mandate>,
+        (actor, at): (&str, i64),
+        change: &str,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "UPDATE mandates SET ended = $1, ended_by = $2 WHERE creditor = $3 AND account = $4 AND ended IS NULL",
+        )
+        .bind(at)
+        .bind(actor)
+        .bind(creditor)
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(m) = next {
+            sqlx::query(
+                "INSERT INTO mandates (creditor, reference, account, iban, account_holder, signed, channel, text, issued_by, issued) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(creditor)
+            .bind(&m.reference)
+            .bind(&m.account)
+            .bind(&m.iban)
+            .bind(&m.account_holder)
+            .bind(&m.signed)
+            .bind(&m.channel)
+            .bind(&m.text)
+            .bind(&m.issued_by)
+            .bind(m.issued)
+            .execute(&mut *tx)
+            .await?;
+        }
+        log(&mut tx, creditor, account, (actor, at), "payment", change).await?;
+        tx.commit().await
+    }
+
+    /// The ended mandates of an account, for audits and tests: `(reference, ended_by, ended)`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn ended_mandates(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<(String, String, i64)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT reference, ended_by, ended FROM mandates WHERE creditor = $1 AND account = $2 AND ended IS NOT NULL ORDER BY reference",
+        )
+        .bind(creditor)
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect())
+    }
+
+    /// The account's changes, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn changes(
+        &self,
+        creditor: &str,
+        account: &str,
+        limit: i64,
+    ) -> Result<Vec<Change>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT at, actor, kind, body FROM account_changes WHERE creditor = $1 AND account = $2 ORDER BY seq DESC LIMIT $3",
+        )
+        .bind(creditor)
+        .bind(account)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Change {
+                at: r.get(0),
+                actor: r.get(1),
+                kind: r.get(2),
+                body: r.get(3),
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TWO: &[Migration] = &[
+        Migration {
+            name: "first",
+            statements: &["CREATE TABLE a (x BIGINT NOT NULL)"],
+        },
+        Migration {
+            name: "second",
+            statements: &["ALTER TABLE a ADD COLUMN y TEXT", "CREATE TABLE b (z TEXT)"],
+        },
+    ];
+
+    async fn pool(dir: &tempfile::TempDir) -> AnyPool {
+        install_default_drivers();
+        let url = format!("sqlite://{}?mode=rwc", dir.path().join("m.db").display());
+        AnyPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .unwrap()
+    }
+
+    async fn names(pool: &AnyPool) -> Vec<String> {
+        sqlx::query("SELECT name FROM schema_migrations ORDER BY version")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get(0))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_database_is_brought_forward_one_migration_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = pool(&dir).await;
+        assert_eq!(migrate(&pool, &TWO[..1]).await.unwrap(), 1);
+        sqlx::query("INSERT INTO a (x) VALUES (7)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // A newer kontod finds version 1 and applies only the second; the data stays.
+        assert_eq!(migrate(&pool, TWO).await.unwrap(), 2);
+        assert_eq!(
+            migrate(&pool, TWO).await.unwrap(),
+            2,
+            "again is nothing to do"
+        );
+        let row = sqlx::query("SELECT x, y FROM a")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            (row.get::<i64, _>(0), row.get::<Option<String>, _>(1)),
+            (7, None)
+        );
+        assert_eq!(names(&pool).await, ["first", "second"]);
+    }
+
+    #[tokio::test]
+    async fn an_older_kontod_refuses_a_newer_database_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = pool(&dir).await;
+        migrate(&pool, TWO).await.unwrap();
+        let refused = migrate(&pool, &TWO[..1]).await.unwrap_err();
+        assert!(
+            matches!(refused, OpenError::Newer { found: 2, known: 1 }),
+            "{refused}"
+        );
+        assert!(refused.to_string().contains("Schema 2"), "{refused}");
+        assert_eq!(names(&pool).await, ["first", "second"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_migration_is_rolled_back_whole() {
+        const BROKEN: &[Migration] = &[
+            Migration {
+                name: "first",
+                statements: &["CREATE TABLE a (x BIGINT NOT NULL)"],
+            },
+            Migration {
+                name: "broken",
+                statements: &["CREATE TABLE half (x TEXT)", "THIS IS NOT SQL"],
+            },
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let pool = pool(&dir).await;
+        let failed = migrate(&pool, BROKEN).await.unwrap_err();
+        assert!(
+            matches!(failed, OpenError::Migration { version: 2, .. }),
+            "{failed}"
+        );
+        assert_eq!(version(&pool).await.unwrap(), 1);
+        let half = sqlx::query("SELECT name FROM sqlite_master WHERE name = 'half'")
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert!(half.is_none(), "nothing of the failed migration remains");
+    }
+
+    #[tokio::test]
+    async fn two_instances_starting_together_both_find_the_schema_current() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}?mode=rwc", dir.path().join("k.db").display());
+        let (a, b) = tokio::join!(Store::open(&url), Store::open(&url));
+        let (a, b) = (a.unwrap(), b.unwrap());
+        assert_eq!(version(&a.pool).await.unwrap(), SCHEMA_VERSION);
+        assert_eq!(version(&b.pool).await.unwrap(), SCHEMA_VERSION);
+    }
+}

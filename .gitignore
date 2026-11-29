@@ -22,3 +22,32 @@ rustc-ice-*.txt
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
+
+# Custom
+.DS_Store
+
+# Local design notes, as in mako, esales and emob: internal, never published.
+concepts/
+/*_FEEDBACK.md
+/FEEDBACK_*.md
+
+# GitHub Spec Kit: the feature specifications and the Specify scaffolding are
+# local like concepts/, which every spec links into.
+specs/
+.specify/
+/.agents/skills/speckit-*/
+
+# Local agent configuration, skills included.
+.claude/
+
+# The site's generated files: `just site` writes them from the code and the guides.
+/site/public/
+/site/static/docs/
+/site/static/llms.txt
+/site/static/openapi.json
+/site/static/demo/*
+!/site/static/demo/demo.js
+
+# The Kundenportal's packages and build.
+/web/node_modules/
+/web/dist/

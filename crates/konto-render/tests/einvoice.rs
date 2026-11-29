@@ -1,0 +1,194 @@
+//! The household bill as XRechnung, in both syntaxes, read back to the bill's totals.
+
+use konto_bill::{BillRequest, ChargeAmount, InvoiceNumber, seal};
+use konto_render::{Syntax, invoice, xrechnung};
+use proptest::prelude::*;
+use rust_decimal::Decimal;
+
+fn household() -> BillRequest {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../konto-bill/tests/fixtures/household.json"
+    ))
+    .unwrap();
+    serde_json::from_value(fixture["request"].clone()).unwrap()
+}
+
+fn sealed(r: &BillRequest) -> konto_bill::Bill {
+    seal(
+        r,
+        InvoiceNumber {
+            series: "R-2027".into(),
+            sequence: 1,
+        },
+        None,
+    )
+    .unwrap()
+}
+
+fn read_back(xml: &str) -> en16931::Invoice {
+    en16931_formats::read(xml.as_bytes()).unwrap().invoice
+}
+
+#[test]
+fn the_household_is_valid_xrechnung_in_both_syntaxes() {
+    let bill = sealed(&household());
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let xml = xrechnung(&bill, syntax).unwrap();
+        let back = read_back(&xml);
+        assert_eq!(back.totals.gross_total.to_string(), "187.71", "{syntax:?}");
+        assert_eq!(back.totals.due.to_string(), "27.71", "{syntax:?}");
+        assert_eq!(back.number.as_deref(), Some("R-2027-000001"));
+        assert!(
+            en16931::profiles::XRECHNUNG.validate(&back).is_valid(),
+            "{syntax:?} reads back valid"
+        );
+        let payment = back.payment.unwrap();
+        assert_eq!(
+            payment.means_code.as_ref().unwrap().as_str(),
+            "59",
+            "direct debit with the household mandate"
+        );
+        assert_eq!(payment.mandate_reference(), Some("MANDAT-VK-1000123"));
+    }
+}
+
+#[test]
+fn without_a_mandate_it_is_a_credit_transfer_and_previews_are_no_invoices() {
+    let mut r = household();
+    r.buyer.mandate = None;
+    let inv = invoice(&sealed(&r)).unwrap();
+    let payment = inv.payment.unwrap();
+    assert_eq!(payment.means_code.as_ref().unwrap().as_str(), "58");
+    assert_eq!(payment.account_identifier(), Some("DE89370400440532013000"));
+    assert_eq!(
+        inv.buyer_reference.as_deref(),
+        Some("VK-1000123"),
+        "the account when no Leitweg-ID is given"
+    );
+    let preview = konto_bill::preview(&r).unwrap();
+    assert_eq!(
+        invoice(&preview).unwrap_err().kind,
+        konto_core::RefusalKind::NotSealed
+    );
+}
+
+#[test]
+fn a_guthaben_bill() {
+    let mut r = household();
+    r.payments
+        .iter_mut()
+        .for_each(|p| p.amount = "200.00".parse().unwrap());
+    let bill = sealed(&r);
+    assert!(bill.computed.payable < Decimal::ZERO);
+    // EN 16931 lets the amount due (BT-115) be negative on an invoice (type 380).
+    let xml = xrechnung(&bill, Syntax::Cii).unwrap();
+    assert_eq!(
+        read_back(&xml).totals.due.to_string(),
+        bill.computed.payable.to_string()
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1_000))]
+
+    #[test]
+    fn the_einvoice_states_the_bills_totals(nets in prop::collection::vec((-2_000i64..90_000, prop::bool::ANY), 1..6)) {
+        let mut r = household();
+        r.payments.clear();
+        let template = r.charges[1].clone();
+        r.charges = nets.iter().enumerate().map(|(i, (net, reduced))| {
+            let mut c = template.clone();
+            c.id = konto_core::ChargeId::new(format!("c{i}")).unwrap();
+            c.amount = ChargeAmount::Fixed { net: Decimal::new(*net, 2) };
+            c.vat = konto_bill::VatTreatment::Standard { rate: Decimal::from(if *reduced { 7 } else { 19 }) };
+            c
+        }).collect();
+        r.sections.truncate(1);
+        let bill = sealed(&r);
+        // Every generated bill is a valid invoice, so a refusal is a failure, not a pass.
+        let xml = xrechnung(&bill, Syntax::Ubl).map_err(|r| TestCaseError::fail(r.message))?;
+        let back = read_back(&xml);
+        prop_assert_eq!(back.totals.gross_total.to_string(), bill.computed.gross_total.to_string());
+        prop_assert_eq!(back.totals.due.to_string(), bill.computed.payable.to_string());
+        prop_assert_eq!(back.totals.vat_total.map(|v| v.to_string()), Some(bill.computed.vat_total.to_string()));
+    }
+}
+
+#[test]
+fn an_invoice_the_profile_rejects_names_the_rule_and_writes_nothing() {
+    // Reverse charge without the buyer's VAT ID: a bill konto can seal, an e-invoice
+    // EN 16931 forbids.
+    let mut r = household();
+    r.charges[1].vat = konto_bill::VatTreatment::ReverseCharge {
+        reason: "Steuerschuldnerschaft des Leistungsempfängers".into(),
+    };
+    r.payments.clear();
+    let bill = sealed(&r);
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let refusal = xrechnung(&bill, syntax).unwrap_err();
+        assert_eq!(refusal.kind, konto_core::RefusalKind::EinvoiceRejected);
+        // The path names the missing value, the buyer's VAT ID, so a clerk sees the fix.
+        assert!(
+            refusal.message.contains("BR-AE-02 (BG-7/BT-48"),
+            "{}",
+            refusal.message
+        );
+    }
+    r.buyer.vat_id = Some("DE987654321".into());
+    assert!(xrechnung(&sealed(&r), Syntax::Cii).is_ok());
+}
+
+#[test]
+fn what_the_profile_would_reject_is_refused_at_the_bill() {
+    let mut r = household();
+    r.buyer.iban = None;
+    assert!(
+        konto_bill::preview(&r)
+            .unwrap_err()
+            .message
+            .contains("IBAN")
+    );
+    let mut r = household();
+    r.seller.vat_id = Some("123456789".into());
+    assert!(
+        konto_bill::preview(&r)
+            .unwrap_err()
+            .message
+            .contains("Ländercode")
+    );
+}
+
+#[test]
+fn a_public_buyers_leitweg_id_is_the_buyer_reference() {
+    let mut r = household();
+    r.buyer.leitweg_id = Some("04011000-1234512345-06".into());
+    let bill = sealed(&r);
+    assert_eq!(
+        invoice(&bill).unwrap().buyer_reference.as_deref(),
+        Some("04011000-1234512345-06")
+    );
+    assert!(
+        xrechnung(&bill, Syntax::Cii)
+            .unwrap()
+            .contains("04011000-1234512345-06")
+    );
+}
+
+#[test]
+fn a_household_billed_by_post_gets_an_en16931_invoice_not_xrechnung() {
+    let mut r = household();
+    r.buyer.electronic_address = None;
+    let bill = sealed(&r);
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let xml = xrechnung(&bill, syntax).unwrap();
+        assert!(xml.contains("urn:cen.eu:en16931:2017"), "{xml}");
+        assert!(!xml.contains("xrechnung"), "{xml}");
+    }
+    // A public buyer by post still gets XRechnung, routed by its Leitweg-ID.
+    r.buyer.leitweg_id = Some("04011000-1234512345-06".into());
+    assert!(
+        xrechnung(&sealed(&r), Syntax::Cii)
+            .unwrap()
+            .contains("xrechnung")
+    );
+}

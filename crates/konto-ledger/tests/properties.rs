@@ -1,0 +1,221 @@
+//! Properties: allocation is exact and ordered; replays change nothing; items sum to gross.
+
+use konto_bill::{
+    Bill, BillRequest, Charge, ChargeAmount, InvoiceNumber, PaymentReceived, Section, VatTreatment,
+    seal,
+};
+use konto_core::{
+    AccountId, ChargeId, ContractRef, CreditorId, Decimal, Digest, PaymentId, Period, ReviewId,
+    ReviewKey, SectionKey, day,
+};
+use konto_ledger::{Books, Purpose, Target, allocate, bill_items};
+use proptest::prelude::*;
+use time::Date;
+
+fn household() -> serde_json::Value {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../konto-bill/tests/fixtures/household.json"
+    ))
+    .unwrap();
+    fixture["request"].clone()
+}
+
+fn date(offset: i32) -> Date {
+    Date::from_julian_day(day::parse("2027-01-01").unwrap().to_julian_day() + offset).unwrap()
+}
+
+prop_compose! {
+    fn targets()(raw in prop::collection::vec((1i64..50_000, 0i32..90), 1..12)) -> Vec<Target> {
+        raw.into_iter().enumerate().map(|(i, (open, due))| Target {
+            key: format!("t{i:02}"), bill: Some(format!("R-{}", i % 3)), contract: None, due: date(due), open: Decimal::new(open, 2),
+        }).collect()
+    }
+}
+
+fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
+    let p = Period::new(
+        day::parse("2027-01-01").unwrap(),
+        day::parse("2027-02-01").unwrap(),
+    )
+    .unwrap();
+    let keys = ["strom", "glasfaser", "wasser"];
+    let charges: Vec<Charge> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, (k, net, reduced))| Charge {
+            id: ChargeId::new(format!("c{i}")).unwrap(),
+            account: AccountId::new("VK-1").unwrap(),
+            creditor: CreditorId::new("sw").unwrap(),
+            contract: ContractRef::new(format!("vertrag/{}", keys[*k])).unwrap(),
+            currency: "EUR".into(),
+            section: SectionKey::new(keys[*k]).unwrap(),
+            period: p,
+            product: "p".into(),
+            description: "d".into(),
+            amount: ChargeAmount::Fixed {
+                net: Decimal::new(*net, 2),
+            },
+            vat: VatTreatment::Standard {
+                rate: Decimal::from(if *reduced { 7 } else { 19 }),
+            },
+            source: "s".into(),
+            evidence: Digest::of(b"e"),
+            corrects: None,
+        })
+        .collect();
+    let sections = keys
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| lines.iter().any(|l| l.0 == *i))
+        .map(|(i, k)| Section {
+            key: SectionKey::new(*k).unwrap(),
+            producer: "p".into(),
+            ordinal: u32::try_from(i).unwrap(),
+            title: (*k).into(),
+            blocks: vec![],
+        })
+        .collect();
+    let request = BillRequest {
+        account: AccountId::new("VK-1").unwrap(),
+        creditor: CreditorId::new("sw").unwrap(),
+        currency: "EUR".into(),
+        period: p,
+        issue_date: p.end(),
+        due_date: date(45),
+        seller: serde_json::from_value(household()["seller"].clone()).unwrap(),
+        buyer: serde_json::from_value(household()["buyer"].clone()).unwrap(),
+        sections,
+        charges,
+        payments: vec![],
+    };
+    let previous = InvoiceNumber {
+        series: "R".into(),
+        sequence: sequence - 1,
+    };
+    let previous = (sequence > 1).then_some(&previous);
+    seal(
+        &request,
+        InvoiceNumber {
+            series: "R".into(),
+            sequence,
+        },
+        previous,
+    )
+    .unwrap()
+}
+
+fn lines() -> impl Strategy<Value = Vec<(usize, i64, bool)>> {
+    prop::collection::vec((0usize..3, -5_000i64..60_000, prop::bool::ANY), 1..10)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(10_000))]
+
+    #[test]
+    fn allocation_is_exact_and_in_statutory_order(ts in targets(), cents in 1i64..400_000, today in 0i32..90, named in prop::option::of(0usize..3)) {
+        let purpose = named.map_or(Purpose::None, |i| Purpose::Bill(format!("R-{i}")));
+        let amount = Decimal::new(cents, 2);
+        let a = allocate(amount, &purpose, &ts, date(today)).unwrap();
+        let applied: Decimal = a.applied.iter().map(|(_, x)| *x).sum();
+        prop_assert_eq!(applied + a.rest, amount);
+        for (key, x) in &a.applied {
+            let t = ts.iter().find(|t| &t.key == key).unwrap();
+            prop_assert!(*x > Decimal::ZERO && *x <= t.open);
+        }
+        let got = |t: &Target| a.applied.iter().filter(|(k, _)| k == &t.key).map(|(_, x)| *x).sum::<Decimal>();
+        if !a.rest.is_zero() {
+            prop_assert!(ts.iter().all(|t| got(t) == t.open), "a rest only when everything is settled");
+        }
+        // within the unnamed group: an item with a later rank gets money only if every earlier-ranked one is full
+        let rank = |t: &Target| (t.due > date(today), t.due);
+        for t in ts.iter().filter(|t| !matches!(&purpose, Purpose::Bill(b) if t.bill.as_deref() == Some(b.as_str()))) {
+            if got(t) > Decimal::ZERO {
+                for earlier in ts.iter().filter(|e| rank(e) < rank(t) && !matches!(&purpose, Purpose::Bill(b) if e.bill.as_deref() == Some(b.as_str()))) {
+                    prop_assert_eq!(got(earlier), earlier.open);
+                }
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1_000))]
+
+    #[test]
+    fn items_sum_to_gross_and_replays_change_nothing(lines in lines()) {
+        let bill = bill(&lines, 1);
+        let items = bill_items(&bill).unwrap();
+        prop_assert_eq!(items.iter().map(|i| i.gross).sum::<Decimal>(), bill.computed.gross_total);
+        prop_assert_eq!(items.iter().map(|i| i.vat).sum::<Decimal>(), bill.computed.vat_total);
+
+        let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
+        books.post_bill(&bill).unwrap();
+        let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: AccountId::new("VK-1").unwrap(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(1_000, 2) };
+        books.receive(&pay).unwrap();
+        let before = (books.items(&AccountId::new("VK-1").unwrap()).unwrap(), books.statement(&AccountId::new("VK-1").unwrap()).unwrap());
+        prop_assert!(books.post_bill(&bill).unwrap().replayed);
+        prop_assert!(books.receive(&pay).unwrap().replayed);
+        let after = (books.items(&AccountId::new("VK-1").unwrap()).unwrap(), books.statement(&AccountId::new("VK-1").unwrap()).unwrap());
+        prop_assert_eq!(before, after);
+        books.audit().unwrap();
+    }
+}
+
+#[cfg_attr(
+    debug_assertions,
+    ignore = "a time budget holds for optimised code: just perf"
+)]
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test measures its own duration"
+)]
+fn a_thousand_charges_and_a_hundred_payments_are_fast() {
+    let lines: Vec<_> = (0..1_000)
+        .map(|i| (i % 3, 1_000 + i64::try_from(i).unwrap(), i % 2 == 0))
+        .collect();
+    let bill = bill(&lines, 1);
+    let account = AccountId::new("VK-1").unwrap();
+    let key = ReviewKey::from_bytes([1; 32]);
+    let start = std::time::Instant::now();
+    let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
+    books.post_bill(&bill).unwrap();
+    for i in 0..100 {
+        let id = PaymentId::new(format!("p{i}")).unwrap();
+        books
+            .receive(&PaymentReceived {
+                id: id.clone(),
+                account: account.clone(),
+                creditor: CreditorId::new("sw").unwrap(),
+                date: date(40),
+                description: "x".into(),
+                amount: Decimal::new(500, 2),
+            })
+            .unwrap();
+        let (review, _) = books
+            .review_allocation(
+                &key,
+                ReviewId::new(format!("r{i}")).unwrap(),
+                "c",
+                &account,
+                &id,
+                &Purpose::None,
+                date(40),
+            )
+            .unwrap();
+        books
+            .confirm_allocation(
+                &key,
+                &review,
+                "c",
+                &account,
+                &id,
+                &Purpose::None,
+                date(40),
+                false,
+            )
+            .unwrap();
+    }
+    let elapsed = start.elapsed();
+    assert!(elapsed.as_millis() < 200, "{elapsed:?}");
+}

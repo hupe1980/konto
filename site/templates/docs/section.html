@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block body_class %}doc index{% endblock %}
+
+{% block structured_data %}{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": "{{ section.title }}",
+  "description": "{{ section.description | default(value=config.description) }}",
+  "url": "{{ section.permalink }}",
+  "inLanguage": "en",
+  "isPartOf": { "@type": "WebSite", "name": "konto", "url": "{{ config.base_url }}/" }
+}{% endblock %}
+
+{% block content %}
+<div class="hub wrap">
+  <header class="hub-head">
+    <div><h1>{{ section.title }}</h1><p class="lede">{{ section.description }}</p></div>
+    {% include "docs/search-form.html" %}
+  </header>
+  {% for topic in config.extra.doc_topics %}
+  <section class="guide-group" aria-labelledby="topic-{{ loop.index }}">
+    <h2 id="topic-{{ loop.index }}">{{ topic }}</h2>
+    <ul class="guide-grid">
+      {% for guide in section.pages %}{% if guide.extra.topic == topic %}
+      <li><a href="{{ guide.permalink | safe }}"><strong>{{ guide.title }}</strong><span>{{ guide.description }}</span></a></li>
+      {% endif %}{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}{% include "search.html" %}{% endblock %}

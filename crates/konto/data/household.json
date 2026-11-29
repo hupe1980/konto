@@ -1,0 +1,148 @@
+{
+  "about": "One household, one creditor, January 2027: power and water from mako, fibre from telco, a correction of December's power, two Abschläge. Totals by hand: 19 % group 97.47 + 12.50 + 39.99 - 4.20 = 145.76, tax 27.69; 7 % group 13.33, tax 0.93; net 159.09, VAT 28.62, gross 187.71, prepaid 160.00, payable 27.71.",
+  "number": { "series": "R-2027", "sequence": 42 },
+  "previous": { "series": "R-2027", "sequence": 41 },
+  "expected": {
+    "net_total": "159.09",
+    "vat_total": "28.62",
+    "gross_total": "187.71",
+    "prepaid": "160.00",
+    "payable": "27.71",
+    "digest": "8d684a74338306489de5ecd7c26811b198de30c5e0e4244fef63742b1a3dfc29"
+  },
+  "request": {
+    "account": "VK-1000123",
+    "creditor": "stadtwerke-musterstadt",
+    "currency": "EUR",
+    "period": { "start": "2027-01-01", "end": "2027-02-01" },
+    "issue_date": "2027-02-03",
+    "due_date": "2027-02-17",
+    "seller": {
+      "name": "Stadtwerke Musterstadt GmbH",
+      "address": { "lines": ["Werkstraße 1"], "post_code": "12345", "city": "Musterstadt", "country": "DE" },
+      "tax_number": "123/456/78901",
+      "vat_id": "DE123456789",
+      "contact": { "name": "Kundenservice", "phone": "+49 30 1234567", "email": "service@stadtwerke-musterstadt.de" },
+      "electronic_address": "rechnung@stadtwerke-musterstadt.de",
+      "iban": "DE89370400440532013000",
+      "creditor_id": "DE98ZZZ09999999999"
+    },
+    "buyer": {
+      "name": "Erika Mustermann",
+      "address": { "lines": ["Musterstraße 4"], "post_code": "12345", "city": "Musterstadt", "country": "DE" },
+      "electronic_address": "erika@example.de",
+      "mandate": "MANDAT-VK-1000123",
+      "iban": "DE02120300000000202051"
+    },
+    "sections": [
+      {
+        "key": "strom",
+        "producer": "mako",
+        "ordinal": 1,
+        "title": "Strom",
+        "blocks": [
+          { "id": "lieferstelle", "text": "Lieferstelle Musterstraße 4, Marktlokation 50000000000" },
+          { "id": "streitbeilegung", "text": "Schlichtungsstelle Energie e. V., Friedrichstraße 133, 10117 Berlin" }
+        ]
+      },
+      { "key": "glasfaser", "producer": "telco", "ordinal": 2, "title": "Glasfaser", "blocks": [] },
+      { "key": "wasser", "producer": "mako", "ordinal": 3, "title": "Trinkwasser", "blocks": [] }
+    ],
+    "charges": [
+      {
+        "id": "strom-2027-01-arbeit",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "contract": "mako:vertrag/V-77",
+        "currency": "EUR",
+        "section": "strom",
+        "period": { "start": "2027-01-01", "end": "2027-02-01" },
+        "product": "strom-arbeitspreis",
+        "description": "Arbeitspreis 312,4 kWh × 31,20 ct",
+        "amount": { "kind": "metered", "quantity": "312.4", "unit": "KWH", "unit_price": "0.3120" },
+        "vat": { "category": "standard", "rate": "19" },
+        "source": "mako:vertrag/V-77/rating/2027-01",
+        "evidence": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "strom-2027-01-grund",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "contract": "mako:vertrag/V-77",
+        "currency": "EUR",
+        "section": "strom",
+        "period": { "start": "2027-01-01", "end": "2027-02-01" },
+        "product": "strom-grundpreis",
+        "description": "Grundpreis Januar",
+        "amount": { "kind": "fixed", "net": "12.50" },
+        "vat": { "category": "standard", "rate": "19" },
+        "source": "mako:vertrag/V-77/rating/2027-01",
+        "evidence": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      {
+        "id": "strom-2026-12-korrektur",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "contract": "mako:vertrag/V-77",
+        "currency": "EUR",
+        "section": "strom",
+        "period": { "start": "2026-12-01", "end": "2027-01-01" },
+        "product": "strom-arbeitspreis",
+        "description": "Korrektur Dezember: Ablesung statt Schätzung",
+        "amount": { "kind": "fixed", "net": "-4.20" },
+        "vat": { "category": "standard", "rate": "19" },
+        "source": "mako:vertrag/V-77/rerating/2026-12",
+        "evidence": "3333333333333333333333333333333333333333333333333333333333333333",
+        "corrects": "strom-2026-12-arbeit"
+      },
+      {
+        "id": "glasfaser-2027-01",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "contract": "telco:subscription/S-9",
+        "currency": "EUR",
+        "section": "glasfaser",
+        "period": { "start": "2027-01-01", "end": "2027-02-01" },
+        "product": "glasfaser-500",
+        "description": "Glasfaser 500 Mbit/s, Januar",
+        "amount": { "kind": "fixed", "net": "39.99" },
+        "vat": { "category": "standard", "rate": "19" },
+        "source": "telco:subscription/S-9/2027-01",
+        "evidence": "4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      {
+        "id": "wasser-2027-01",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "contract": "mako:vertrag/V-78",
+        "currency": "EUR",
+        "section": "wasser",
+        "period": { "start": "2027-01-01", "end": "2027-02-01" },
+        "product": "trinkwasser",
+        "description": "Trinkwasser 6,2 m³ × 2,15 €",
+        "amount": { "kind": "metered", "quantity": "6.2", "unit": "MTQ", "unit_price": "2.15" },
+        "vat": { "category": "standard", "rate": "7" },
+        "source": "mako:vertrag/V-78/rating/2027-01",
+        "evidence": "5555555555555555555555555555555555555555555555555555555555555555"
+      }
+    ],
+    "payments": [
+      {
+        "id": "abschlag-2027-01-02",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "date": "2027-01-02",
+        "description": "Abschlag Januar Strom",
+        "amount": "80.00"
+      },
+      {
+        "id": "abschlag-2027-01-15",
+        "account": "VK-1000123",
+        "creditor": "stadtwerke-musterstadt",
+        "date": "2027-01-15",
+        "description": "Abschlag Januar Glasfaser und Wasser",
+        "amount": "80.00"
+      }
+    ]
+  }
+}

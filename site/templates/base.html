@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{%- if page -%}
+  {%- set page_title = page.title -%}
+  {%- set page_desc = page.description | default(value=config.description) -%}
+  {%- set canonical = page.permalink -%}
+{%- elif section and not section.extra.is_home -%}
+  {%- set page_title = section.title -%}
+  {%- set page_desc = section.description | default(value=config.description) -%}
+  {%- set canonical = section.permalink -%}
+{%- else -%}
+  {%- set page_title = config.title -%}
+  {%- set page_desc = config.description -%}
+  {%- set canonical = config.base_url ~ "/" -%}
+{%- endif -%}
+{%- if page_title == config.title -%}
+  {%- set display_title = "konto — the customer account for multi-utilities" -%}
+{%- else -%}
+  {%- set display_title = page_title ~ " · konto" -%}
+{%- endif -%}
+{%- set social = config.base_url ~ config.extra.og_image %}
+<title>{{ display_title }}</title>
+<meta name="description" content="{{ page_desc }}">
+<link rel="canonical" href="{{ canonical | safe }}">
+{% block alternate %}{% endblock %}
+<link rel="alternate" type="text/plain" title="llms.txt" href="{{ get_url(path='llms.txt') | safe }}">
+<link rel="sitemap" type="application/xml" href="{{ get_url(path='sitemap.xml') | safe }}">
+<meta name="author" content="{{ config.extra.author }}">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0b1a33" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<script>
+(function () {
+  var root = document.documentElement;
+  root.classList.remove('no-js');
+  try {
+    var saved = localStorage.getItem('theme');
+    if (saved === 'light' || saved === 'dark') root.dataset.theme = saved;
+  } catch (e) { /* private mode: the system preference applies */ }
+})();
+</script>
+
+<meta property="og:type" content="{% if page %}article{% else %}website{% endif %}">
+<meta property="og:site_name" content="konto">
+<meta property="og:title" content="{{ display_title }}">
+<meta property="og:description" content="{{ page_desc }}">
+<meta property="og:url" content="{{ canonical | safe }}">
+<meta property="og:image" content="{{ social | safe }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ config.extra.og_image_alt }}">
+<meta property="og:locale" content="en_GB">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ display_title }}">
+<meta name="twitter:description" content="{{ page_desc }}">
+<meta name="twitter:image" content="{{ social | safe }}">
+<meta name="twitter:image:alt" content="{{ config.extra.og_image_alt }}">
+
+<link rel="icon" href="{{ get_url(path='favicon.svg') | safe }}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ get_url(path='apple-touch-icon.png') | safe }}">
+<link rel="stylesheet" href="{{ get_url(path='style.css', cachebust=true) | safe }}">
+<link id="syntax-light" rel="stylesheet" href="{{ get_url(path='giallo-light.css') | safe }}" media="(prefers-color-scheme: light)">
+<link id="syntax-dark" rel="stylesheet" href="{{ get_url(path='giallo-dark.css') | safe }}" media="(prefers-color-scheme: dark)">
+{% block head %}{% endblock %}
+<script type="application/ld+json">
+{% block structured_data %}{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "konto",
+  "url": "{{ config.base_url }}/",
+  "description": "{{ config.description }}"
+}{% endblock %}
+</script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="{{ get_url(path='@/_index.md') | safe }}" aria-label="konto home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M11 9v14M11 16l8-7M14 13.5l6 9.5" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      <span>konto</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="{{ get_url(path='@/docs/_index.md') | safe }}"{% if current_path and "/docs/" in current_path %} aria-current="true"{% endif %}>Documentation</a>
+      <a href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
+      <a href="{{ get_url(path='@/_index.md') | safe }}#demo">Live bill</a>
+      <a class="ghost" href="{{ config.extra.repository }}" rel="noopener">GitHub</a>
+      <button class="theme" type="button" title="Switch between system, light and dark"
+              aria-label="Colour theme: following the system setting">
+        <span class="on-auto" aria-hidden="true">◐</span>
+        <span class="on-light" aria-hidden="true">☀</span>
+        <span class="on-dark" aria-hidden="true">☾</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main id="main">{% block content %}{% endblock %}</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <p><strong>konto</strong> — the customer account for multi-utilities. Open source under {{ config.extra.license }}.</p>
+    <nav aria-label="Footer">
+      <a href="{{ get_url(path='@/docs/_index.md') | safe }}">Documentation</a>
+      <a href="{{ get_url(path='@/docs/api.md') | safe }}">HTTP API</a>
+      <a href="{{ get_url(path='@/docs/security.md') | safe }}">Security</a>
+      <a href="{{ get_url(path='llms.txt') | safe }}">llms.txt</a>
+      <a href="{{ config.extra.repository }}" rel="noopener">Source</a>
+      <a href="{{ config.extra.repository }}/issues" rel="noopener">Issues</a>
+    </nav>
+    <p class="fine">konto is unreleased and changes without notice. The examples use invented people, addresses and accounts.</p>
+  </div>
+</footer>
+
+<script>
+// Cycles system → light → dark. The syntax stylesheets follow by rewriting `media`.
+(function () {
+  var root = document.documentElement;
+  var button = document.querySelector('.theme');
+  if (!button) return;
+  var LABEL = { auto: 'Colour theme: following the system setting', light: 'Colour theme: light', dark: 'Colour theme: dark' };
+  var NEXT = { auto: 'light', light: 'dark', dark: 'auto' };
+  function apply(mode) {
+    root.dataset.theme = mode;
+    button.setAttribute('aria-label', LABEL[mode]);
+    var light = document.getElementById('syntax-light');
+    var dark = document.getElementById('syntax-dark');
+    if (mode === 'auto') { light.media = '(prefers-color-scheme: light)'; dark.media = '(prefers-color-scheme: dark)'; }
+    else { light.media = mode === 'light' ? 'all' : 'not all'; dark.media = mode === 'dark' ? 'all' : 'not all'; }
+  }
+  var stored = 'auto';
+  try { stored = localStorage.getItem('theme') || 'auto'; } catch (e) {}
+  apply(stored === 'light' || stored === 'dark' ? stored : 'auto');
+  button.addEventListener('click', function () {
+    var mode = NEXT[root.dataset.theme] || 'light';
+    apply(mode);
+    try { if (mode === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', mode); } catch (e) {}
+  });
+})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
