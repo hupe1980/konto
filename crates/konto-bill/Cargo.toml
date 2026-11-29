@@ -1,0 +1,26 @@
+[package]
+name = "konto-bill"
+description = "konto's bill that proves itself: composition from rated charges, sealing, recompute and variance."
+keywords = ["billing", "invoice", "utility", "recompute", "variance"]
+categories = ["finance"]
+readme = "README.md"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+billing.workspace = true
+konto-core.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

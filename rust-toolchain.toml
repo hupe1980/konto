@@ -1,0 +1,7 @@
+[toolchain]
+# The toolchain everything here is built and tested with. Not the MSRV:
+# `rust-version` in Cargo.toml is the floor the crates promise.
+channel    = "1.100"
+components = ["rustfmt", "clippy"]
+# The domain crates also run in the browser, where a customer recomputes a bill.
+targets    = ["wasm32-unknown-unknown"]

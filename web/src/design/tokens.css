@@ -1,0 +1,29 @@
+/*
+ * konto's additions to mako's tokens. mako's Desk is an operator's work surface at 13 px;
+ * a customer reads their bill at 16 px, so the portal sets its own body size and two money
+ * sizes. Colours, surfaces, status, focus and motion are mako's, unchanged. An operator's
+ * brand is the one accent: set `--accent` (a light-dark() pair) after this file.
+ */
+@import "./mako-tokens.css";
+
+@theme inline {
+  --text-amount: 32px;
+  --text-amount--line-height: 38px;
+  --text-amount--font-weight: 600;
+  --text-figure: 22px;
+  --text-figure--line-height: 28px;
+  --text-figure--font-weight: 600;
+}
+
+@layer base {
+  body {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+}

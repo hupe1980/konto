@@ -1,0 +1,663 @@
+//! One creditor's books: bills and payments booked on `doubleentry`, open items read back.
+
+use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
+
+use doubleentry::prelude::{
+    AccountKind, Amount, BalanceQuery, BatchItem, Clearing, Document, EUR, Entry, EntryId, Journal,
+    LedgerId, PostingRef, Side,
+};
+use doubleentry::{DimensionValue, Posting};
+use konto_bill::{Bill, BillStatus, PaymentReceived};
+use konto_core::{
+    AccountId, Canon, Confirmation, ContractRef, CreditorId, Current, Digest, PaymentId, Read,
+    Refusal, RefusalKind, Review, ReviewId, ReviewKey, confirm, day, format_date_de,
+};
+use rust_decimal::Decimal;
+use time::{Date, Month};
+
+use crate::allocate::{Allocation, Purpose, Target, allocate};
+use crate::items::bill_items;
+
+const RECEIVABLES: &str = "Assets:Receivables";
+const BANK: &str = "Assets:Bank";
+
+/// The review action name for an allocation.
+pub const ALLOCATE: &str = "allocate";
+
+/// A booking's receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Posted {
+    /// The entry's id in the books.
+    pub entry: EntryId,
+    /// Whether it was already booked (a retry).
+    pub replayed: bool,
+}
+
+/// One open item of an account: a contract's receivable from a bill, or a credit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// Stable key: `<bill>#<posting>` or `payment/<id>`.
+    pub key: String,
+    /// The bill, for a bill item.
+    pub bill: Option<String>,
+    /// The payment, for a payment credit.
+    pub payment: Option<PaymentId>,
+    /// The contract, for a bill item.
+    pub contract: Option<ContractRef>,
+    /// The due date (a payment's value date).
+    pub due: Date,
+    /// Debit: owed by the customer. Credit: owed to the customer.
+    pub side: Side,
+    /// The original amount, positive.
+    pub original: Decimal,
+    /// What is still open, positive.
+    pub open: Decimal,
+    pub(crate) posting: PostingRef,
+}
+
+/// One creditor's books.
+pub struct Books {
+    journal: Journal,
+    creditor: CreditorId,
+    first: Date,
+    last: Date,
+}
+
+pub(crate) fn ledger(error: &doubleentry::Error) -> Refusal {
+    let code = error.code().map_or_else(String::new, |c| format!(" [{c}]"));
+    Refusal::new(
+        RefusalKind::LedgerRejected,
+        format!("Das Hauptbuch hat die Buchung abgelehnt{code}: {error}."),
+    )
+}
+
+fn value(error: &doubleentry::error::ValueError, what: &str) -> Refusal {
+    Refusal::new(
+        RefusalKind::InvalidText,
+        format!("{what} ist für das Hauptbuch ungültig: {error}."),
+    )
+}
+
+/// An account-path segment: `%`, `:` and spaces escaped, so distinct ids stay distinct.
+fn segment(text: &str) -> String {
+    text.replace('%', "%25")
+        .replace(':', "%3A")
+        .replace(' ', "%20")
+}
+
+fn amount(value: Decimal) -> Result<Amount, Refusal> {
+    let mut v = value.abs();
+    if v.normalize().scale() > 2 {
+        return Err(Refusal::new(
+            RefusalKind::InvalidAmount,
+            format!("{value} hat mehr als zwei Nachkommastellen."),
+        ));
+    }
+    v.rescale(2);
+    Amount::parse(&v.to_string()).map_err(|_| Refusal::overflow())
+}
+
+pub(crate) fn decimal(amount: Amount) -> Decimal {
+    amount.to_string().parse().unwrap_or(Decimal::ZERO)
+}
+
+fn receivable(account: &AccountId) -> String {
+    format!("{RECEIVABLES}:{}", segment(account.as_str()))
+}
+
+impl Books {
+    /// Books for `creditor` covering the calendar `years`.
+    ///
+    /// # Errors
+    ///
+    /// A refusal if the creditor id or the years are not valid for the ledger.
+    pub fn new(creditor: &CreditorId, years: RangeInclusive<i32>) -> Result<Self, Refusal> {
+        let outside = || Refusal::new(RefusalKind::OutsideBooks, "Ungültiger Jahresbereich.");
+        let first =
+            Date::from_calendar_date(*years.start(), Month::January, 1).map_err(|_| outside())?;
+        let last =
+            Date::from_calendar_date(*years.end(), Month::December, 31).map_err(|_| outside())?;
+        if first > last {
+            return Err(outside());
+        }
+        let id = LedgerId::new(format!(
+            "konto/{}",
+            creditor.as_str().replace([' ', '+'], "-")
+        ))
+        .map_err(|e| value(&e, "Der Gläubiger"))?;
+        let mut journal = Journal::new(id);
+        journal
+            .declare_currency(EUR, 2, first)
+            .map_err(|e| ledger(&e))?;
+        for year in years {
+            journal
+                .define_months(year, 1..=12)
+                .map_err(|e| ledger(&e))?;
+        }
+        journal
+            .open(BANK, AccountKind::Asset, first)
+            .map_err(|e| ledger(&e))?;
+        Ok(Self {
+            journal,
+            creditor: creditor.clone(),
+            first,
+            last,
+        })
+    }
+
+    /// The creditor these books belong to.
+    #[must_use]
+    pub const fn creditor(&self) -> &CreditorId {
+        &self.creditor
+    }
+
+    /// The journal's tree head as text (`size N root <hex>`): equal heads mean equal books.
+    #[must_use]
+    pub fn head(&self) -> String {
+        self.journal.head().to_string()
+    }
+
+    /// The underlying journal, for proofs and exports.
+    #[must_use]
+    pub const fn journal(&self) -> &Journal {
+        &self.journal
+    }
+
+    fn within(&self, date: Date) -> Result<(), Refusal> {
+        if date < self.first || date > self.last {
+            return Err(Refusal::new(
+                RefusalKind::OutsideBooks,
+                format!(
+                    "Der {} liegt außerhalb der Bücher ({} bis {}).",
+                    format_date_de(date),
+                    format_date_de(self.first),
+                    format_date_de(self.last)
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn ensure(&mut self, path: &str, kind: AccountKind) -> Result<(), Refusal> {
+        if self.journal.account(path).is_none() {
+            self.journal
+                .open(path, kind, self.first)
+                .map_err(|e| ledger(&e))?;
+        }
+        Ok(())
+    }
+
+    fn scope(&self, creditor: &CreditorId) -> Result<(), Refusal> {
+        if creditor == &self.creditor {
+            Ok(())
+        } else {
+            Err(Refusal::new(
+                RefusalKind::ForeignInput,
+                format!(
+                    "Diese Bücher gehören zu {}, nicht zu {creditor}.",
+                    self.creditor
+                ),
+            ))
+        }
+    }
+
+    /// Book a sealed bill once: receivables per contract, revenue per section, VAT per
+    /// group, the bill number and digest as its document, and its prepaid payments cleared
+    /// against its items in the same batch. A retry returns the original receipt.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::NotSealed`] for a preview, [`RefusalKind::NotBooked`] for a prepaid
+    /// payment not received yet, [`RefusalKind::OutsideBooks`], or a mapped ledger refusal.
+    pub fn post_bill(&mut self, bill: &Bill) -> Result<Posted, Refusal> {
+        let BillStatus::Sealed { number } = &bill.status else {
+            return Err(Refusal::new(
+                RefusalKind::NotSealed,
+                "Eine Vorschau wird nicht gebucht.",
+            ));
+        };
+        let request = &bill.request;
+        self.scope(&request.creditor)?;
+        self.within(request.issue_date)?;
+        let number = number.to_string();
+        let key = format!("bill/{number}");
+        if let Some(existing) = self.journal.entry_by_key(&key) {
+            return Ok(Posted {
+                entry: existing.id(self.journal.id()),
+                replayed: true,
+            });
+        }
+        let (entry, debits) = self.bill_entry(bill, &key, &number)?;
+        let bill_id = self.journal.entry_id(&key).map_err(|e| ledger(&e))?;
+        let mut batch: Vec<BatchItem> = vec![entry.into()];
+        batch.extend(self.prepaid_clearings(bill, &number, bill_id, &debits)?);
+        // A retry was answered above from the stored entry, so this batch is always new.
+        self.journal.batch(batch).map_err(|e| ledger(&e))?;
+        Ok(Posted {
+            entry: bill_id,
+            replayed: false,
+        })
+    }
+
+    /// The bill's entry and its debit receivable postings `(index, gross)`.
+    fn bill_entry(
+        &mut self,
+        bill: &Bill,
+        key: &str,
+        number: &str,
+    ) -> Result<(Entry, Vec<(u16, Decimal)>), Refusal> {
+        let request = &bill.request;
+        let items = bill_items(bill)?;
+        let receivable = receivable(&request.account);
+        self.ensure(&receivable, AccountKind::Asset)?;
+
+        let document = Document::new("bill", number)
+            .map_err(|e| value(&e, "Die Rechnungsnummer"))?
+            .dated(request.issue_date)
+            .with_sha256(*bill.digest.as_bytes());
+        let mut entry = Entry::new(key, request.issue_date)
+            .kind("bill")
+            .document(document);
+        let due = day::format(request.due_date);
+        let mut debit_postings = Vec::new();
+        let mut index: u16 = 0;
+        for item in &items {
+            if item.gross.is_zero() {
+                continue;
+            }
+            let side = if item.gross > Decimal::ZERO {
+                Posting::debit
+            } else {
+                Posting::credit
+            };
+            let posting = side(receivable.as_str(), amount(item.gross)?, EUR)
+                .dimension("bill", number)
+                .dimension("contract", item.contract.as_str())
+                .dimension("due", due.as_str());
+            entry = entry.posting(posting);
+            if item.gross > Decimal::ZERO {
+                debit_postings.push((index, item.gross));
+            }
+            index += 1;
+        }
+        for section in &bill.computed.sections {
+            if section.net.is_zero() {
+                continue;
+            }
+            let income = format!("Income:{}", segment(section.key.as_str()));
+            self.ensure(&income, AccountKind::Income)?;
+            let side = if section.net > Decimal::ZERO {
+                Posting::credit
+            } else {
+                Posting::debit
+            };
+            entry = entry.posting(side(income.as_str(), amount(section.net)?, EUR));
+        }
+        for group in &bill.computed.vat_groups {
+            if group.tax.is_zero() {
+                continue;
+            }
+            let vat = format!(
+                "Liabilities:VAT:{}-{}",
+                group.category,
+                segment(&group.rate.normalize().to_string())
+            );
+            self.ensure(&vat, AccountKind::Liability)?;
+            let side = if group.tax > Decimal::ZERO {
+                Posting::credit
+            } else {
+                Posting::debit
+            };
+            entry = entry.posting(side(vat.as_str(), amount(group.tax)?, EUR));
+        }
+
+        Ok((entry, debit_postings))
+    }
+
+    /// Clearings that apply the bill's prepaid payments to its debit items.
+    fn prepaid_clearings(
+        &self,
+        bill: &Bill,
+        number: &str,
+        bill_id: EntryId,
+        debit_postings: &[(u16, Decimal)],
+    ) -> Result<Vec<BatchItem>, Refusal> {
+        let request = &bill.request;
+        let mut batch = Vec::new();
+        let mut remaining: Vec<Decimal> = debit_postings.iter().map(|(_, g)| *g).collect();
+        let credits = self.credits(&request.account)?;
+        for payment in &request.payments {
+            let open = credits.get(payment.id.as_str()).ok_or_else(|| {
+                Refusal::new(
+                    RefusalKind::NotBooked,
+                    format!("Die Zahlung {} ist noch nicht gebucht.", payment.id),
+                )
+                .about(payment.id.as_str())
+            })?;
+            let targets: Vec<Target> = debit_postings
+                .iter()
+                .zip(&remaining)
+                .filter(|(_, r)| **r > Decimal::ZERO)
+                .map(|((i, _), r)| Target {
+                    key: i.to_string(),
+                    bill: Some(number.to_owned()),
+                    contract: None,
+                    due: request.due_date,
+                    open: *r,
+                })
+                .collect();
+            let wanted = payment.amount.min(open.open);
+            if targets.is_empty() || wanted <= Decimal::ZERO {
+                continue;
+            }
+            let allocation = allocate(wanted, &Purpose::None, &targets, request.issue_date)?;
+            for (target, applied) in allocation.applied {
+                let i: u16 = target.parse().map_err(|_| Refusal::overflow())?;
+                let slot = debit_postings
+                    .iter()
+                    .position(|(p, _)| *p == i)
+                    .ok_or_else(Refusal::overflow)?;
+                remaining[slot] -= applied;
+                batch.push(
+                    Clearing::new(
+                        format!("clear/{}/{number}#{i}", payment.id),
+                        PostingRef::at(bill_id, i),
+                        open.posting,
+                        amount(applied)?,
+                        request.issue_date,
+                    )
+                    .into(),
+                );
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Book a payment received: bank to the account's receivables, keyed by its id.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::ForeignInput`] for another creditor, [`RefusalKind::InvalidAmount`]
+    /// for a non-positive amount or fractions of a cent, [`RefusalKind::OutsideBooks`], or a
+    /// mapped ledger refusal.
+    pub fn receive(&mut self, payment: &PaymentReceived) -> Result<Posted, Refusal> {
+        self.scope(&payment.creditor)?;
+        self.within(payment.date)?;
+        if payment.amount <= Decimal::ZERO {
+            return Err(Refusal::new(
+                RefusalKind::InvalidAmount,
+                format!("Die Zahlung {} braucht einen positiven Betrag.", payment.id),
+            ));
+        }
+        let receivable = receivable(&payment.account);
+        self.ensure(&receivable, AccountKind::Asset)?;
+        let value = amount(payment.amount)?;
+        let text: String = payment
+            .description
+            .chars()
+            .take(DimensionValue::MAX_CHARS)
+            .collect();
+        let text = text.trim();
+        let mut credit = Posting::credit(receivable.as_str(), value, EUR)
+            .dimension("payment", payment.id.as_str());
+        if !text.is_empty() {
+            credit = credit.dimension("text", text);
+        }
+        let entry = Entry::new(format!("payment/{}", payment.id), payment.date)
+            .kind("payment")
+            .posting(Posting::debit(BANK, value, EUR))
+            .posting(credit);
+        let recorded = self.journal.record(entry).map_err(|e| ledger(&e))?;
+        Ok(Posted {
+            entry: recorded.id,
+            replayed: recorded.replayed,
+        })
+    }
+
+    /// The account's open items, debit and credit, in log order.
+    ///
+    /// # Errors
+    ///
+    /// A mapped ledger refusal.
+    pub fn items(&self, account: &AccountId) -> Result<Vec<Item>, Refusal> {
+        let path = receivable(account);
+        if self.journal.account(path.as_str()).is_none() {
+            return Ok(vec![]);
+        }
+        let open = self
+            .journal
+            .open_items(path.as_str(), EUR, &BalanceQuery::all())
+            .map_err(|e| ledger(&e))?;
+        Ok(open
+            .into_iter()
+            .map(|o| {
+                let dims: BTreeMap<&str, &str> = o
+                    .dimensions
+                    .iter()
+                    .map(|(a, v)| (a.as_str(), v.as_str()))
+                    .collect();
+                let bill = dims.get("bill").map(|b| (*b).to_owned());
+                let payment = dims.get("payment").and_then(|p| PaymentId::new(*p).ok());
+                let key = match (&bill, &payment) {
+                    (Some(b), _) => format!("{b}#{}", o.posting),
+                    (None, Some(p)) => format!("payment/{p}"),
+                    (None, None) => format!("{}#{}", o.entry, o.posting),
+                };
+                Item {
+                    key,
+                    bill,
+                    payment,
+                    contract: dims.get("contract").and_then(|c| ContractRef::new(*c).ok()),
+                    due: dims
+                        .get("due")
+                        .and_then(|d| day::parse(d))
+                        .unwrap_or(o.value_date),
+                    side: o.side,
+                    original: decimal(o.original),
+                    open: decimal(o.residual),
+                    posting: o.posting_ref(),
+                }
+            })
+            .collect())
+    }
+
+    /// Open payment credits of an account by payment id.
+    fn credits(&self, account: &AccountId) -> Result<BTreeMap<String, Item>, Refusal> {
+        Ok(self
+            .items(account)?
+            .into_iter()
+            .filter_map(|i| Some((i.payment.clone()?.as_str().to_owned(), i)))
+            .filter(|(_, i)| i.side == Side::Credit)
+            .collect())
+    }
+
+    fn plan(
+        &self,
+        account: &AccountId,
+        payment: &PaymentId,
+        purpose: &Purpose,
+        on: Date,
+    ) -> Result<(Item, Vec<Item>, Allocation), Refusal> {
+        self.within(on)?;
+        let (mut credits, debits): (Vec<Item>, Vec<Item>) = self
+            .items(account)?
+            .into_iter()
+            .partition(|i| i.side == Side::Credit);
+        let credit = credits
+            .iter()
+            .position(|i| i.payment.as_ref() == Some(payment))
+            .map(|at| credits.swap_remove(at))
+            .ok_or_else(|| {
+                Refusal::new(
+                    RefusalKind::NotBooked,
+                    format!("Die Zahlung {payment} hat keinen offenen Betrag."),
+                )
+                .about(payment.as_str())
+            })?;
+
+        let targets: Vec<Target> = debits
+            .iter()
+            .map(|i| Target {
+                key: i.key.clone(),
+                bill: i.bill.clone(),
+                contract: i.contract.clone(),
+                due: i.due,
+                open: i.open,
+            })
+            .collect();
+        let allocation = allocate(credit.open, purpose, &targets, on)?;
+        Ok((credit, debits, allocation))
+    }
+
+    fn binding(
+        account: &AccountId,
+        payment: &PaymentId,
+        purpose: &Purpose,
+        on: Date,
+        credit: &Item,
+        debits: &[Item],
+        allocation: &Allocation,
+    ) -> (Digest, Vec<Read>, Digest) {
+        let mut request = Canon::new("konto/allocation-request/v1");
+        request
+            .text(account.as_str())
+            .text(payment.as_str())
+            .date(on);
+        match purpose {
+            Purpose::None => request.tag(0),
+            Purpose::Bill(b) => request.tag(1).text(b),
+            Purpose::Contract(c) => request.tag(2).text(c.as_str()),
+        };
+        let read = |i: &Item| {
+            let mut c = Canon::new("konto/item/v1");
+            c.text(&i.key).decimal(i.open).decimal(i.original);
+            Read {
+                id: format!("item:{}", i.key),
+                revision: c.digest(),
+            }
+        };
+        let reads = std::iter::once(credit).chain(debits).map(read).collect();
+        let mut result = Canon::new("konto/allocation/v1");
+        result.len(allocation.applied.len());
+        for (key, amount) in &allocation.applied {
+            result.text(key).decimal(*amount);
+        }
+        result.decimal(allocation.rest);
+        (request.digest(), reads, result.digest())
+    }
+
+    /// Review allocating `payment`'s open amount on `on`: the allocation it would make,
+    /// bound to `actor` and the open amounts it read.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::NotBooked`] when the payment has nothing open; as [`allocate`].
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the review binds exactly these inputs"
+    )]
+    pub fn review_allocation(
+        &self,
+        key: &ReviewKey,
+        id: ReviewId,
+        actor: &str,
+        account: &AccountId,
+        payment: &PaymentId,
+        purpose: &Purpose,
+        on: Date,
+    ) -> Result<(Review, Allocation), Refusal> {
+        let (credit, debits, allocation) = self.plan(account, payment, purpose, on)?;
+        let (request, reads, result) =
+            Self::binding(account, payment, purpose, on, &credit, &debits, &allocation);
+        Ok((
+            Review::issue(key, id, actor, ALLOCATE, request, &reads, result),
+            allocation,
+        ))
+    }
+
+    /// Confirm a reviewed allocation and book its clearings in one batch.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::StaleEvidence`] when an open item changed since the review; the
+    /// review's own refusal kind when it was altered, foreign, used or for another request.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "confirm recomputes exactly what review bound"
+    )]
+    pub fn confirm_allocation(
+        &mut self,
+        key: &ReviewKey,
+        review: &Review,
+        actor: &str,
+        account: &AccountId,
+        payment: &PaymentId,
+        purpose: &Purpose,
+        on: Date,
+        already_used: bool,
+    ) -> Result<Allocation, Refusal> {
+        if !review.verify(key) {
+            return Err(Refusal::new(
+                RefusalKind::ReviewNotIssuedHere,
+                "Die Prüfung ist ungültig.",
+            ));
+        }
+        let Ok((credit, debits, allocation)) = self.plan(account, payment, purpose, on) else {
+            return Err(stale());
+        };
+        let (request, reads, result) =
+            Self::binding(account, payment, purpose, on, &credit, &debits, &allocation);
+        let current = Current {
+            actor,
+            action: ALLOCATE,
+            request,
+            reads: &reads,
+            result,
+        };
+        match confirm(key, review, &current, already_used) {
+            Confirmation::Accepted => {}
+            Confirmation::Stale => return Err(stale()),
+            Confirmation::Refused(kind) => return Err(Refusal::new(kind, kind.hint_de())),
+        }
+        let by_key: BTreeMap<&str, &Item> = debits.iter().map(|i| (i.key.as_str(), i)).collect();
+        let mut batch: Vec<BatchItem> = Vec::with_capacity(allocation.applied.len());
+        for (target, applied) in &allocation.applied {
+            let item = by_key.get(target.as_str()).ok_or_else(stale)?;
+            batch.push(
+                Clearing::new(
+                    format!("clear/{payment}/{target}/{}", review.id),
+                    item.posting,
+                    credit.posting,
+                    amount(*applied)?,
+                    on,
+                )
+                .into(),
+            );
+        }
+        if !batch.is_empty() {
+            self.journal.batch(batch).map_err(|e| ledger(&e))?;
+        }
+        Ok(allocation)
+    }
+
+    /// Replay the whole log and compare every derived table.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::LedgerRejected`] if the books are inconsistent.
+    pub fn audit(&self) -> Result<(), Refusal> {
+        self.journal.audit().map(|_| ()).map_err(|e| ledger(&e))
+    }
+
+    pub(crate) fn receivable_path(account: &AccountId) -> String {
+        receivable(account)
+    }
+}
+
+fn stale() -> Refusal {
+    Refusal::new(
+        RefusalKind::StaleEvidence,
+        "Seit der Prüfung haben sich die offenen Posten geändert.",
+    )
+}

@@ -1,0 +1,48 @@
+[package]
+name = "kontod"
+description = "konto's first service: bills, payments, allocation, statements and collections over HTTP, one tenant per creditor."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+axum.workspace = true
+getrandom.workspace = true
+konto-bill.workspace = true
+konto-collect.workspace = true
+konto-core.workspace = true
+konto-ledger.workspace = true
+konto-render.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+sepa.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tokio.workspace = true
+webauthn-rs.workspace = true
+
+[dev-dependencies]
+en16931-formats.workspace = true
+http-body-util.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+async-trait.workspace = true
+passkey-authenticator.workspace = true
+passkey-client.workspace = true
+passkey-crypto.workspace = true
+passkey-types.workspace = true
+public-suffix.workspace = true
+
+[lints]
+workspace = true
+
+# The sandbox's own tests (loopback only, its CSP, the files it serves) run with the suite.
+[[example]]
+name = "sandbox"
+test = true

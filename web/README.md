@@ -1,0 +1,24 @@
+# konto Kundenportal
+
+The customer portal: passkey sign-in, the accounts of every company, the bill that
+recomputes itself in the browser with konto's own WebAssembly, sharing, payment and
+delivery. React 19, Tailwind 4 on mako's design tokens, Vite, TypeScript; Biome, Vitest,
+Playwright with axe, as the other open-utility-stack screens.
+
+```sh
+npm ci
+npm run check     # types, Biome, guards, Vitest, build, budget, drift from mako's tokens
+npm run dev       # Vite on :5173, proxying /v1 to the sandbox (`just portal`)
+```
+
+| Path                                           | Holds                                                       |
+| ---------------------------------------------- | ----------------------------------------------------------- |
+| `index.html`, `src/main.tsx`, `src/Portal.tsx` | the portal and its screens                                  |
+| `demo.html`, `src/demo.tsx`                    | the start page's bill demo, shown in a frame                |
+| `src/design/`                                  | mako's tokens (see `PROVENANCE.md`) and konto's additions   |
+| `scripts/`                                     | guards, budget, drift                                       |
+| `e2e/portal.ts`                                | the browser check against the sandbox (`just portal-check`) |
+| `konto-wasm/`                                  | the recompute module (`just wasm`)                          |
+
+Guide: [Kundenportal](https://hupe1980.github.io/konto/docs/portal/) ·
+[Recompute in the browser](https://hupe1980.github.io/konto/docs/browser-recompute/)

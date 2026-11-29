@@ -1,0 +1,115 @@
+// What kontod answers, as far as the portal reads it. Money is a decimal string throughout.
+
+/** What is open on an account. */
+export type Open = { amount: string; text_de: string; due: string | null; hint_de: string };
+
+/** One account of the signed-in person, at one company. */
+export type MyAccount = {
+  creditor: string;
+  company: string;
+  account: string;
+  kind: "holder" | "delegate";
+  ends: string | null;
+  ends_de: string | null;
+  open: Open;
+  payment_de: string;
+};
+
+/** `GET /v1/me`. */
+export type Me = { person: string; name: string; accounts: MyAccount[] };
+
+/** One entry of the Verlauf, newest first. */
+export type Entry = {
+  date: string;
+  kind: string;
+  text_de: string;
+  amount: string;
+  balance: string;
+  reference?: string | null;
+};
+
+/** `GET /v1/accounts/{account}/overview`. */
+export type Overview = {
+  account: string;
+  open: Open;
+  last_bill: {
+    number: string;
+    issue_date: string;
+    due_date: string;
+    gross: string;
+    payable: string;
+    change_de: string | null;
+  } | null;
+  timeline: Entry[];
+};
+
+type Period = { start: string; end: string };
+
+/** A sealed bill, as konto composed it. */
+export type Bill = {
+  status: { kind: string; number?: { series: string; sequence: number } };
+  digest: string;
+  request: {
+    period: Period;
+    issue_date: string;
+    due_date: string;
+    seller: { name: string };
+    sections: { key: string; title: string; blocks: { id: string; text: string }[] }[];
+    charges: { id: string; description: string; period: Period }[];
+  };
+  computed: {
+    sections: {
+      key: string;
+      net: string;
+      lines: { charge: string; net: string; correction: boolean }[];
+    }[];
+    net_total: string;
+    vat_total: string;
+    gross_total: string;
+    prepaid: string;
+    payable: string;
+  };
+};
+
+/** `GET /v1/bills/{number}`: the bill with konto's own verdict. */
+export type BillAnswer = { bill: Bill; matches: boolean; message: string };
+
+/** One delegation of an account the person holds. */
+export type Delegation = {
+  id: string;
+  creditor: string;
+  account: string;
+  name: string;
+  ends: string | null;
+  ends_de: string | null;
+  status: "active" | "pending";
+  expires: string | null;
+};
+
+/** An invitation code, shown once. */
+export type Issued = { id: string; name: string; code: string; expires: string };
+
+/** `GET /v1/accounts/{account}/settings`. */
+export type Settings = {
+  holder: string;
+  payment:
+    | { method: "transfer" }
+    | {
+        method: "direct_debit";
+        mandate: string;
+        iban: string;
+        account_holder: string;
+        signed_de: string;
+      };
+  delivery:
+    | { channel: "post"; address: string }
+    | { channel: "email"; address: string; consent_de: string };
+  direct_debit_offered: boolean;
+  mandate_text: string;
+};
+
+/** `R-2027-000001`, as konto prints a bill number. */
+export function billNumber(bill: Bill): string {
+  const n = bill.status.number;
+  return n ? `${n.series}-${String(n.sequence).padStart(6, "0")}` : "Vorschau";
+}

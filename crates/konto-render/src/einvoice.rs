@@ -1,0 +1,205 @@
+//! The sealed bill as an EN 16931 e-invoice: XRechnung 3.0 for a buyer with an electronic
+//! address or a Leitweg-ID, the core EN 16931 for a consumer billed by post. XRechnung asks
+//! for the buyer's electronic address (`PEPPOL-EN16931-R010`), which a household that gets
+//! its bills by post has not given.
+//!
+//! The amounts come from the same `billing` document the bill was composed from, through
+//! `en16931`'s billing adapter, so the e-invoice cannot state another amount than the bill.
+//! Only an invoice that passes its profile is written.
+
+use en16931::billing_adapter::from_billing;
+use en16931::invoice::{Contact, Party, PaymentInstructions, Period, PostalAddress};
+use en16931::{Date, En16931, Identifier, Invoice, Profile, Validated, XRechnung, profiles};
+use en16931_formats::{Syntax as Wire, write};
+use konto_bill::{Address, Bill, BillStatus, Buyer, Seller, document};
+use konto_core::{Refusal, RefusalKind, day};
+
+/// Which XML syntax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Syntax {
+    /// UN/CEFACT Cross Industry Invoice D16B.
+    Cii,
+    /// OASIS UBL 2.1.
+    Ubl,
+}
+
+fn refuse(what: impl std::fmt::Display) -> Refusal {
+    Refusal::new(
+        RefusalKind::InvalidAmount,
+        format!("Die E-Rechnung ist nicht erstellbar: {what}."),
+    )
+}
+
+fn date(d: time::Date) -> Result<Date, Refusal> {
+    Date::try_from(d)
+        .map_err(|_| refuse(format!("Datum {} außerhalb des Bereichs", day::format(d))))
+}
+
+fn address(a: &Address) -> Result<PostalAddress, Refusal> {
+    let mut out = PostalAddress::new(
+        a.lines[0].clone(),
+        a.city.clone(),
+        a.post_code.clone(),
+        &a.country,
+    )
+    .map_err(|e| refuse(format!("Ländercode {}: {e}", a.country)))?;
+    out.line2 = a.lines.get(1).cloned();
+    out.line3 = a.lines.get(2).cloned();
+    Ok(out)
+}
+
+fn seller(s: &Seller) -> Result<Party, Refusal> {
+    let mut party = Party::new(s.name.clone(), address(&s.address)?)
+        .with_contact(Contact::new(
+            s.contact.name.clone(),
+            s.contact.phone.clone(),
+            s.contact.email.clone(),
+        ))
+        .with_electronic_address(Identifier::email(&s.electronic_address));
+    party.vat_identifier.clone_from(&s.vat_id);
+    party.tax_registration.clone_from(&s.tax_number);
+    Ok(party)
+}
+
+fn buyer(b: &Buyer) -> Result<Party, Refusal> {
+    let mut party = Party::new(b.name.clone(), address(&b.address)?);
+    // A public buyer is reached by its Leitweg-ID (EAS 0204) when it gave no e-mail address.
+    match (&b.electronic_address, &b.leitweg_id) {
+        (Some(e), _) => party = party.with_electronic_address(Identifier::email(e)),
+        (None, Some(leitweg)) => {
+            party = party.with_electronic_address(Identifier::schemed(leitweg, "0204"));
+        }
+        (None, None) => {}
+    }
+    party.vat_identifier.clone_from(&b.vat_id);
+    Ok(party)
+}
+
+/// Whether the bill's e-invoice is an XRechnung, for a buyer with an electronic address;
+/// else it is the core EN 16931.
+#[must_use]
+pub fn is_xrechnung(bill: &Bill) -> bool {
+    let b = &bill.request.buyer;
+    b.electronic_address.is_some() || b.leitweg_id.is_some()
+}
+
+/// The profile the bill's e-invoice follows.
+fn profile(bill: &Bill) -> &'static Profile {
+    if is_xrechnung(bill) {
+        &profiles::XRECHNUNG
+    } else {
+        &profiles::EN16931
+    }
+}
+
+/// The EN 16931 invoice of a sealed bill.
+///
+/// # Errors
+///
+/// A refusal for a preview, or for a value the model cannot carry.
+pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
+    let BillStatus::Sealed { number } = &bill.status else {
+        return Err(Refusal::new(
+            RefusalKind::NotSealed,
+            "Eine Vorschau ist keine Rechnung.",
+        ));
+    };
+    let r = &bill.request;
+    let doc = document(r)?;
+    let last_day = r
+        .period
+        .end()
+        .previous_day()
+        .ok_or_else(Refusal::overflow)?;
+    // `Buyer::validate` refuses a mandate without the debited IBAN (BR-DE-31).
+    let payment = match (&r.buyer.mandate, &r.seller.creditor_id, &r.buyer.iban) {
+        (Some(mandate), Some(creditor_id), Some(iban)) => PaymentInstructions::sepa_direct_debit(
+            mandate.clone(),
+            creditor_id.clone(),
+            iban.clone(),
+        ),
+        _ => PaymentInstructions::sepa_credit_transfer(r.seller.iban.clone(), None),
+    };
+    // The profile sets BT-24, and for XRechnung the Peppol billing process (BT-23).
+    let header = Invoice::builder(
+        profile(bill),
+        number.to_string(),
+        date(r.issue_date)?,
+        "380",
+        r.currency.clone(),
+    )
+    .due_date(date(r.due_date)?)
+    .invoicing_period(Period {
+        start: Some(date(r.period.start())?),
+        end: Some(date(last_day)?),
+    })
+    .buyer_reference(
+        r.buyer
+            .leitweg_id
+            .clone()
+            .unwrap_or_else(|| r.account.to_string()),
+    )
+    .seller(seller(&r.seller)?)
+    .buyer(buyer(&r.buyer)?)
+    .payment(payment)
+    .payment_terms(format!(
+        "Fällig am {}.",
+        konto_core::format_date_de(r.due_date)
+    ))
+    .build();
+    from_billing(&doc, header).map_err(refuse)
+}
+
+/// The sealed bill's e-invoice as XML: XRechnung 3.0, or EN 16931 for a consumer by post.
+///
+/// # Errors
+///
+/// A refusal naming every rule the invoice breaks; no XML is written then.
+pub fn xrechnung(bill: &Bill, syntax: Syntax) -> Result<String, Refusal> {
+    let wire = match syntax {
+        Syntax::Cii => Wire::Cii,
+        Syntax::Ubl => Wire::Ubl,
+    };
+    Ok(match validated(bill)? {
+        Proof::XRechnung(proof) => write(&proof, wire).xml,
+        Proof::En16931(proof) => write(&proof, wire).xml,
+    })
+}
+
+/// The bill's invoice, proven to pass its profile.
+pub(crate) enum Proof {
+    XRechnung(Validated<XRechnung>),
+    En16931(Validated<En16931>),
+}
+
+pub(crate) fn validated(bill: &Bill) -> Result<Proof, Refusal> {
+    let invoice = invoice(bill)?;
+    if is_xrechnung(bill) {
+        Validated::<XRechnung>::new(invoice)
+            .map(Proof::XRechnung)
+            .map_err(|r| rejected(r.report(), "XRechnung 3.0"))
+    } else {
+        Validated::<En16931>::new(invoice)
+            .map(Proof::En16931)
+            .map_err(|r| rejected(r.report(), "EN 16931"))
+    }
+}
+
+fn rejected(report: &en16931::ValidationReport, profile: &str) -> Refusal {
+    let rules: Vec<String> = report
+        .findings()
+        .iter()
+        .filter(|f| f.severity == en16931::Severity::Fatal)
+        .map(|f| match &f.hint {
+            Some(hint) => format!("{} ({}: {} {hint})", f.rule, f.path, f.message),
+            None => format!("{} ({}: {})", f.rule, f.path, f.message),
+        })
+        .collect();
+    Refusal::new(
+        RefusalKind::EinvoiceRejected,
+        format!(
+            "Die Rechnung erfüllt {profile} nicht: {}.",
+            rules.join("; ")
+        ),
+    )
+}

@@ -1,0 +1,48 @@
+{
+  "client_reference": "sha256:93afa10fc7f2ebb060bd168635bc4d49061a872e3f778894c45c6e634b242742",
+  "description": "Energiegemeinschaft Gutschrift (§42c EnWG)",
+  "extensions": {
+    "energy": {
+      "category": "ENERGY_SHARE",
+      "legal_basis": "§42c EnWG",
+      "quantity": "123.456789",
+      "tags": [
+        "sharing",
+        "strom"
+      ],
+      "trace": {
+        "estimated": false,
+        "formula": "123.456 kWh × -0.12000 EUR/kWh = -14.81481 EUR",
+        "gross_eur": "-14.81481468",
+        "input_quantity": "123.456789",
+        "input_unit_price_eur": "-0.12",
+        "pro_rata_fraction": null,
+        "quantity_source": null,
+        "regulatory_basis": [
+          "§42c EnWG",
+          "Energiegemeinschaft-Liefervertrag"
+        ],
+        "rounding_note": null,
+        "tariff_source": null
+      },
+      "unit": "kWh",
+      "unit_price_eur": "-0.12"
+    }
+  },
+  "net_amount": {
+    "currency": "EUR",
+    "scale": 8,
+    "value": "-14.81481468"
+  },
+  "product": "COMMUNITY",
+  "profile": "rated-charge@1",
+  "rating_evidence_digest": "sha256:b59af15fb441c9524bfec2e26e73064d8c107d9023431f4100191b339c77d14b",
+  "section": "energy",
+  "service_period": {
+    "from": "2026-07-01",
+    "to": "2026-07-31"
+  },
+  "source_reference": "vertrag-7",
+  "tax_category": "S",
+  "tax_rate": "0.19"
+}

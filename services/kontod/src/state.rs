@@ -1,0 +1,339 @@
+//! Tenants in memory, rebuilt from the command log, and the commit-or-rebuild rule.
+
+use std::collections::HashMap;
+use std::ops::Deref;
+use std::sync::Arc;
+
+use konto_bill::{Bill, PaymentReceived};
+use konto_core::{
+    AccountId, CreditorId, Digest, PaymentId, Refusal, RefusalKind, Review, ReviewKey, day,
+};
+use konto_ledger::{Books, Purpose};
+use serde::{Deserialize, Serialize};
+use time::Date;
+use tokio::sync::Mutex;
+
+use crate::config::{Config, TokenEntry};
+use crate::problem::Problem;
+use crate::store::{CommitError, Store, Write};
+
+/// One confirmed booking, as stored and replayed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Command {
+    /// A bill sealed under its review and booked.
+    Seal {
+        /// The sealed bill.
+        bill: Box<Bill>,
+        /// The review it was confirmed under.
+        review: Review,
+    },
+    /// A payment received.
+    Receive {
+        /// The payment.
+        payment: PaymentReceived,
+    },
+    /// An allocation confirmed under its review.
+    Allocate {
+        /// The account.
+        account: AccountId,
+        /// The payment allocated.
+        payment: PaymentId,
+        /// What the customer named.
+        purpose: Purpose,
+        /// The allocation date.
+        #[serde(with = "day")]
+        on: Date,
+        /// The review it was confirmed under.
+        review: Review,
+    },
+}
+
+impl Command {
+    /// The stored kind.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Seal { .. } => "seal",
+            Self::Receive { .. } => "receive",
+            Self::Allocate { .. } => "allocate",
+        }
+    }
+
+    fn apply(&self, books: &mut Books, key: &ReviewKey) -> Result<(), Refusal> {
+        match self {
+            Self::Seal { bill, .. } => books.post_bill(bill).map(|_| ()),
+            Self::Receive { payment } => books.receive(payment).map(|_| ()),
+            Self::Allocate {
+                account,
+                payment,
+                purpose,
+                on,
+                review,
+            } => books
+                .confirm_allocation(
+                    key,
+                    review,
+                    &review.actor,
+                    account,
+                    payment,
+                    purpose,
+                    *on,
+                    false,
+                )
+                .map(|_| ()),
+        }
+    }
+}
+
+/// The one clock kontod reads, for the customer's own actions: when invitations,
+/// ceremonies, sessions and delegations expire, the day a mandate or consent was given, and
+/// when access, payment or delivery changed. Booking dates stay in the request.
+pub trait Clock: Send + Sync {
+    /// Now, in UTC.
+    fn now(&self) -> time::OffsetDateTime;
+}
+
+/// The system clock.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the service's one clock; expiry needs the time of day"
+    )]
+    fn now(&self) -> time::OffsetDateTime {
+        time::OffsetDateTime::from(std::time::SystemTime::now())
+    }
+}
+
+/// A clock that stands still until moved, for tests and the sandbox's demonstrations.
+#[derive(Debug)]
+pub struct TestClock(std::sync::Mutex<time::OffsetDateTime>);
+
+impl TestClock {
+    /// A clock at `now`.
+    #[must_use]
+    pub const fn new(now: time::OffsetDateTime) -> Self {
+        Self(std::sync::Mutex::new(now))
+    }
+
+    /// Move the clock by `by`.
+    pub fn advance(&self, by: time::Duration) {
+        let mut now = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *now += by;
+    }
+}
+
+impl Clock for TestClock {
+    fn now(&self) -> time::OffsetDateTime {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Customer sign-in, when configured.
+pub struct Signin {
+    /// The relying party.
+    pub webauthn: webauthn_rs::Webauthn,
+    /// The origin as browsers send it.
+    pub origin: String,
+    /// The creditors whose customers sign in here.
+    pub creditors: std::collections::BTreeSet<CreditorId>,
+}
+
+/// One creditor's books and the position of its last command.
+pub struct Tenant {
+    /// The books, rebuilt from the commands.
+    pub books: Books,
+    /// The last command's position.
+    pub seq: u64,
+}
+
+/// What every handler shares.
+pub struct Inner {
+    /// The database.
+    pub store: Store,
+    /// The review key.
+    pub key: ReviewKey,
+    /// Token hashes and what they grant.
+    pub tokens: Vec<(Digest, TokenEntry)>,
+    /// The year range for new books.
+    pub years: (i32, i32),
+    /// Each creditor's seller profile, from configuration only.
+    pub sellers: std::collections::BTreeMap<CreditorId, konto_bill::Seller>,
+    /// The clock, for expiry only.
+    pub clock: Arc<dyn Clock>,
+    /// Customer sign-in, when an origin is configured.
+    pub signin: Option<Signin>,
+    tenants: Mutex<HashMap<CreditorId, Arc<Mutex<Tenant>>>>,
+}
+
+/// The service's shared state.
+#[derive(Clone)]
+pub struct AppState(Arc<Inner>);
+
+impl Deref for AppState {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+fn internal(error: &impl std::fmt::Display) -> Problem {
+    eprintln!("kontod: {error}");
+    Problem::Internal
+}
+
+impl AppState {
+    /// State over an opened store, on the system clock.
+    ///
+    /// # Panics
+    ///
+    /// Never for a configuration [`Config::from_vars`] accepted.
+    #[must_use]
+    pub fn new(store: Store, config: Config) -> Self {
+        Self::with_clock(store, config, Arc::new(SystemClock))
+    }
+
+    /// State over an opened store, on `clock`.
+    ///
+    /// # Panics
+    ///
+    /// Never for a configuration [`Config::from_vars`] accepted: its sign-in origin is
+    /// checked there.
+    #[must_use]
+    pub fn with_clock(store: Store, config: Config, clock: Arc<dyn Clock>) -> Self {
+        let signin = config.signin.as_ref().map(|s| Signin {
+            webauthn: webauthn_rs::WebauthnBuilder::new(&s.rp_id, &s.origin)
+                .and_then(|b| b.rp_name(&s.name).build())
+                .expect("a checked origin builds a relying party"),
+            origin: s.origin_header(),
+            creditors: s.creditors.clone(),
+        });
+        Self(Arc::new(Inner {
+            store,
+            key: config.review_key,
+            tokens: config.tokens,
+            years: config.years,
+            sellers: config.sellers,
+            clock,
+            signin,
+            tenants: Mutex::new(HashMap::new()),
+        }))
+    }
+
+    /// Rebuild a creditor's books by replaying its commands; every head must match.
+    async fn load(&self, creditor: &CreditorId) -> Result<Tenant, Problem> {
+        let store = &self.store;
+        let stored = store
+            .tenant_years(creditor.as_str())
+            .await
+            .map_err(|e| internal(&e))?;
+        let years = if let Some(years) = stored {
+            years
+        } else {
+            store
+                .create_tenant(creditor.as_str(), self.years)
+                .await
+                .map_err(|e| internal(&e))?;
+            self.years
+        };
+        let mut books = Books::new(creditor, years.0..=years.1)?;
+        let commands = store
+            .commands(creditor.as_str())
+            .await
+            .map_err(|e| internal(&e))?;
+        let mut seq = 0;
+        for stored in commands {
+            let integrity = |why: &str| {
+                Problem::Refused(Refusal::new(
+                    RefusalKind::IntegrityFailure,
+                    format!(
+                        "Die gespeicherte Buchung {} von {creditor} ist nicht prüfbar: {why}.",
+                        stored.seq
+                    ),
+                ))
+            };
+            let command: Command =
+                serde_json::from_str(&stored.body).map_err(|_| integrity("unlesbar"))?;
+            command
+                .apply(&mut books, &self.key)
+                .map_err(|r| integrity(&r.message))?;
+            if books.head() != stored.head {
+                return Err(integrity("der Hauptbuchstand weicht ab"));
+            }
+            seq = stored.seq;
+        }
+        Ok(Tenant { books, seq })
+    }
+
+    /// The tenant of `creditor`, loading it on first use.
+    ///
+    /// # Errors
+    ///
+    /// An integrity refusal when its commands do not replay to their heads.
+    pub async fn tenant(&self, creditor: &CreditorId) -> Result<Arc<Mutex<Tenant>>, Problem> {
+        let mut tenants = self.tenants.lock().await;
+        if let Some(t) = tenants.get(creditor) {
+            return Ok(t.clone());
+        }
+        let tenant = Arc::new(Mutex::new(self.load(creditor).await?));
+        tenants.insert(creditor.clone(), tenant.clone());
+        Ok(tenant)
+    }
+
+    /// Commit a command already applied to `tenant`'s books. On any failure the books are
+    /// rebuilt from the store, so memory never runs ahead of it.
+    ///
+    /// # Errors
+    ///
+    /// A conflict as a stale refusal, a database failure as an internal problem.
+    pub async fn commit(
+        &self,
+        creditor: &CreditorId,
+        actor: &str,
+        tenant: &mut Tenant,
+        command: &Command,
+        extra: impl FnOnce(&mut Write),
+    ) -> Result<(), Problem> {
+        let seq = tenant.seq + 1;
+        let mut write = Write {
+            creditor: creditor.as_str().to_owned(),
+            seq,
+            kind: command.kind(),
+            body: serde_json::to_string(command).map_err(|e| internal(&e))?,
+            head: tenant.books.head(),
+            actor: actor.to_owned(),
+            series: None,
+            bill: None,
+            review: None,
+            payment: None,
+            billed: None,
+            delivery: None,
+        };
+        extra(&mut write);
+        match self.store.commit(&write).await {
+            Ok(()) => {
+                tenant.seq = seq;
+                Ok(())
+            }
+            Err(failure) => {
+                *tenant = self.load(creditor).await?;
+                match failure {
+                    CommitError::Conflict => Err(Problem::Refused(Refusal::new(
+                        RefusalKind::StaleEvidence,
+                        "Eine andere Buchung war schneller; bitte neu prüfen.",
+                    ))),
+                    CommitError::Database(e) => Err(internal(&e)),
+                }
+            }
+        }
+    }
+}

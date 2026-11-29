@@ -1,0 +1,1869 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "kontod",
+    "version": "0.0.0",
+    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview), courier (send bills) or portal (read). A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "This contract",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/allocations/confirm": {
+      "post": {
+        "summary": "Confirm an allocation review and book its clearings",
+        "responses": {
+          "200": {
+            "description": "{allocation, summary}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{payment, purpose?, on, review}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/accounts/{account}/allocations/review": {
+      "post": {
+        "summary": "Review allocating a payment's open amount",
+        "responses": {
+          "200": {
+            "description": "{review, allocation, summary}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{payment, purpose?, on}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/accounts/{account}/bills/confirm": {
+      "post": {
+        "summary": "Confirm: re-assemble, seal, store, book and take the charges from the inbox in one transaction; stale if anything read changed",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bill (sealed)"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{series, number, period, issue_date, due_date, review}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{account}/bills/preview": {
+      "post": {
+        "summary": "Was kommt auf die nächste Rechnung? The bill the inbox makes for a period, unnumbered and unbooked",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bill (preview)"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{period, issue_date, due_date}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{account}/bills/review": {
+      "post": {
+        "summary": "Review sealing the bill the inbox makes: the next number and the bill",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{number, review, bill}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{series, period, issue_date, due_date}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{account}/charges": {
+      "get": {
+        "summary": "The inbox: charges delivered and not yet billed",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{charges}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{account}/collections/assess": {
+      "post": {
+        "summary": "Assess the account's booked claims under the contracts' collection terms",
+        "responses": {
+          "200": {
+            "description": "AccountAssessment"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{contracts, holidays?, on, disputes?}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/accounts/{account}/holder": {
+      "put": {
+        "summary": "The buyer the account's bills are addressed to; the e-mail address and channel come through /delivery, the mandate through /payment",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{stored}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{buyer: {name, address, vat_id?, electronic_address?, leitweg_id?, mandate?, iban?}, delivery?: {channel: \"post\"} | {channel: \"email\", consent: \"YYYY-MM-DD\"}}; email needs buyer.electronic_address",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/items": {
+      "get": {
+        "summary": "The account's open items",
+        "responses": {
+          "200": {
+            "description": "{items}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk, portal, customer (own accounts; another answers 404)."
+      }
+    },
+    "/v1/accounts/{account}/statement": {
+      "get": {
+        "summary": "The Kontoauszug: one line per entry with running balance",
+        "responses": {
+          "200": {
+            "description": "{statement, text}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk, portal, customer (own accounts; another answers 404)."
+      }
+    },
+    "/v1/bills/preview": {
+      "post": {
+        "summary": "Compute a bill without issuing it",
+        "responses": {
+          "200": {
+            "description": "Bill (status preview)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "BillRequest",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "description": "Roles: producer, clerk. Compute an explicit bill request, for producers checking their section."
+      }
+    },
+    "/v1/bills/{number}": {
+      "get": {
+        "summary": "A sealed bill with its recompute verdict (Nachrechnen)",
+        "responses": {
+          "200": {
+            "description": "{bill, verdict, matches, message}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk, portal, customer (own accounts; another answers 404)."
+      }
+    },
+    "/v1/bills/{number}/html": {
+      "get": {
+        "summary": "The sealed bill as accessible German HTML, without script (served with a script-free Content-Security-Policy)",
+        "description": "Roles: clerk, portal, customer (own accounts; another answers 404).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bills/{number}/xrechnung": {
+      "get": {
+        "summary": "The e-invoice: XRechnung 3.0, or EN 16931 for a buyer without electronic address",
+        "description": "Roles: clerk, courier, portal, customer (own accounts; another answers 404).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "syntax",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cii",
+                "ubl"
+              ],
+              "default": "cii"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XRechnung XML",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/charges": {
+      "post": {
+        "summary": "Deliver rated-charge@1 documents for an account (at most 1,000); identical redelivery is a replay, a changed body under a stored reference is 409",
+        "description": "Roles: producer, clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{received, replayed}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{account, charges: [rated-charge@1]}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments": {
+      "post": {
+        "summary": "Receive a payment; a repeated id is a replay",
+        "responses": {
+          "200": {
+            "description": "{entry, replayed}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "PaymentReceived",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/sections": {
+      "post": {
+        "summary": "Deliver bill sections; a key delivered again replaces the earlier one for later bills",
+        "description": "Roles: producer, clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{stored}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{sections: [Section]}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bills/{number}/pdf": {
+      "get": {
+        "summary": "The sealed bill as PDF/A-3b and PDF/UA-1 with its e-invoice embedded (ZUGFeRD) and, for a transfer, a GiroCode",
+        "description": "Roles: clerk, courier, portal, customer (own accounts; another answers 404).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deliveries": {
+      "get": {
+        "summary": "Deliveries of sealed bills, oldest first, at most 500",
+        "description": "Roles: clerk, courier.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "sent",
+                "failed"
+              ],
+              "default": "pending"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{deliveries: [{number, account, channel, address, document, subject, text, status, reference?, reason?}]}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deliveries/{number}/sent": {
+      "post": {
+        "summary": "Report a delivery sent; the identical report again is a replay, another answers 409 delivery_settled",
+        "description": "Roles: clerk, courier.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{reference}: 1 to 200 characters, no control characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deliveries/{number}/failed": {
+      "post": {
+        "summary": "Report a delivery failed; the identical report again is a replay, another answers 409 delivery_settled",
+        "description": "Roles: clerk, courier.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{reason}: 1 to 500 characters, no control characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deliveries/{number}/requeue": {
+      "post": {
+        "summary": "Queue a failed delivery again, by post when asked",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery, pending"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another creditor named, or the role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{channel?: \"post\"}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/overview": {
+      "get": {
+        "summary": "The account screen in one answer: open amount and due date, the last bill with what changed against the one before, the Verlauf newest first",
+        "responses": {
+          "200": {
+            "description": "{account, open: {amount, text_de, due?, hint_de}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, text_de, amount, balance}]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk, portal, customer (own accounts; another answers 404)."
+      }
+    },
+    "/v1/accounts/{account}/invitations": {
+      "post": {
+        "summary": "Issue a holder invitation; the code is shown once and valid 14 days; a newer one ends a pending one",
+        "responses": {
+          "201": {
+            "description": "{id, account, kind, name, ends, code, expires}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{name?}: the holder's name, else the recorded holder's"
+              }
+            }
+          }
+        },
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/accounts/{account}/access": {
+      "get": {
+        "summary": "Who may read the account: people with kind, end date and passkeys, and pending invitations",
+        "responses": {
+          "200": {
+            "description": "{account, people: [{grant, person, name, kind, ends, current, granted_by, granted, passkeys: [{id, created, used}]}], invitations: [{id, kind, name, ends, issued_by, expires}]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/accounts/{account}/access/{id}": {
+      "delete": {
+        "summary": "Revoke a grant or end a pending invitation; the row is kept with actor and time",
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/passkeys/{id}": {
+      "delete": {
+        "summary": "Remove a passkey (a lost device) and end its sessions",
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
+      }
+    },
+    "/v1/signin": {
+      "post": {
+        "summary": "Start a passkey sign-in; no name is needed",
+        "responses": {
+          "200": {
+            "description": "{ceremony, options}: options for PublicKeyCredential.parseRequestOptionsFromJSON"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/signin/finish": {
+      "post": {
+        "summary": "Finish a sign-in; sets the session cookie",
+        "responses": {
+          "200": {
+            "description": "{person, name, accounts: [{account, kind, ends, ends_de}]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{ceremony, credential}: credential as PublicKeyCredential.toJSON()"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/signin/register": {
+      "post": {
+        "summary": "Start setting up a passkey with an invitation",
+        "responses": {
+          "200": {
+            "description": "{ceremony, options}: options for PublicKeyCredential.parseCreationOptionsFromJSON"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{invitation}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/signin/register/finish": {
+      "post": {
+        "summary": "Finish setting up a passkey; starts the grant and a session",
+        "responses": {
+          "200": {
+            "description": "{person, name, accounts}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{ceremony, credential}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/signout": {
+      "post": {
+        "summary": "End the session and clear the cookie",
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "description": "Roles: customer."
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "summary": "The signed-in person and their accounts at every creditor",
+        "responses": {
+          "200": {
+            "description": "{person, name, accounts: [{creditor, company, account, kind, ends, ends_de, open: {amount, text_de, due, hint_de}, payment_de}]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "description": "Roles: customer."
+      }
+    },
+    "/v1/me/invitations": {
+      "post": {
+        "summary": "Add an invitation's account, of any creditor of the sign-in group, to the signed-in person",
+        "responses": {
+          "200": {
+            "description": "{person, name, accounts}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{invitation}"
+              }
+            }
+          }
+        },
+        "description": "Roles: customer."
+      }
+    },
+    "/v1/me/delegations": {
+      "get": {
+        "summary": "Delegations of the accounts the person holds, at every creditor",
+        "responses": {
+          "200": {
+            "description": "{delegations: [{id, account, name, ends, ends_de, status, expires}]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "description": "Roles: customer (holder)."
+      },
+      "post": {
+        "summary": "Share an account read-only until a date (at most 366 days ahead); returns the delegate's invitation, shown once",
+        "responses": {
+          "201": {
+            "description": "{id, account, kind, name, ends, code, expires}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{account, name, ends}"
+              }
+            }
+          }
+        },
+        "description": "Roles: customer (holder)."
+      }
+    },
+    "/v1/me/delegations/{id}": {
+      "delete": {
+        "summary": "Revoke a delegation, active or pending",
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: customer (holder)."
+      }
+    },
+    "/v1/accounts/{account}/settings": {
+      "get": {
+        "summary": "How the holder pays and receives bills, with the mandate text to agree to",
+        "description": "Roles: clerk, customer (the account's holder; a change needs a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{account, holder, payment: {method: transfer} | {method: direct_debit, mandate, iban (masked for a customer), account_holder, signed, signed_de, channel}, delivery: {channel: post, address} | {channel: email, address, consent, consent_de}, creditor: {name, creditor_id}, direct_debit_offered, next_mandate, mandate_text, changes? (clerk)}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/payment": {
+      "put": {
+        "summary": "Grant a SEPA direct debit mandate (a new one ends the current one), or switch to transfer",
+        "description": "Roles: clerk, customer (the account's holder; a change needs a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings, as GET answers"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{method: transfer} or {method: direct_debit, iban, account_holder, agree (customer: true), signed? (clerk: a paper mandate's date)}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/delivery": {
+      "put": {
+        "summary": "Bills by e-mail with consent, or by post",
+        "description": "Roles: clerk, customer (the account's holder; a change needs a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings, as GET answers"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{channel: post} or {channel: email, address, consent: true}"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "One token per creditor and actor; configured as SHA-256 in KONTO_TOKENS."
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-konto",
+        "description": "A customer's session after passkey sign-in: HttpOnly, Secure, SameSite=Strict, 8 hours. State-changing calls need Origin equal to KONTO_SIGNIN_ORIGIN."
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "examples": [
+              "urn:konto:refusal:stale_evidence"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "What to do, in German"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What is wrong, in German"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The id the refusal is about"
+          }
+        }
+      }
+    }
+  }
+}

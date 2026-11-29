@@ -1,0 +1,170 @@
+//! Kontoauszug: one timeline per account with a running balance.
+
+use std::cmp::Ordering;
+use std::fmt::Write as _;
+
+use doubleentry::prelude::{BalanceQuery, EUR, Side};
+use konto_core::{AccountId, Refusal, format_date_de, format_eur, format_eur_signed};
+use rust_decimal::Decimal;
+use serde::Serialize;
+use time::Date;
+
+use crate::books::{Books, decimal, ledger};
+
+/// What an entry on the account is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    /// A sealed bill.
+    Bill,
+    /// A payment received.
+    Payment,
+    /// Any other booking.
+    Booking,
+}
+
+/// One entry on the account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StatementLine {
+    /// The booking date.
+    #[serde(with = "konto_core::day")]
+    pub date: Date,
+    /// What it is.
+    pub kind: EntryKind,
+    /// The bill number or payment id, so a client can open it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// What it was, in German.
+    pub text_de: String,
+    /// Positive raises what the customer owes, negative lowers it.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    /// What the customer owes after this line; negative is a Guthaben.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub balance: Decimal,
+}
+
+/// An account's statement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Statement {
+    /// Every entry, in date order.
+    pub lines: Vec<StatementLine>,
+    /// The balance after the last line.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub closing: Decimal,
+    /// „Offen 27,71 €“, „Guthaben 10,00 €“ or „Ausgeglichen“.
+    pub closing_de: String,
+}
+
+impl Statement {
+    /// The statement as German text lines, as a portal or letter shows them.
+    #[must_use]
+    pub fn render_de(&self) -> String {
+        let mut out = String::new();
+        for line in &self.lines {
+            let _ = writeln!(
+                out,
+                "{}  {}  {}  {}",
+                format_date_de(line.date),
+                line.text_de,
+                format_eur_signed(line.amount),
+                format_eur(line.balance)
+            );
+        }
+        out.push_str(&self.closing_de);
+        out
+    }
+}
+
+fn closing_de(closing: Decimal) -> String {
+    match closing.cmp(&Decimal::ZERO) {
+        Ordering::Greater => format!("Offen {}", format_eur(closing)),
+        Ordering::Less => format!("Guthaben {}", format_eur(-closing)),
+        Ordering::Equal => "Ausgeglichen".to_owned(),
+    }
+}
+
+impl Books {
+    /// The statement of `account`: one line per entry, postings of an entry summed.
+    ///
+    /// # Errors
+    ///
+    /// A mapped ledger refusal.
+    pub fn statement(&self, account: &AccountId) -> Result<Statement, Refusal> {
+        let path = Self::receivable_path(account);
+        if self.journal().account(path.as_str()).is_none() {
+            return Ok(Statement {
+                lines: vec![],
+                closing: Decimal::ZERO,
+                closing_de: closing_de(Decimal::ZERO),
+            });
+        }
+        let statement = self
+            .journal()
+            .statement(path.as_str(), EUR, &BalanceQuery::all())
+            .map_err(|e| ledger(&e))?;
+        let mut lines: Vec<StatementLine> = Vec::new();
+        let mut last_entry = None;
+        let mut balance = Decimal::ZERO;
+        for line in statement.lines {
+            let signed = match line.side {
+                Side::Debit => decimal(line.amount),
+                Side::Credit => -decimal(line.amount),
+            };
+            balance += signed;
+            if last_entry == Some(line.entry)
+                && let Some(previous) = lines.last_mut()
+            {
+                previous.amount += signed;
+                previous.balance = balance;
+                continue;
+            }
+            last_entry = Some(line.entry);
+            let record = self.journal().entry(line.entry);
+            let parts = record.as_ref().map(doubleentry::EntryRecord::parts);
+            let kind = parts
+                .and_then(|p| p.kind.as_ref())
+                .map(|k| k.as_str().to_owned())
+                .unwrap_or_default();
+            let dim = |axis: &str| {
+                parts
+                    .and_then(|p| p.postings.get(usize::from(line.posting)))
+                    .and_then(|p| {
+                        p.dimensions
+                            .iter()
+                            .find(|(a, _)| a.as_str() == axis)
+                            .map(|(_, v)| v.as_str().to_owned())
+                    })
+            };
+            let (kind, reference, text_de) = match kind.as_str() {
+                "bill" => {
+                    let bill = dim("bill");
+                    let text = format!("Rechnung {}", bill.as_deref().unwrap_or_default());
+                    (EntryKind::Bill, bill, text)
+                }
+                "payment" => {
+                    let payment = dim("payment");
+                    let text = dim("text").map_or_else(
+                        || format!("Zahlung {}", payment.as_deref().unwrap_or_default()),
+                        |t| format!("Zahlung: {t}"),
+                    );
+                    (EntryKind::Payment, payment, text)
+                }
+                _ => (EntryKind::Booking, None, "Buchung".to_owned()),
+            };
+            lines.push(StatementLine {
+                date: line.booking_date,
+                kind,
+                reference,
+                text_de,
+                amount: signed,
+                balance,
+            });
+        }
+        Ok(Statement {
+            lines,
+            closing: balance,
+            closing_de: closing_de(balance),
+        })
+    }
+}

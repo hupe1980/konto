@@ -1,0 +1,368 @@
+//! Why konto said no: a stable kind for machines and a German message for the clerk.
+
+use core::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// The stable, machine-readable reason for a refusal. Serialised as its `snake_case` code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum RefusalKind {
+    /// An identifier is empty, too long or contains control characters.
+    InvalidId,
+    /// A period does not end after it starts, or a date is out of range.
+    InvalidPeriod,
+    /// A text is too long or contains control characters.
+    InvalidText,
+    /// Only euro is supported.
+    CurrencyNotSupported,
+    /// A charge or payment belongs to another contract account or creditor.
+    ForeignInput,
+    /// An identifier occurs twice.
+    DuplicateId,
+    /// A charge names a section that was not supplied.
+    UnknownSection,
+    /// A section was supplied without a charge.
+    EmptySection,
+    /// A regular charge lies outside the bill period.
+    ChargeOutsidePeriod,
+    /// The due date lies before the issue date.
+    DueBeforeIssue,
+    /// A claim outside the scope of VAT belongs on a fee notice, not an invoice.
+    OutOfScopeOnInvoice,
+    /// A VAT treatment or an amount is not valid for an invoice.
+    InvalidAmount,
+    /// A document exceeds the per-document limits.
+    TooLarge,
+    /// An amount left the range exact arithmetic can hold.
+    Overflow,
+    /// The invoice number does not directly follow the previous one.
+    NumberNotNext,
+    /// Two bills of different accounts or creditors cannot be compared.
+    BillsNotComparable,
+    /// A review was altered or issued by another deployment.
+    ReviewNotIssuedHere,
+    /// A review was already confirmed once.
+    ReviewAlreadyUsed,
+    /// A review belongs to another action, actor or request.
+    ReviewForOtherRequest,
+    /// Collection terms of an unknown version, field or claim state.
+    UnknownTerms,
+    /// A public-law fee follows its own enforcement track.
+    PublicLawClaim,
+    /// The facts changed since the proposal.
+    StaleEvidence,
+    /// An approval needs a reason.
+    ReasonMissing,
+    /// A plan length outside the allowed range.
+    PlanOutOfRange,
+    /// An evaluation date before a recorded letter.
+    DateBeforeLetter,
+    /// No suspension may be proposed for this contract now.
+    NotProposable,
+    /// A date outside the years the books define.
+    OutsideBooks,
+    /// Only a sealed bill is booked.
+    NotSealed,
+    /// A payment or item that the books do not hold.
+    NotBooked,
+    /// The ledger refused a booking.
+    LedgerRejected,
+    /// Stored books do not replay to their recorded state.
+    IntegrityFailure,
+    /// The caller's role may not do this.
+    RoleForbidden,
+    /// No account holder is recorded for the account.
+    HolderMissing,
+    /// The e-invoice breaks a rule of its profile.
+    EinvoiceRejected,
+    /// A delivery was already reported otherwise, or is not in the state the step needs.
+    DeliverySettled,
+    /// No session, or one that expired or ended.
+    NotSignedIn,
+    /// An invitation code that is unknown, used, replaced, revoked or expired.
+    InvitationInvalid,
+    /// A passkey ceremony that did not verify. One kind for every cause, on purpose.
+    SigninFailed,
+    /// Too many sign-ins are open right now.
+    SigninUnavailable,
+    /// Customer sign-in is not configured here, or not for this creditor.
+    SigninOff,
+    /// A state-changing call with a session from a page of another origin.
+    ForeignOrigin,
+    /// A change that needs a recent sign-in, from an older session.
+    ReauthRequired,
+    /// An agreement or consent the change needs was not given.
+    ConsentMissing,
+    /// Direct debit needs the creditor's Gläubiger-ID, which is not configured.
+    DirectDebitUnavailable,
+    /// A session with accounts at several creditors names none on an account or bill route.
+    CreditorRequired,
+}
+
+impl RefusalKind {
+    /// Every kind, for the message catalogue.
+    pub const ALL: [Self; 45] = [
+        Self::InvalidId,
+        Self::InvalidPeriod,
+        Self::InvalidText,
+        Self::CurrencyNotSupported,
+        Self::ForeignInput,
+        Self::DuplicateId,
+        Self::UnknownSection,
+        Self::EmptySection,
+        Self::ChargeOutsidePeriod,
+        Self::DueBeforeIssue,
+        Self::OutOfScopeOnInvoice,
+        Self::InvalidAmount,
+        Self::TooLarge,
+        Self::Overflow,
+        Self::NumberNotNext,
+        Self::BillsNotComparable,
+        Self::ReviewNotIssuedHere,
+        Self::ReviewAlreadyUsed,
+        Self::ReviewForOtherRequest,
+        Self::UnknownTerms,
+        Self::PublicLawClaim,
+        Self::StaleEvidence,
+        Self::ReasonMissing,
+        Self::PlanOutOfRange,
+        Self::DateBeforeLetter,
+        Self::NotProposable,
+        Self::OutsideBooks,
+        Self::NotSealed,
+        Self::NotBooked,
+        Self::LedgerRejected,
+        Self::IntegrityFailure,
+        Self::RoleForbidden,
+        Self::HolderMissing,
+        Self::EinvoiceRejected,
+        Self::DeliverySettled,
+        Self::NotSignedIn,
+        Self::InvitationInvalid,
+        Self::SigninFailed,
+        Self::SigninUnavailable,
+        Self::SigninOff,
+        Self::ForeignOrigin,
+        Self::ReauthRequired,
+        Self::ConsentMissing,
+        Self::DirectDebitUnavailable,
+        Self::CreditorRequired,
+    ];
+
+    /// The stable code, as serialised.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::InvalidId => "invalid_id",
+            Self::InvalidPeriod => "invalid_period",
+            Self::InvalidText => "invalid_text",
+            Self::CurrencyNotSupported => "currency_not_supported",
+            Self::ForeignInput => "foreign_input",
+            Self::DuplicateId => "duplicate_id",
+            Self::UnknownSection => "unknown_section",
+            Self::EmptySection => "empty_section",
+            Self::ChargeOutsidePeriod => "charge_outside_period",
+            Self::DueBeforeIssue => "due_before_issue",
+            Self::OutOfScopeOnInvoice => "out_of_scope_on_invoice",
+            Self::InvalidAmount => "invalid_amount",
+            Self::TooLarge => "too_large",
+            Self::Overflow => "overflow",
+            Self::NumberNotNext => "number_not_next",
+            Self::BillsNotComparable => "bills_not_comparable",
+            Self::ReviewNotIssuedHere => "review_not_issued_here",
+            Self::ReviewAlreadyUsed => "review_already_used",
+            Self::ReviewForOtherRequest => "review_for_other_request",
+            Self::UnknownTerms => "unknown_terms",
+            Self::PublicLawClaim => "public_law_claim",
+            Self::StaleEvidence => "stale_evidence",
+            Self::ReasonMissing => "reason_missing",
+            Self::PlanOutOfRange => "plan_out_of_range",
+            Self::DateBeforeLetter => "date_before_letter",
+            Self::NotProposable => "not_proposable",
+            Self::OutsideBooks => "outside_books",
+            Self::NotSealed => "not_sealed",
+            Self::NotBooked => "not_booked",
+            Self::LedgerRejected => "ledger_rejected",
+            Self::IntegrityFailure => "integrity_failure",
+            Self::RoleForbidden => "role_forbidden",
+            Self::HolderMissing => "holder_missing",
+            Self::EinvoiceRejected => "einvoice_rejected",
+            Self::DeliverySettled => "delivery_settled",
+            Self::NotSignedIn => "not_signed_in",
+            Self::InvitationInvalid => "invitation_invalid",
+            Self::SigninFailed => "signin_failed",
+            Self::SigninUnavailable => "signin_unavailable",
+            Self::SigninOff => "signin_off",
+            Self::ForeignOrigin => "foreign_origin",
+            Self::ReauthRequired => "reauth_required",
+            Self::ConsentMissing => "consent_missing",
+            Self::DirectDebitUnavailable => "direct_debit_unavailable",
+            Self::CreditorRequired => "creditor_required",
+        }
+    }
+
+    /// What a clerk does about it, in German.
+    #[must_use]
+    pub const fn hint_de(self) -> &'static str {
+        match self {
+            Self::InvalidId => "Kennung prüfen: 1 bis 128 Zeichen, keine Steuerzeichen.",
+            Self::InvalidPeriod => "Zeitraum prüfen: Das Ende muss nach dem Beginn liegen.",
+            Self::InvalidText => "Text kürzen (höchstens 4.096 Byte) und Steuerzeichen entfernen.",
+            Self::CurrencyNotSupported => "Nur Beträge in Euro (EUR) abrechnen.",
+            Self::ForeignInput => {
+                "Die Position gehört zu einem anderen Vertragskonto oder Gläubiger; aus dieser Rechnung entfernen."
+            }
+            Self::DuplicateId => "Die doppelte Position nur einmal übergeben.",
+            Self::UnknownSection => "Den fehlenden Abschnitt vom Erzeuger mitliefern lassen.",
+            Self::EmptySection => "Den Abschnitt ohne Position weglassen.",
+            Self::ChargeOutsidePeriod => {
+                "Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen."
+            }
+            Self::DueBeforeIssue => "Das Fälligkeitsdatum auf oder nach das Rechnungsdatum legen.",
+            Self::OutOfScopeOnInvoice => {
+                "Nicht umsatzsteuerbare Gebühren auf einen eigenen Gebührenbescheid setzen."
+            }
+            Self::InvalidAmount => {
+                "Betrag oder Umsatzsteuer beim Erzeuger prüfen lassen und neu bewerten."
+            }
+            Self::TooLarge => "Die Rechnung auf mehrere Rechnungen oder Zeiträume aufteilen.",
+            Self::Overflow => "Die Beträge beim Erzeuger prüfen lassen: Sie sind unplausibel groß.",
+            Self::NumberNotNext => "Die nächste freie Nummer der Nummernkreis-Reihe verwenden.",
+            Self::BillsNotComparable => {
+                "Nur Rechnungen desselben Vertragskontos und Gläubigers vergleichen."
+            }
+            Self::ReviewNotIssuedHere => "Die Prüfung neu anfordern; diese ist ungültig.",
+            Self::ReviewAlreadyUsed => {
+                "Nichts tun: Die Aktion wurde bereits ausgeführt. Den Beleg aufrufen."
+            }
+            Self::ReviewForOtherRequest => {
+                "Die Prüfung zur richtigen Aktion neu anfordern und erneut bestätigen."
+            }
+            Self::UnknownTerms => "Die Inkassobedingungen beim Erzeuger in Version 1 anfordern.",
+            Self::PublicLawClaim => {
+                "Öffentlich-rechtliche Gebühren im Verwaltungsverfahren beitreiben, nicht mahnen."
+            }
+            Self::StaleEvidence => {
+                "Neu prüfen und erneut bestätigen: Seit der Prüfung hat sich eine Eingabe geändert."
+            }
+            Self::ReasonMissing => "Die Begründung der Entscheidung eintragen.",
+            Self::PlanOutOfRange => "Eine Ratenzahl innerhalb des genannten Bereichs wählen.",
+            Self::DateBeforeLetter => {
+                "Das Bewertungsdatum prüfen: Es liegt vor einem bereits versandten Schreiben."
+            }
+            Self::NotProposable => "Die genannten Hinderungsgründe zuerst ausräumen.",
+            Self::OutsideBooks => "Die Bücher für das Jahr anlegen oder das Datum prüfen.",
+            Self::NotSealed => "Die Rechnung zuerst ausstellen; eine Vorschau wird nicht gebucht.",
+            Self::NotBooked => "Die Zahlung zuerst buchen.",
+            Self::LedgerRejected => {
+                "Die Buchung prüfen; der Code nennt die verletzte Regel des Hauptbuchs."
+            }
+            Self::IntegrityFailure => {
+                "Den Betrieb informieren: Die gespeicherten Buchungen stimmen nicht mit ihrer Prüfsumme überein."
+            }
+            Self::RoleForbidden => "Diesen Schritt mit einem Zugang der Rolle clerk ausführen.",
+            Self::HolderMissing => "Den Rechnungsempfänger des Vertragskontos hinterlegen.",
+            Self::EinvoiceRejected => {
+                "Die genannten Regeln in den Stammdaten von Rechnungssteller oder Empfänger beheben."
+            }
+            Self::DeliverySettled => {
+                "Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen."
+            }
+            Self::NotSignedIn => "Mit Passkey anmelden.",
+            Self::InvitationInvalid => {
+                "Einen neuen Einladungscode beim Kundenservice oder beim Kontoinhaber anfordern."
+            }
+            Self::SigninFailed => {
+                "Erneut mit dem Passkey anmelden, der für dieses Konto eingerichtet ist."
+            }
+            Self::SigninUnavailable => "In wenigen Minuten erneut versuchen.",
+            Self::SigninOff => {
+                "Den Kundenservice fragen; die Anmeldung ist hier nicht eingerichtet."
+            }
+            Self::ForeignOrigin => "Die Aktion auf der Seite des Kundenkontos ausführen.",
+            Self::ReauthRequired => "Zur Sicherheit erneut mit dem Passkey bestätigen.",
+            Self::ConsentMissing => "Die Zustimmung erteilen, um fortzufahren.",
+            Self::DirectDebitUnavailable => {
+                "Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens."
+            }
+            Self::CreditorRequired => {
+                "Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie."
+            }
+        }
+    }
+}
+
+impl fmt::Display for RefusalKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+/// A refusal: the kind, a German message naming what is wrong, and the subject it concerns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    /// The stable kind.
+    pub kind: RefusalKind,
+    /// What is wrong, in German.
+    pub message: String,
+    /// The identifier the refusal is about, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+}
+
+impl Refusal {
+    /// A refusal of `kind` with a German `message`.
+    #[must_use]
+    pub fn new(kind: RefusalKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            subject: None,
+        }
+    }
+
+    /// The same refusal, about `subject`.
+    #[must_use]
+    pub fn about(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+
+    /// The overflow refusal, used wherever exact arithmetic would leave its range.
+    #[must_use]
+    pub fn overflow() -> Self {
+        Self::new(
+            RefusalKind::Overflow,
+            "Ein Betrag ist zu groß für eine exakte Berechnung.",
+        )
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.message, self.kind.hint_de())
+    }
+}
+
+impl core::error::Error for Refusal {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_has_a_code_and_a_german_hint() {
+        let mut codes: Vec<_> = RefusalKind::ALL.iter().map(|k| k.code()).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), RefusalKind::ALL.len(), "codes are unique");
+        for kind in RefusalKind::ALL {
+            let json = serde_json::to_string(&kind).unwrap();
+            assert_eq!(json, format!("\"{}\"", kind.code()));
+            let hint = kind.hint_de();
+            assert!(hint.len() > 20 && hint.ends_with('.'), "{kind}: {hint}");
+        }
+    }
+}

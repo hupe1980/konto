@@ -1,0 +1,33 @@
+[package]
+name = "konto-render"
+description = "konto's sealed bill as XRechnung (CII, UBL), as an accessible PDF/A-3 with the e-invoice embedded, and as German HTML."
+keywords = ["invoice", "xrechnung", "zugferd", "pdf", "en16931"]
+categories = ["finance", "rendering"]
+readme = "README.md"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+en16931.workspace = true
+en16931-formats.workspace = true
+konto-bill.workspace = true
+konto-core.workspace = true
+qrcodegen.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+typst.workspace = true
+typst-assets.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

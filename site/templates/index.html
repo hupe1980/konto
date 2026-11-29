@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block body_class %}home{% endblock %}
+
+{% block head %}
+{% endblock %}
+
+{% block structured_data %}{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "konto",
+  "description": "{{ config.description }}",
+  "url": "{{ config.base_url }}/",
+  "codeRepository": "{{ config.extra.repository }}",
+  "programmingLanguage": ["Rust", "JavaScript"],
+  "runtimePlatform": "Rust {{ config.extra.msrv }}",
+  "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
+  "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
+  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, ledger, Stadtwerke, Rust, WebAssembly"
+}{% endblock %}
+
+{% block content %}
+<section class="cover">
+  <div class="cover-inner wrap">
+    <div>
+      <p class="kicker">Open source · Rust · for German multi-utilities</p>
+      <h1>One account. One bill. Right to the cent.</h1>
+      <p class="intro">konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too.</p>
+      <div class="cta">
+        <a class="btn primary" href="#demo">Check a live bill</a>
+        <a class="btn ghost" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
+      </div>
+      <ul class="facts" aria-label="At a glance">
+        <li>XRechnung 3.0 and ZUGFeRD</li>
+        <li>PDF/A-3b and PDF/UA-1</li>
+        <li>WCAG 2.2 components</li>
+        <li>Exact money, no floats</li>
+      </ul>
+    </div>
+    <figure class="slip" aria-labelledby="slip-title">
+      <figcaption id="slip-title"><span lang="de">Rechnung R-2027-000042</span><span>VK-1000123</span></figcaption>
+      <p class="slip-label" lang="de">Zu zahlen</p>
+      <p class="slip-total">27,71&nbsp;€</p>
+      <dl lang="de">
+        <div><dt>Strom</dt><dd>105,77&nbsp;€</dd></div>
+        <div><dt>Glasfaser</dt><dd>39,99&nbsp;€</dd></div>
+        <div><dt>Trinkwasser</dt><dd>13,33&nbsp;€</dd></div>
+        <div><dt>Umsatzsteuer</dt><dd>28,62&nbsp;€</dd></div>
+        <div><dt>Abschläge</dt><dd>−160,00&nbsp;€</dd></div>
+      </dl>
+      <p class="slip-proof" lang="de">✓ Stimmt auf den Cent.</p>
+    </figure>
+  </div>
+</section>
+
+<section class="demo wrap" id="demo" aria-labelledby="demo-title">
+  <div class="demo-text">
+    <h2 id="demo-title">A bill that proves itself</h2>
+    <p>This is a real sealed bill, shown by the bill screen of konto's Kundenportal. Press <strong lang="de">Rechnung nachrechnen</strong>: your browser recomputes every line, VAT group and total with the same Rust code that sealed it, compiled to WebAssembly. No server is asked.</p>
+    <p>Then press <strong>Change one amount</strong>, as a forger would, and recompute again.</p>
+    <p class="demo-more">Download the same bill as <a href="{{ get_url(path='demo/rechnung.pdf') | safe }}">PDF with the e-invoice embedded</a> or as <a href="{{ get_url(path='demo/rechnung.xml') | safe }}">XRechnung</a>, then read <a href="{{ get_url(path='@/docs/bill.md') | safe }}">how the bill proves itself</a>.</p>
+  </div>
+  <iframe class="demo-bill" src="{{ get_url(path='demo/demo.html') | safe }}" title="Example bill" loading="lazy"></iframe>
+</section>
+
+<section class="features wrap" aria-labelledby="features-title">
+  <h2 id="features-title">What konto holds, and what it leaves alone</h2>
+  <p class="lede">The sector engines rate electricity, telecom and charging under their own law. konto keeps what the customer has with the company: the party, the contract account, the mandate, the ledger, the bill and the dunning.</p>
+  <div class="feature-grid">
+    <article>
+      <h3>One account across sectors</h3>
+      <p>Each engine sends priced charges and its bill section. konto places the sections, derives VAT once per group and seals one bill with one gapless number.</p>
+      <a href="{{ get_url(path='@/docs/how-konto-works.md') | safe }}">How konto works</a>
+    </article>
+    <article>
+      <h3>Bills that recompute</h3>
+      <p>A SHA-256 digest over a published canonical encoding, and a recompute that names the first line that differs. „Was hat sich geändert?“ explains every change in euros.</p>
+      <a href="{{ get_url(path='@/docs/bill.md') | safe }}">The bill</a>
+    </article>
+    <article>
+      <h3>Legal e-invoices</h3>
+      <p>Seller and buyer per § 14 UStG, XRechnung 3.0 in CII or UBL validated before it is written, and one PDF that is archivable, accessible and carries the e-invoice.</p>
+      <a href="{{ get_url(path='@/docs/invoice.md') | safe }}">Invoices and documents</a>
+    </article>
+    <article>
+      <h3>An exact ledger</h3>
+      <p>Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Decimal money, rounded once.</p>
+      <a href="{{ get_url(path='@/docs/ledger.md') | safe }}">The ledger</a>
+    </article>
+    <article>
+      <h3>Collections by the engine's terms</h3>
+      <p>Reminders, threats and payment plans follow each sector's own terms. A suspension is a person's decision and the engine's act, never konto's.</p>
+      <a href="{{ get_url(path='@/docs/collections.md') | safe }}">Collections</a>
+    </article>
+    <article>
+      <h3>A Kundenportal</h3>
+      <p>A React and Tailwind Kundenportal on mako’s design tokens: what is open and by when, what changed, the Verlauf, sign-in with a passkey, the SEPA mandate and every company of a group in one list. Light, dark and high contrast, checked with axe.</p>
+      <a href="{{ get_url(path='@/docs/portal.md') | safe }}">Kundenportal</a>
+    </article>
+  </div>
+</section>
+
+<section class="flow wrap" aria-labelledby="flow-title">
+  <h2 id="flow-title">Where konto sits</h2>
+  <ol class="flow-steps">
+    <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections.</span></li>
+    <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
+    <li><strong>The bill goes out</strong><span>PDF with XRechnung inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
+    <li><strong>Money comes in</strong><span>Payments are allocated, the Kontoauszug updates, and overdue claims follow the engine's collection terms.</span></li>
+  </ol>
+</section>
+
+<section class="dev wrap" aria-labelledby="dev-title">
+  <div>
+    <h2 id="dev-title">Run it in one command</h2>
+    <p>The sandbox starts kontod in memory with two household bills and serves the account screen on your machine.</p>
+    <pre><code>git clone {{ config.extra.repository }}
+cd konto
+just portal   # → http://127.0.0.1:8080/portal/</code></pre>
+    <p>Or check any bill offline: <code>konto check rechnung.json</code> says „Stimmt auf den Cent.“ or names the line that differs.</p>
+    <a class="btn primary" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
+    <a class="btn ghost" href="{{ get_url(path='@/docs/cli.md') | safe }}">The command line</a>
+  </div>
+  <div>
+    <h2>Or embed the crates</h2>
+    <p>Pure Rust without I/O, clock or floats. The same code seals in the service and recomputes in the browser.</p>
+<pre><code>let bill = konto_bill::seal(&amp;request, number, previous)?;
+assert_eq!(konto_bill::recompute(&amp;bill), Verdict::Matches);
+let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, XRechnung inside</code></pre>
+    <a class="btn ghost" href="{{ get_url(path='@/docs/rust.md') | safe }}">Use the Rust crates</a>
+  </div>
+</section>
+{% endblock content %}
+
+{% block scripts %}
+<script type="module" src="{{ get_url(path='demo/demo.js') | safe }}"></script>
+{% endblock %}

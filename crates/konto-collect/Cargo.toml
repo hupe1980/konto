@@ -1,0 +1,24 @@
+[package]
+name = "konto-collect"
+description = "konto's collections: sector dunning law evaluated as data, a suspension only by a person's decision, and payment plans."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+billing.workspace = true
+konto-core.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

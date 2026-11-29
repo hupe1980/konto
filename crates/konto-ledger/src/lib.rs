@@ -1,0 +1,33 @@
+//! # konto-ledger
+//!
+//! One ledger per creditor, on `doubleentry`'s append-only, hash-chained journal.
+//!
+//! - [`Books::post_bill`] books a sealed bill once: a receivable per contract (net plus its
+//!   share of VAT), revenue per section, VAT per group, the bill number and digest attached,
+//!   and the bill's prepaid payments cleared against it in the same batch.
+//! - [`Books::receive`] books a payment; [`Books::review_allocation`] and
+//!   [`Books::confirm_allocation`] apply it to open items: what the customer named first,
+//!   then due before not yet due, the oldest first, equal due dates in proportion
+//!   [BGB § 366 Abs. 1, 2] [TKG § 62 Abs. 3], the rest an open credit.
+//! - [`Books::statement`] is the Kontoauszug, one line per entry with a running balance;
+//!   [`Books::claims`] hands the open items to `konto-collect`.
+//!
+//! The books are in memory and need no clock; the service runs the same drafts against
+//! persistent `doubleentry` storage. konto writes no memos, so the ledger draws no
+//! randomness.
+
+#![forbid(unsafe_code)]
+
+mod allocate;
+mod books;
+mod claims;
+mod items;
+mod statement;
+
+pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
+pub use books::{ALLOCATE, Books, Item, Posted};
+pub use items::{ItemDraft, bill_items};
+pub use statement::{EntryKind, Statement, StatementLine};
+
+/// The side of an open item (debit: owed by the customer).
+pub use doubleentry::prelude::Side;

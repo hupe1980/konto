@@ -1,0 +1,30 @@
+[package]
+name = "konto"
+description = "Check, render and compare konto bills from the command line: recompute to the cent, XRechnung, accessible PDF, „Was hat sich geändert?“."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords = ["invoice", "xrechnung", "zugferd", "billing", "utility"]
+categories = ["command-line-utilities", "finance"]
+readme = "README.md"
+
+[[bin]]
+name = "konto"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+konto-bill.workspace = true
+konto-core.workspace = true
+konto-render.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+en16931-formats.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,26 @@
+[package]
+name = "konto-ledger"
+description = "konto's ledger on doubleentry: bills become open items per contract, payments are allocated in the statutory order, one timeline per account."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+doubleentry.workspace = true
+konto-bill.workspace = true
+konto-collect.workspace = true
+konto-core.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

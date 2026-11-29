@@ -1,0 +1,47 @@
+base_url = "http://localhost:1111"
+title = "konto"
+description = "Open-source customer account for multi-utilities: one bill and ledger across electricity, water, broadband and charging, recomputed to the cent, with XRechnung."
+
+default_language = "en"
+compile_sass = true
+minify_html = true
+generate_feeds = false
+build_search_index = true
+taxonomies = []
+
+[markdown]
+smart_punctuation = false
+render_emoji = false
+external_links_target_blank = true
+external_links_no_referrer = true
+insert_anchor_links = "heading"
+bottom_footnotes = true
+
+[markdown.highlighting]
+style = "class"
+light_theme = "github-light-high-contrast"
+dark_theme = "github-dark-high-contrast"
+add_color_scheme = true
+
+[search]
+index_format = "elasticlunr_javascript"
+include_content = true
+truncate_content_length = 2000
+
+[link_checker]
+skip_prefixes = [
+  "https://docs.rs/",
+  "https://crates.io/",
+  "https://github.com/hupe1980/konto",
+  "http://127.0.0.1",
+]
+
+[extra]
+author = "hupe1980"
+repository = "https://github.com/hupe1980/konto"
+license = "MIT OR Apache-2.0"
+msrv = "1.96"
+og_image = "/og.png"
+og_image_alt = "A sealed German utility bill in konto's bill component, with „Rechnung nachrechnen“"
+
+doc_topics = ["Start here", "The bill", "Money", "Run kontod", "Embed and integrate", "Reference"]

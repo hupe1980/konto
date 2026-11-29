@@ -1,0 +1,68 @@
+{
+  "account": "VK-1000123",
+  "creditor": "stadtwerke-musterstadt",
+  "holidays": ["2027-04-02", "2027-04-05"],
+  "contracts": [
+    {
+      "terms": {
+        "version": 1,
+        "contract": "mako:vertrag/V-77",
+        "producer": "mako",
+        "title": "Strom",
+        "claim_nature": "civil",
+        "minimum": { "at_least": "100", "instalment_multiple": "2", "annual_fraction": "0.1666666667" },
+        "excluded": ["disputed", "in_plan", "in_dispute_procedure", "paused"],
+        "threat_lead": { "days": 28, "unit": "calendar_days" },
+        "announcement_lead": { "days": 8, "unit": "working_days" },
+        "suspension": true,
+        "plan": {
+          "ranges": [
+            { "min_months": 6, "max_months": 18 },
+            { "above": "300", "min_months": 12, "max_months": 24 }
+          ],
+          "interest_free": true
+        },
+        "blocks": {
+          "threat": [ { "id": "einwand", "text": "Sie können Einwände schriftlich bei uns erheben." } ],
+          "announcement": [ { "id": "sozialhilfe", "text": "Mit Ihrer Zustimmung informieren wir den Sozialhilfeträger." } ]
+        }
+      },
+      "letters": { "reminder": "2027-02-20", "threat": "2027-03-01" },
+      "monthly_instalment": "80.00"
+    },
+    {
+      "terms": {
+        "version": 1,
+        "contract": "telco:subscription/S-9",
+        "producer": "telco",
+        "title": "Glasfaser",
+        "claim_nature": "civil",
+        "minimum": { "at_least": "100" },
+        "excluded": ["disputed", "in_plan", "paused"],
+        "threat_lead": { "days": 14, "unit": "calendar_days" },
+        "suspension": true
+      },
+      "letters": { "reminder": "2027-02-20" }
+    },
+    {
+      "terms": {
+        "version": 1,
+        "contract": "mako:vertrag/V-78",
+        "producer": "mako",
+        "title": "Trinkwasser",
+        "claim_nature": "civil",
+        "minimum": { "at_least": "0" },
+        "excluded": [],
+        "threat_lead": { "days": 14, "unit": "calendar_days" },
+        "suspension": true
+      }
+    }
+  ],
+  "claims": [
+    { "id": "p1", "account": "VK-1000123", "creditor": "stadtwerke-musterstadt", "contract": "mako:vertrag/V-77", "amount": "172.41", "due": "2027-02-01", "state": "open" },
+    { "id": "p2", "account": "VK-1000123", "creditor": "stadtwerke-musterstadt", "contract": "mako:vertrag/V-77", "amount": "39.99", "due": "2027-02-01", "state": "disputed" },
+    { "id": "f1", "account": "VK-1000123", "creditor": "stadtwerke-musterstadt", "contract": "telco:subscription/S-9", "amount": "95.00", "due": "2027-02-01", "state": "open" },
+    { "id": "w1", "account": "VK-1000123", "creditor": "stadtwerke-musterstadt", "contract": "mako:vertrag/V-78", "amount": "18.40", "due": "2027-02-15", "state": "open" },
+    { "id": "w2", "account": "VK-1000123", "creditor": "stadtwerke-musterstadt", "contract": "mako:vertrag/V-78", "amount": "20.00", "due": "2027-04-01", "state": "open" }
+  ]
+}

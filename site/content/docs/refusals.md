@@ -1,0 +1,77 @@
++++
+title = "Refusal codes"
+description = "Every refusal konto gives: its stable code, HTTP status, when it happens and what a clerk does about it."
+weight = 110
+
+[extra]
+topic = "Reference"
++++
+
+When konto cannot do what was asked, it refuses with a stable code, a German message
+that names what is wrong, and a German hint that says what to do. The crates return a
+`Refusal`; kontod answers with an RFC 9457 problem document:
+
+```json
+{
+  "type": "urn:konto:refusal:holder_missing",
+  "title": "Den Rechnungsempfänger des Vertragskontos hinterlegen.",
+  "status": 422,
+  "detail": "Für VK-1000123 ist kein Rechnungsempfänger hinterlegt (PUT /v1/accounts/VK-1000123/holder)."
+}
+```
+
+`type` carries the code, `title` the hint and `detail` the message. Match on the code;
+the texts are for people and may be reworded. A test keeps this table equal to the code.
+
+| Code | Status | When | Hint |
+|---|---|---|---|
+| `invalid_id` | 422 | An identifier is empty, too long or contains control characters. | Kennung prüfen: 1 bis 128 Zeichen, keine Steuerzeichen. |
+| `invalid_period` | 422 | A period does not end after it starts, or a date is out of range. | Zeitraum prüfen: Das Ende muss nach dem Beginn liegen. |
+| `invalid_text` | 422 | A text is too long or contains control characters. | Text kürzen (höchstens 4.096 Byte) und Steuerzeichen entfernen. |
+| `currency_not_supported` | 422 | Only euro is supported. | Nur Beträge in Euro (EUR) abrechnen. |
+| `foreign_input` | 403 | A charge or payment belongs to another contract account or creditor. | Die Position gehört zu einem anderen Vertragskonto oder Gläubiger; aus dieser Rechnung entfernen. |
+| `duplicate_id` | 409 | An identifier occurs twice. | Die doppelte Position nur einmal übergeben. |
+| `unknown_section` | 422 | A charge names a section that was not supplied. | Den fehlenden Abschnitt vom Erzeuger mitliefern lassen. |
+| `empty_section` | 422 | A section was supplied without a charge. | Den Abschnitt ohne Position weglassen. |
+| `charge_outside_period` | 422 | A regular charge lies outside the bill period. | Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen. |
+| `due_before_issue` | 422 | The due date lies before the issue date. | Das Fälligkeitsdatum auf oder nach das Rechnungsdatum legen. |
+| `out_of_scope_on_invoice` | 422 | A claim outside the scope of VAT belongs on a fee notice, not an invoice. | Nicht umsatzsteuerbare Gebühren auf einen eigenen Gebührenbescheid setzen. |
+| `invalid_amount` | 422 | A VAT treatment or an amount is not valid for an invoice. | Betrag oder Umsatzsteuer beim Erzeuger prüfen lassen und neu bewerten. |
+| `too_large` | 413 | A document exceeds the per-document limits. | Die Rechnung auf mehrere Rechnungen oder Zeiträume aufteilen. |
+| `overflow` | 422 | An amount left the range exact arithmetic can hold. | Die Beträge beim Erzeuger prüfen lassen: Sie sind unplausibel groß. |
+| `number_not_next` | 409 | The invoice number does not directly follow the previous one. | Die nächste freie Nummer der Nummernkreis-Reihe verwenden. |
+| `bills_not_comparable` | 422 | Two bills of different accounts or creditors cannot be compared. | Nur Rechnungen desselben Vertragskontos und Gläubigers vergleichen. |
+| `review_not_issued_here` | 422 | A review was altered or issued by another deployment. | Die Prüfung neu anfordern; diese ist ungültig. |
+| `review_already_used` | 409 | A review was already confirmed once. | Nichts tun: Die Aktion wurde bereits ausgeführt. Den Beleg aufrufen. |
+| `review_for_other_request` | 422 | A review belongs to another action, actor or request. | Die Prüfung zur richtigen Aktion neu anfordern und erneut bestätigen. |
+| `unknown_terms` | 422 | Collection terms of an unknown version, field or claim state. | Die Inkassobedingungen beim Erzeuger in Version 1 anfordern. |
+| `public_law_claim` | 422 | A public-law fee follows its own enforcement track. | Öffentlich-rechtliche Gebühren im Verwaltungsverfahren beitreiben, nicht mahnen. |
+| `stale_evidence` | 409 | The facts changed since the proposal. | Neu prüfen und erneut bestätigen: Seit der Prüfung hat sich eine Eingabe geändert. |
+| `reason_missing` | 422 | An approval needs a reason. | Die Begründung der Entscheidung eintragen. |
+| `plan_out_of_range` | 422 | A plan length outside the allowed range. | Eine Ratenzahl innerhalb des genannten Bereichs wählen. |
+| `date_before_letter` | 422 | An evaluation date before a recorded letter. | Das Bewertungsdatum prüfen: Es liegt vor einem bereits versandten Schreiben. |
+| `not_proposable` | 422 | No suspension may be proposed for this contract now. | Die genannten Hinderungsgründe zuerst ausräumen. |
+| `outside_books` | 422 | A date outside the years the books define. | Die Bücher für das Jahr anlegen oder das Datum prüfen. |
+| `not_sealed` | 422 | Only a sealed bill is booked. | Die Rechnung zuerst ausstellen; eine Vorschau wird nicht gebucht. |
+| `not_booked` | 404 | A payment or item that the books do not hold. | Die Zahlung zuerst buchen. |
+| `ledger_rejected` | 422 | The ledger refused a booking. | Die Buchung prüfen; der Code nennt die verletzte Regel des Hauptbuchs. |
+| `integrity_failure` | 503 | Stored books do not replay to their recorded state. | Den Betrieb informieren: Die gespeicherten Buchungen stimmen nicht mit ihrer Prüfsumme überein. |
+| `role_forbidden` | 403 | The caller's role may not do this. | Diesen Schritt mit einem Zugang der Rolle clerk ausführen. |
+| `holder_missing` | 422 | No account holder is recorded for the account. | Den Rechnungsempfänger des Vertragskontos hinterlegen. |
+| `einvoice_rejected` | 422 | The e-invoice breaks a rule of its profile. | Die genannten Regeln in den Stammdaten von Rechnungssteller oder Empfänger beheben. |
+| `delivery_settled` | 409 | A delivery was already reported otherwise, or is not in the state the step needs. | Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen. |
+| `not_signed_in` | 401 | No session, or one that expired or ended. | Mit Passkey anmelden. |
+| `invitation_invalid` | 422 | An invitation code that is unknown, used, replaced, revoked or expired. | Einen neuen Einladungscode beim Kundenservice oder beim Kontoinhaber anfordern. |
+| `signin_failed` | 401 | A passkey ceremony that did not verify; one code for every cause, on purpose. | Erneut mit dem Passkey anmelden, der für dieses Konto eingerichtet ist. |
+| `signin_unavailable` | 503 | Too many sign-ins are open right now. | In wenigen Minuten erneut versuchen. |
+| `signin_off` | 422 | Customer sign-in is not configured here, or not for this creditor. | Den Kundenservice fragen; die Anmeldung ist hier nicht eingerichtet. |
+| `foreign_origin` | 403 | A call with a customer's session from a page of another origin. | Die Aktion auf der Seite des Kundenkontos ausführen. |
+| `reauth_required` | 403 | A change that needs a sign-in within the last 15 minutes, from an older session. | Zur Sicherheit erneut mit dem Passkey bestätigen. |
+| `consent_missing` | 422 | An agreement the change needs, to the mandate text or to bills by e-mail, was not given. | Die Zustimmung erteilen, um fortzufahren. |
+| `direct_debit_unavailable` | 422 | Direct debit needs the creditor's Gläubiger-ID, which is not configured. | Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens. |
+| `creditor_required` | 422 | A session with accounts at several creditors names none on an account or bill route. | Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie. |
+
+kontod also answers without a refusal code in four cases: `400 bad_request` for a body
+that is not JSON, `422 unprocessable_body` for an unknown or invalid field (named in the
+detail), `404 not_found` for an unknown bill or delivery, and `401` without a body for a
+missing or unknown token.
