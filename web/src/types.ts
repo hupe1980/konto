@@ -72,7 +72,13 @@ export type Bill = {
 };
 
 /** `GET /v1/bills/{number}`: the bill with konto's own verdict. */
-export type BillAnswer = { bill: Bill; matches: boolean; message: string };
+export type BillAnswer = {
+  bill: Bill;
+  /** The `bill@1` digest anyone can recompute: `sha256:` over the RFC 8785 form. */
+  digest?: string;
+  matches: boolean;
+  message: string;
+};
 
 /** One delegation of an account the person holds. */
 export type Delegation = {

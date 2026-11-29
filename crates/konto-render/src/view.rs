@@ -108,6 +108,8 @@ pub struct Section {
     pub key: String,
     /// The title.
     pub title: String,
+    /// The producer's mandatory figures: label and value.
+    pub facts: Vec<(String, String)>,
     /// The producer's mandatory texts.
     pub blocks: Vec<String>,
     /// Its lines.
@@ -269,6 +271,11 @@ fn sections(bill: &Bill) -> Vec<Section> {
         out.push(Section {
             key: section.key.as_str().to_owned(),
             title: section.title.clone(),
+            facts: section
+                .facts
+                .iter()
+                .map(|f| (f.label.clone(), f.value.clone()))
+                .collect(),
             blocks: section.blocks.iter().map(|b| b.text.clone()).collect(),
             lines,
             total_label: format!("Summe {} (netto)", section.title),

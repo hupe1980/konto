@@ -4,6 +4,8 @@
 //! itself, or kontod's answer to `GET /v1/bills/{number}`. Exit codes: 0 when a bill holds,
 //! 1 when it differs, 2 when the input cannot be read or the command cannot run.
 
+#![forbid(unsafe_code)]
+
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;

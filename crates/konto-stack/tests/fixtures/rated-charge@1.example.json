@@ -36,13 +36,23 @@
   },
   "product": "COMMUNITY",
   "profile": "rated-charge@1",
+  "quantity": {
+    "value": "-123.456789",
+    "unit": "KWH"
+  },
   "rating_evidence_digest": "sha256:b59af15fb441c9524bfec2e26e73064d8c107d9023431f4100191b339c77d14b",
   "section": "energy",
   "service_period": {
     "from": "2026-07-01",
-    "to": "2026-07-31"
+    "to": "2026-07-31",
+    "zone": "Europe/Berlin"
   },
   "source_reference": "vertrag-7",
   "tax_category": "S",
-  "tax_rate": "0.19"
+  "tax_rate": "0.19",
+  "unit_price": {
+    "currency": "EUR",
+    "value": "0.12",
+    "scale": 2
+  }
 }

@@ -155,7 +155,8 @@ site-assets: wasm web-deps
     konto=target/debug/konto
     "$konto" example > "$demo/sealed.json"
     # What kontod answers for a bill: the bill with konto's own verdict.
-    "$konto" check "$demo/sealed.json" --json | python3 -c 'import json,sys; v=json.load(sys.stdin); v["bill"]=json.load(open(sys.argv[1])); print(json.dumps(v))' "$demo/sealed.json" > "$demo/bill.json"
+    digest="$(cargo run -q -p konto-stack --example digest -- Europe/Berlin < "$demo/sealed.json")"
+    "$konto" check "$demo/sealed.json" --json | python3 -c 'import json,sys; v=json.load(sys.stdin); v["bill"]=json.load(open(sys.argv[1])); v["digest"]=sys.argv[2]; print(json.dumps(v))' "$demo/sealed.json" "$digest" > "$demo/bill.json"
     "$konto" render "$demo/sealed.json" --format pdf --output "$demo/rechnung.pdf"
     "$konto" render "$demo/sealed.json" --format cii --output "$demo/rechnung.xml"
     rm "$demo/sealed.json"

@@ -5,7 +5,6 @@
   "contracts": [
     {
       "terms": {
-        "version": 1,
         "contract": "mako:vertrag/V-77",
         "producer": "mako",
         "title": "Strom",
@@ -32,7 +31,6 @@
     },
     {
       "terms": {
-        "version": 1,
         "contract": "telco:subscription/S-9",
         "producer": "telco",
         "title": "Glasfaser",
@@ -46,7 +44,6 @@
     },
     {
       "terms": {
-        "version": 1,
         "contract": "mako:vertrag/V-78",
         "producer": "mako",
         "title": "Trinkwasser",

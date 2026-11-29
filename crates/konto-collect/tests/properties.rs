@@ -18,7 +18,6 @@ fn terms(
     public: bool,
 ) -> CollectionTerms {
     CollectionTerms {
-        version: TERMS_VERSION,
         contract: ContractRef::new(contract).unwrap(),
         producer: "p".into(),
         title: "Vertrag".into(),
@@ -41,6 +40,7 @@ fn terms(
         suspension,
         plan: None,
         blocks: LetterBlocks::default(),
+        legal_basis: vec![],
     }
 }
 

@@ -186,10 +186,10 @@ fn refusals() {
         assess(&case(), on("2027-02-25")).unwrap_err().kind,
         RefusalKind::DateBeforeLetter
     );
-    let mut v2 = case();
-    v2.contracts[1].terms.version = 2;
+    let mut empty_norm = case();
+    empty_norm.contracts[1].terms.legal_basis = vec![" ".into()];
     assert_eq!(
-        assess(&v2, on("2027-03-20")).unwrap_err().kind,
+        assess(&empty_norm, on("2027-03-20")).unwrap_err().kind,
         RefusalKind::UnknownTerms
     );
     let unknown = include_str!("fixtures/account.json").replacen(

@@ -269,7 +269,12 @@ async fn every_role_reaches_only_its_routes() {
     let roles = [
         (
             TOKEN_P,
-            &["/v1/charges", "/v1/sections", "/v1/bills/preview"][..],
+            &[
+                "/v1/charges",
+                "/v1/sections",
+                "/v1/bills/preview",
+                "/v1/erasures/{id}/confirmations",
+            ][..],
         ),
         (
             TOKEN_PORTAL,
@@ -278,6 +283,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/accounts/{account}/statement",
                 "/v1/accounts/{account}/items",
                 "/v1/bills/{number}",
+                "/v1/bills/{number}/document",
                 "/v1/bills/{number}/html",
                 "/v1/bills/{number}/pdf",
                 "/v1/bills/{number}/xrechnung",
@@ -337,7 +343,7 @@ async fn a_charge_or_section_changed_after_the_review_makes_the_confirm_stale() 
         TOKEN_P,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": request()["sections"] })),
+        Some(&json!({ "sections": sections() })),
     )
     .await;
     let review_body = with(&january(), &json!({ "series": "G" }));
@@ -388,7 +394,7 @@ async fn a_charge_or_section_changed_after_the_review_makes_the_confirm_stale() 
         Some(&review_body),
     )
     .await;
-    let mut sections = request()["sections"].clone();
+    let mut sections = sections().clone();
     sections[1]["title"] = json!("Glasfaser 1000");
     as_(
         &app,
@@ -453,7 +459,7 @@ async fn a_missing_section_is_named() {
         TOKEN_P,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": [request()["sections"][0]] })),
+        Some(&json!({ "sections": [sections()[0]] })),
     )
     .await;
     let (status, problem, _) = call(
@@ -608,7 +614,7 @@ async fn a_restart_changes_nothing() {
     let confirm = money_path(&app).await;
     let february = with(
         &rated()[0],
-        &json!({ "client_reference": "strom-2027-02", "service_period": { "from": "2027-02-01", "to": "2027-02-28" } }),
+        &json!({ "client_reference": "strom-2027-02", "service_period": { "from": "2027-02-01", "to": "2027-02-28", "zone": "Europe/Berlin" } }),
     );
     as_(
         &app,
@@ -882,7 +888,7 @@ async fn a_thousand_charges_are_delivered_and_sealed_quickly() {
         TOKEN_P,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": [request()["sections"][0]] })),
+        Some(&json!({ "sections": [sections()[0]] })),
     )
     .await;
     let review = ok(
@@ -915,7 +921,13 @@ async fn a_producer_is_refused_before_the_body_is_read() {
     for (method, path) in ROUTES.iter().filter(|(_, p)| {
         p.starts_with("/v1")
             && !PUBLIC.contains(p)
-            && !["/v1/charges", "/v1/sections", "/v1/bills/preview"].contains(p)
+            && ![
+                "/v1/charges",
+                "/v1/sections",
+                "/v1/bills/preview",
+                "/v1/erasures/{id}/confirmations",
+            ]
+            .contains(p)
     }) {
         let concrete = path
             .replace("{number}", "R-1")
@@ -944,7 +956,7 @@ async fn a_sealed_bill_keeps_its_section() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
     money_path(&app).await;
-    let mut sections = request()["sections"].clone();
+    let mut sections = sections().clone();
     sections[0]["title"] = json!("Strom (neu)");
     as_(
         &app,
@@ -985,7 +997,7 @@ async fn a_bill_needs_its_holder_and_keeps_it() {
         TOKEN_P,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": request()["sections"] })),
+        Some(&json!({ "sections": sections() })),
     )
     .await;
     let (status, problem, _) = call(
@@ -1478,4 +1490,46 @@ async fn a_guthaben_needs_nothing_paid() {
     assert_eq!(o["open"]["text_de"], "Guthaben 12,40 €");
     assert_eq!(o["open"]["hint_de"], "Sie müssen nichts zahlen.");
     assert!(o["open"]["due"].is_null());
+}
+
+#[tokio::test]
+async fn a_sealed_bill_is_the_stacks_bill_document_with_its_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = service(&sqlite(&dir)).await;
+    holder(&app).await;
+    seal_january(&app).await;
+    let mut doc = ok(&app, "GET", "/v1/bills/R-2027-000001/document", None).await;
+    let answer = ok(&app, "GET", "/v1/bills/R-2027-000001", None).await;
+    assert_eq!(
+        answer["digest"],
+        konto_stack::digest(&doc).unwrap(),
+        "the answer names the document's digest"
+    );
+    // Each section names the digest of the bill-section@1 the producer delivered.
+    for (placed, delivered) in doc["sections"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(sections().as_array().unwrap())
+    {
+        let digest = placed
+            .as_object_mut()
+            .unwrap()
+            .remove("section_digest")
+            .unwrap();
+        assert_eq!(
+            digest,
+            konto_stack::digest(delivered).unwrap(),
+            "{}",
+            placed["key"]
+        );
+    }
+    // Apart from its number, it is the stack's example of this household's January.
+    doc["number"] = json!({ "series": "R-2027", "sequence": 42 });
+    doc["previous"] = json!({ "series": "R-2027", "sequence": 41 });
+    let example: Value = serde_json::from_str(include_str!(
+        "../../../crates/konto-stack/tests/fixtures/bill@1.household.json"
+    ))
+    .unwrap();
+    assert_eq!(doc, example);
 }

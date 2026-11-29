@@ -1,0 +1,212 @@
+{
+  "profile": "bill@1",
+  "number": {
+    "series": "R-2027",
+    "sequence": 42
+  },
+  "previous": {
+    "series": "R-2027",
+    "sequence": 41
+  },
+  "account": "VK-1000123",
+  "creditor": "stadtwerke-musterstadt",
+  "currency": "EUR",
+  "period": {
+    "from": "2027-01-01",
+    "to": "2027-01-31",
+    "zone": "Europe/Berlin"
+  },
+  "issue_date": "2027-02-03",
+  "due_date": "2027-02-17",
+  "sections": [
+    {
+      "key": "strom",
+      "producer": "mako",
+      "title": "Strom",
+      "net": {
+        "currency": "EUR",
+        "value": "105.77",
+        "scale": 2
+      },
+      "lines": [
+        {
+          "charge": "strom-2027-01-arbeit",
+          "description": "Arbeitspreis 312,4 kWh × 31,20 ct",
+          "net": {
+            "currency": "EUR",
+            "value": "97.47",
+            "scale": 2
+          },
+          "tax_category": "S",
+          "tax_rate": "0.19",
+          "quantity": {
+            "value": "312.4",
+            "unit": "KWH"
+          },
+          "unit_price": {
+            "currency": "EUR",
+            "value": "0.3120",
+            "scale": 4
+          }
+        },
+        {
+          "charge": "strom-2027-01-grund",
+          "description": "Grundpreis Januar",
+          "net": {
+            "currency": "EUR",
+            "value": "12.50",
+            "scale": 2
+          },
+          "tax_category": "S",
+          "tax_rate": "0.19"
+        },
+        {
+          "charge": "strom-2026-12-korrektur",
+          "description": "Korrektur Dezember: Ablesung statt Schätzung",
+          "net": {
+            "currency": "EUR",
+            "value": "-4.20",
+            "scale": 2
+          },
+          "tax_category": "S",
+          "tax_rate": "0.19",
+          "corrects": "strom-2026-12-arbeit"
+        }
+      ]
+    },
+    {
+      "key": "glasfaser",
+      "producer": "telco",
+      "title": "Glasfaser",
+      "net": {
+        "currency": "EUR",
+        "value": "39.99",
+        "scale": 2
+      },
+      "lines": [
+        {
+          "charge": "glasfaser-2027-01",
+          "description": "Glasfaser 500 Mbit/s, Januar",
+          "net": {
+            "currency": "EUR",
+            "value": "39.99",
+            "scale": 2
+          },
+          "tax_category": "S",
+          "tax_rate": "0.19"
+        }
+      ]
+    },
+    {
+      "key": "wasser",
+      "producer": "mako",
+      "title": "Trinkwasser",
+      "net": {
+        "currency": "EUR",
+        "value": "13.33",
+        "scale": 2
+      },
+      "lines": [
+        {
+          "charge": "wasser-2027-01",
+          "description": "Trinkwasser 6,2 m³ × 2,15 €",
+          "net": {
+            "currency": "EUR",
+            "value": "13.33",
+            "scale": 2
+          },
+          "tax_category": "S",
+          "tax_rate": "0.07",
+          "quantity": {
+            "value": "6.2",
+            "unit": "MTQ"
+          },
+          "unit_price": {
+            "currency": "EUR",
+            "value": "2.15",
+            "scale": 2
+          }
+        }
+      ]
+    }
+  ],
+  "vat_groups": [
+    {
+      "category": "S",
+      "rate": "0.19",
+      "base": {
+        "currency": "EUR",
+        "value": "145.76",
+        "scale": 2
+      },
+      "tax": {
+        "currency": "EUR",
+        "value": "27.69",
+        "scale": 2
+      }
+    },
+    {
+      "category": "S",
+      "rate": "0.07",
+      "base": {
+        "currency": "EUR",
+        "value": "13.33",
+        "scale": 2
+      },
+      "tax": {
+        "currency": "EUR",
+        "value": "0.93",
+        "scale": 2
+      }
+    }
+  ],
+  "payments": [
+    {
+      "id": "abschlag-2027-01-02",
+      "date": "2027-01-02",
+      "description": "Abschlag Januar Strom",
+      "amount": {
+        "currency": "EUR",
+        "value": "80.00",
+        "scale": 2
+      }
+    },
+    {
+      "id": "abschlag-2027-01-15",
+      "date": "2027-01-15",
+      "description": "Abschlag Januar Glasfaser und Wasser",
+      "amount": {
+        "currency": "EUR",
+        "value": "80.00",
+        "scale": 2
+      }
+    }
+  ],
+  "totals": {
+    "net": {
+      "currency": "EUR",
+      "value": "159.09",
+      "scale": 2
+    },
+    "vat": {
+      "currency": "EUR",
+      "value": "28.62",
+      "scale": 2
+    },
+    "gross": {
+      "currency": "EUR",
+      "value": "187.71",
+      "scale": 2
+    },
+    "prepaid": {
+      "currency": "EUR",
+      "value": "160.00",
+      "scale": 2
+    },
+    "payable": {
+      "currency": "EUR",
+      "value": "27.71",
+      "scale": 2
+    }
+  }
+}

@@ -10,6 +10,9 @@ Instructions for every coding agent (and person) working in this repository.
   law stay in the engines (mako, telco, emob). konto never learns what a
   Konzessionsabgabe or a Sperrung is; it receives priced lines and a section
   to place.
+- **Published crates know no stack.** No profile name, URN or `contracts/` reference in
+  a crate on crates.io; the profiles map onto konto's types in `konto-stack`
+  (`publish = false`) and kontod.
 - **Dependencies point down.** konto may use the money layer (`doubleentry`,
   `billing`, `en16931`, `sepa`, `rutmf`). It never depends on an engine, and
   no engine depends on konto. They meet through role contracts only.

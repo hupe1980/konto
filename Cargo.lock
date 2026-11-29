@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "en16931-formats",
@@ -2515,7 +2515,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2541,7 +2541,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "doubleentry",
  "konto-bill",
@@ -2569,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2588,8 +2588,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "konto-stack"
+version = "0.2.0"
+dependencies = [
+ "konto-bill",
+ "konto-collect",
+ "konto-core",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "konto-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "konto-bill",
  "serde_json",
@@ -2597,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2609,6 +2622,7 @@ dependencies = [
  "konto-core",
  "konto-ledger",
  "konto-render",
+ "konto-stack",
  "passkey-authenticator",
  "passkey-client",
  "passkey-crypto",

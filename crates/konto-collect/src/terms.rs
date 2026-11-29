@@ -1,4 +1,4 @@
-//! `collection-terms@1`: the producer's collection law for one contract, as data.
+//! A producer's collection law for one contract, as data.
 //!
 //! konto evaluates every field and interprets none: a floor is a number, a lead a duration,
 //! an excluded state a set member, a required text an opaque block.
@@ -8,9 +8,6 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::claim::ClaimState;
-
-/// The only version konto evaluates.
-pub const TERMS_VERSION: u32 = 1;
 
 /// Whether a claim is a civil-law price or a public-law fee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,12 +104,10 @@ pub struct LetterBlocks {
     pub announcement: Vec<TextBlock>,
 }
 
-/// One producer's collection terms for one contract (`collection-terms@1`).
+/// One producer's collection terms for one contract.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CollectionTerms {
-    /// Must be [`TERMS_VERSION`].
-    pub version: u32,
     /// The contract they govern.
     pub contract: ContractRef,
     /// Who sent them.
@@ -138,6 +133,9 @@ pub struct CollectionTerms {
     /// Required letter texts.
     #[serde(default)]
     pub blocks: LetterBlocks,
+    /// The norms the terms implement, as the law cites them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub legal_basis: Vec<String>,
 }
 
 fn unknown(contract: &ContractRef, why: &str) -> Refusal {
@@ -156,12 +154,6 @@ impl CollectionTerms {
     /// [`RefusalKind::UnknownTerms`] naming the contract and the reason.
     pub fn validate(&self) -> Result<(), Refusal> {
         let c = &self.contract;
-        if self.version != TERMS_VERSION {
-            return Err(unknown(
-                c,
-                &format!("Version {} statt {TERMS_VERSION}", self.version),
-            ));
-        }
         if self.title.trim().is_empty() || self.title.len() > 128 || self.producer.len() > 128 {
             return Err(unknown(c, "Titel oder Erzeuger fehlt oder ist zu lang"));
         }
@@ -192,6 +184,13 @@ impl CollectionTerms {
         {
             return Err(unknown(c, "ungültiger Ratenbereich"));
         }
+        if self
+            .legal_basis
+            .iter()
+            .any(|n| n.trim().is_empty() || n.len() > 128)
+        {
+            return Err(unknown(c, "ungültige Rechtsgrundlage"));
+        }
         for block in self.blocks.threat.iter().chain(&self.blocks.announcement) {
             if block.text.len() > 4_096 || block.id.len() > 128 {
                 return Err(unknown(c, "Textbaustein zu lang"));
@@ -212,8 +211,7 @@ impl CollectionTerms {
     }
 
     pub(crate) fn encode(&self, c: &mut Canon) {
-        c.u32(self.version)
-            .text(self.contract.as_str())
+        c.text(self.contract.as_str())
             .text(&self.producer)
             .text(&self.title)
             .tag(self.claim_nature as u8)
@@ -249,6 +247,10 @@ impl CollectionTerms {
             for b in blocks {
                 c.text(&b.id).text(&b.text);
             }
+        }
+        c.len(self.legal_basis.len());
+        for norm in &self.legal_basis {
+            c.text(norm);
         }
     }
 }

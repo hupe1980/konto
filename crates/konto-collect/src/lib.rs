@@ -2,7 +2,7 @@
 //!
 //! Collections that obey sector law konto does not know.
 //!
-//! - Each producer sends [`CollectionTerms`] (`collection-terms@1`) per contract: a floor,
+//! - Each producer states [`CollectionTerms`] per contract: a floor,
 //!   multiples, excluded claim states, leads in calendar, working or business days, whether
 //!   it suspends at all, plan ranges and the texts its letters must carry. konto evaluates
 //!   them and interprets nothing.
@@ -36,5 +36,5 @@ pub use decide::{Decision, Declined, Outcome, Proposal, SuspendOrder, decide, pr
 pub use plan::{Envelope, Instalment, Plan, allowed_months, plan};
 pub use terms::{
     ClaimNature, CollectionTerms, Lead, LeadUnit, LetterBlocks, MinimumArrears, PlanRange,
-    PlanTerms, TERMS_VERSION,
+    PlanTerms,
 };

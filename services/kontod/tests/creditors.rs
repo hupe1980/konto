@@ -9,7 +9,7 @@ use axum::Router;
 use axum::http::StatusCode;
 use common::{
     A, ACCOUNT, ORIGIN, TOKEN_A, TOKEN_B, as_, call, december, december_charges, request,
-    seal_december, service_with, sqlite, with,
+    seal_december, sections, service_with, sqlite, with,
 };
 use passkey::{Device, invite, kind, read, register, sign_in, web};
 use serde_json::{Value, json};
@@ -65,7 +65,7 @@ async fn seal_at_b(app: &Router) {
         TOKEN_B,
         "POST",
         "/v1/sections",
-        Some(&json!({ "sections": request()["sections"] })),
+        Some(&json!({ "sections": sections() })),
     )
     .await;
     let review = as_(

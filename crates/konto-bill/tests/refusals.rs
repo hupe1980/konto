@@ -47,7 +47,10 @@ fn structural_refusals() {
 
     let mut r = household();
     r.charges[3].vat = VatTreatment::OutOfScope {
-        reason: "Abwassergebühr".into(),
+        exemption: konto_bill::Exemption {
+            text: Some("Abwassergebühr".into()),
+            code: None,
+        },
     };
     assert_eq!(kind(&r), RefusalKind::OutOfScopeOnInvoice);
 

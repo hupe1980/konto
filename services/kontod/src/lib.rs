@@ -30,6 +30,7 @@
 pub mod access;
 pub mod auth;
 pub mod config;
+pub mod erasure;
 pub mod problem;
 pub mod routes;
 pub mod settings;
@@ -69,6 +70,13 @@ pub fn app(state: AppState) -> Router {
             post(routes::account_confirm),
         )
         .route("/v1/bills/{number}", get(routes::bill_read))
+        .route(
+            "/v1/bills/{number}/document",
+            get(routes::bill_stack_document),
+        )
+        .route("/v1/accounts/{account}/erasure", post(erasure::erase))
+        .route("/v1/erasures/{id}", get(erasure::read))
+        .route("/v1/erasures/{id}/confirmations", post(erasure::confirm))
         .route("/v1/bills/{number}/xrechnung", get(routes::xrechnung))
         .route("/v1/bills/{number}/html", get(routes::bill_html))
         .route("/v1/bills/{number}/pdf", get(routes::bill_pdf))
