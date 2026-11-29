@@ -7,15 +7,13 @@ weight = 10
 topic = "Start here"
 +++
 
-konto is the customer account of a multi-utility: one account, one bill, one ledger and
-one SEPA mandate for a customer who buys electricity, water, broadband or charging from
-the same company. This page gets it running on your machine in a few minutes.
+This page runs konto on your machine in a few minutes.
 
 ## Before you start
 
 You need [Rust](https://rustup.rs) (the repository pins the toolchain), the
 [`just`](https://just.systems) command runner and Git. For the browser parts, add the
-`wasm32-unknown-unknown` target (`rust-toolchain.toml` installs it) and Node.js 20 or
+`wasm32-unknown-unknown` target (`rust-toolchain.toml` installs it) and Node.js 26 or
 later. Docker is only needed to run the database tests on PostgreSQL.
 
 ```sh
@@ -30,14 +28,16 @@ just portal
 ```
 
 The sandbox builds the recompute module, starts kontod with an in-memory database, seals
-a December and a January bill for the example household, invites its holder and prints
-two links:
+a December and a January bill for the example household and a December fibre bill from a
+second company, invites the holder, and prints an invitation link, the second company's
+invitation code and a read-only token link:
 
 ```text
-konto Sandbox: zwei Rechnungen für VK-1000123 (Dezember, Januar)
+konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser (GF-2000777, Dezember)
 
   Als Kundin, mit Passkey:  http://localhost:8080/portal/#invitation=7K3M-Q2XW-…
-  Als Kundenportal:         http://localhost:8080/portal/#token=token-of-portal
+  Dann „Konto eines weiteren Unternehmens hinzufügen“: 4HZD-…
+  Als Kundenportal:         http://localhost:8080/portal/#token=token-of-portal&account=VK-1000123
 ```
 
 Open the first. Press **Zugang einrichten** and confirm with your fingerprint, face or
@@ -77,7 +77,7 @@ comes to 187,71 € gross, of which 27,71 € are still to pay.
 ## Run the checks
 
 ```sh
-just ci        # format, lint, purity, tests, time budgets, WebAssembly, Kundenportal, licences, docs
+just ci        # the gate: format, lint, purity, boundaries, tests, time budgets, WebAssembly, Kundenportal, site, licences, docs
 just test-db   # kontod on PostgreSQL in Docker
 just portal-check   # the Kundenportal in Chromium against the sandbox, with axe
 ```

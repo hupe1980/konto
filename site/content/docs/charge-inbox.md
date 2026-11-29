@@ -65,6 +65,7 @@ period, the sections they name, and the payments with an open amount dated on or
 the period's end. Charges for a later period wait.
 
 ```sh
+C=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')   # a clerk's token
 JAN='"period":{"start":"2027-01-01","end":"2027-02-01"},"issue_date":"2027-02-03","due_date":"2027-02-17"'
 curl -s "${C[@]}" -d "{$JAN}" localhost:8080/v1/accounts/VK-1000123/bills/preview
 R=$(curl -s "${C[@]}" -d "{\"series\":\"R-2027\",$JAN}" localhost:8080/v1/accounts/VK-1000123/bills/review)

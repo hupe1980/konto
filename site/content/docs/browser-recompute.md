@@ -1,6 +1,6 @@
 +++
 title = "Recompute in the browser"
-description = "konto's bill recompute compiled to WebAssembly: three exports, JSON in and out, the same code that sealed the bill, and how to call it from JavaScript or Node."
+description = "konto's bill recompute compiled to WebAssembly: three functions over the module's memory, JSON in and out, the same code that sealed the bill, and how to call it from JavaScript or Node."
 weight = 95
 
 [extra]

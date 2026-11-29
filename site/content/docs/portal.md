@@ -43,7 +43,8 @@ The build needs no inline script or style. Send at least this policy:
 
 ```text
 Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
-  img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'
+  img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none';
+  form-action 'none'
 ```
 
 The portal reads kontod as the signed-in customer: the session is an HttpOnly cookie no
@@ -86,7 +87,7 @@ reading size in `web/src/design/tokens.css`. Your brand is the one accent:
   source, every dependency at an exact version, nothing at run time beyond React;
 - Vitest with Testing Library: money and dates, markup shown as text, the account list;
 - the build and its budget: the portal's JavaScript and CSS under 96 KB gzipped (about
-  80 KB today, most of it React);
+  80 KB, most of it React);
 - the drift from mako's tokens.
 
 `just portal-check` runs every flow in Chromium against the sandbox with Playwright: a

@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CRATES: -p konto-core -p konto-bill -p konto-collect -p konto-ledger -p konto-render -p konto -p kontod
+  CRATES_IN_ORDER: konto-core konto-bill konto-collect konto-ledger konto-render konto kontod
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -30,7 +34,7 @@ jobs:
           version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "konto") | .version')"
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, workspace $version"; exit 1; }
       - run: cargo test --workspace --all-features --locked
-      - run: cargo package --locked -p konto-core -p konto-bill -p konto-render -p konto   # each builds from its package alone
+      - run: cargo package --locked $CRATES   # each builds from its package alone
 
   crates:
     name: Publish to crates.io
@@ -48,9 +52,17 @@ jobs:
           toolchain: stable
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
-      # Only the crates without `publish = false`, in dependency order:
-      # konto-core, konto-bill, konto-render, konto.
-      - run: cargo publish --locked -p konto-core -p konto-bill -p konto-render -p konto
+      # In dependency order; a version already on crates.io is skipped, so a re-run is safe.
+      - name: Publish what crates.io does not have yet
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          todo=()
+          for crate in $CRATES_IN_ORDER; do
+            status="$(curl -s -o /dev/null -w '%{http_code}' -A "konto-release (github.com/hupe1980/konto)" \
+              "https://crates.io/api/v1/crates/$crate/$version")"
+            if [ "$status" = 200 ]; then echo "$crate $version is published"; else todo+=(-p "$crate"); fi
+          done
+          if [ ${#todo[@]} -gt 0 ]; then cargo publish --locked "${todo[@]}"; fi
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 

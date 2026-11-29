@@ -1,13 +1,17 @@
 [package]
 name = "kontod"
-description = "konto's first service: bills, payments, allocation, statements and collections over HTTP, one tenant per creditor."
+description = "konto as an HTTP service: bills and their documents, delivery, the ledger, collections and customer sign-in with passkeys, one tenant per creditor."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
+keywords = ["billing", "invoice", "utility", "xrechnung", "passkeys"]
+categories = ["finance", "web-programming::http-server"]
+readme = "README.md"
+# The tests and the sandbox read the repository's fixtures and the built portal.
+exclude = ["tests/", "examples/"]
 
 [dependencies]
 axum.workspace = true
