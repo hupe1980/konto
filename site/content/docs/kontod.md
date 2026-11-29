@@ -10,6 +10,9 @@ topic = "Run kontod"
 kontod is konto as an HTTP service: the bill, its documents and delivery, the ledger,
 collections and the account screen, for one or more creditors.
 
+Each [release](https://github.com/hupe1980/konto/releases) carries `kontod` for Linux,
+macOS and Windows; from a checkout, `cargo build --release -p kontod` builds it.
+
 ## Configure
 
 kontod reads its configuration from the environment and refuses to start, in German, when
