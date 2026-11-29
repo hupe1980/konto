@@ -19,17 +19,7 @@ export KONTO_CREDITORS="{\"stadtwerke-musterstadt\":$(jq -c .seller crates/konto
 cargo run -p kontod                                         # listens on 127.0.0.1:8080
 ```
 
-| Variable | Meaning |
-|---|---|
-| `KONTO_DATABASE_URL` | `sqlite://…` for development, `postgres://…` in production |
-| `KONTO_REVIEW_KEY` | 32 bytes as 64 hex characters; signs every review |
-| `KONTO_TOKENS` | JSON list of `{sha256, creditor, actor, role?}`; roles `clerk` (default), `producer`, `courier`, `portal` |
-| `KONTO_CREDITORS` | JSON map from creditor to its invoicing profile; the only source of the seller's IBAN |
-| `KONTO_BIND` | listen address, default `127.0.0.1:8080` |
-| `KONTO_YEARS` | the years new books cover, default `2026-2030` |
-| `KONTO_SIGNIN_ORIGIN` | where customers sign in with passkeys, `https://…`; off without it |
-| `KONTO_SIGNIN_NAME` | the name the passkey dialog shows, default „Kundenkonto“ |
-| `KONTO_SIGNIN_CREDITORS` | the creditors whose customers sign in there; required with several creditors |
+Every variable is in [Run kontod](https://hupe1980.github.io/konto/docs/kontod/#configure).
 
 `GET /openapi.json` (also [`openapi.json`](openapi.json)) is the contract; a test keeps it
 equal to the router.

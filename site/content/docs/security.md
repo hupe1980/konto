@@ -70,14 +70,14 @@ installs with `npm ci`, and ships nothing at run time beyond React.
 
 ## Known limits
 
-konto states these openly until they are closed:
+konto does not protect against the following:
 
 - **A digest is not a signature.** A bill's SHA-256 proves that it is consistent, not who
-  issued it. The PDF is not signed yet, so a forged PDF would still recompute; the bill in
-  the customer's portal is the authoritative copy. Sealing the PDF (PAdES) is planned.
+  issued it. The PDF is not signed, so a forged PDF would still recompute; the bill in
+  the customer's portal is the authoritative copy.
 - **Stored journal heads are plain digests.** Replaying the stored commands finds a
   changed or lost command, but not someone with write access to the database who rewrites
-  a head together with its command. Restrict database access; keyed heads are planned.
+  a head together with its command. Restrict database access.
 - **Customers through a portal token are scoped by the operator.** Where the operator's
   backend reads kontod with a `portal` token instead of [customer sign-in](@/docs/sign-in.md),
   that backend decides which accounts a customer may read.
@@ -86,8 +86,5 @@ konto states these openly until they are closed:
 
 ## Report a vulnerability
 
-Report it privately through [GitHub private vulnerability
-reporting](https://github.com/hupe1980/konto/security/advisories/new), not in a public
-issue. Include the affected crate or service, a minimal reproducer and the impact you
-expect, with test data only. You get an acknowledgement within 5 working days, a first
-assessment within 14 days, and a coordinated fix and advisory within 90 days.
+Report it privately as described in
+[SECURITY.md](https://github.com/hupe1980/konto/blob/main/SECURITY.md), not in a public issue.

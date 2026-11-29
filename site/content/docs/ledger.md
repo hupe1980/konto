@@ -73,9 +73,5 @@ disputes the caller passes in. See [Collections](@/docs/collections.md).
 
 ## In the service
 
-kontod keeps the books in memory and stores every booking as a command together with the
-journal head after it, in the same database transaction as its effects. On first use a
-creditor's books are rebuilt by replaying the commands, and every head must equal the
-stored one; a changed or lost command stops the creditor with `integrity_failure`. The
-heads are plain digests: someone who can write the database and rewrites a head together
-with its command is not caught, so the database's access control is the boundary.
+kontod stores every booking with its journal head and replays the commands on first use;
+see [Run kontod](@/docs/kontod.md#persistence).

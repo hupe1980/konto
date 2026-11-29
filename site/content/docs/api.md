@@ -93,7 +93,7 @@ German. [Refusal codes](@/docs/refusals.md) lists every code.
 | 401 | no or unknown token, without a body; `not_signed_in` or `signin_failed` for a customer |
 | 403 | the body names another creditor, the role may not use the route, or a customer call from another origin |
 | 404 | an unknown bill or delivery, a payment with nothing open, or an account or bill outside a customer's grants |
-| 409 | a stale or used review, a number that is no longer next, a charge reference delivered with other content, a delivery already reported otherwise |
+| 409 | a stale or used review, a number that is not the next one, a charge reference delivered with other content, a delivery already reported otherwise |
 | 413 | a body or a delivery above its limit |
 | 422 | an invalid field, or any other refusal |
 | 503 | stored commands do not replay to their recorded state, or customer sign-in is not available |

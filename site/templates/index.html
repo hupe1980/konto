@@ -33,7 +33,7 @@
       <ul class="facts" aria-label="At a glance">
         <li>XRechnung 3.0 and ZUGFeRD</li>
         <li>PDF/A-3b and PDF/UA-1</li>
-        <li>WCAG 2.2 components</li>
+        <li>WCAG 2.2 AA portal</li>
         <li>Exact money, no floats</li>
       </ul>
     </div>
@@ -105,7 +105,7 @@
   <ol class="flow-steps">
     <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections.</span></li>
     <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
-    <li><strong>The bill goes out</strong><span>PDF with XRechnung inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
+    <li><strong>The bill goes out</strong><span>PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
     <li><strong>Money comes in</strong><span>Payments are allocated, the Kontoauszug updates, and overdue claims follow the engine's collection terms.</span></li>
   </ol>
 </section>
@@ -116,17 +116,18 @@
     <p>The sandbox starts kontod in memory with two household bills and serves the account screen on your machine.</p>
     <pre><code>git clone {{ config.extra.repository }}
 cd konto
-just portal   # → http://127.0.0.1:8080/portal/</code></pre>
-    <p>Or check any bill offline: <code>konto check rechnung.json</code> says „Stimmt auf den Cent.“ or names the line that differs.</p>
+just portal   # → http://localhost:8080/portal/</code></pre>
+    <p>Or check any bill offline: after <code>cargo install konto</code>, <code>konto check rechnung.json</code> says „Stimmt auf den Cent.“ or names the line that differs.</p>
     <a class="btn primary" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
     <a class="btn ghost" href="{{ get_url(path='@/docs/cli.md') | safe }}">The command line</a>
   </div>
   <div>
     <h2>Or embed the crates</h2>
     <p>Pure Rust without I/O, clock or floats. The same code seals in the service and recomputes in the browser.</p>
-<pre><code>let bill = konto_bill::seal(&amp;request, number, previous)?;
-assert_eq!(konto_bill::recompute(&amp;bill), Verdict::Matches);
-let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, XRechnung inside</code></pre>
+<pre><code>// cargo add konto-bill konto-render
+let bill = konto_bill::seal(&amp;request, number, Some(&amp;previous))?;
+assert_eq!(konto_bill::recompute(&amp;bill), konto_bill::Verdict::Matches);
+let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, e-invoice inside</code></pre>
     <a class="btn ghost" href="{{ get_url(path='@/docs/rust.md') | safe }}">Use the Rust crates</a>
   </div>
 </section>

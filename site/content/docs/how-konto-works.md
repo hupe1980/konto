@@ -47,7 +47,8 @@ keep its existing billing system and send the same charges.
 | `konto-ledger` | the books: open items, payments, allocation, the Kontoauszug, claims |
 | `konto-collect` | evaluates collection terms, proposes and decides, plans instalments |
 | `konto-render` | XRechnung, the PDF, the HTML bill and the delivery notice |
-| `kontod` | the HTTP service: tenancy, persistence, roles, the charge inbox, delivery, the account screen |
+| `konto` | the command line: check, render and compare bills offline (`cargo install konto`) |
+| `kontod` | the HTTP service: tenancy, persistence, roles, customer sign-in, the charge inbox, delivery |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 
 The crates are **pure**: no clock, no network, no files, no randomness and no

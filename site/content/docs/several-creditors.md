@@ -30,15 +30,15 @@ does it for them.
 `GET /v1/me` then lists every account with its company, what is open and how it is paid:
 
 ```json
-{ "person": "…", "name": "Erika Muster", "accounts": [
-  { "creditor": "glasfaser", "company": "Musterstadt Glasfaser GmbH", "account": "GF-2000777",
+{ "person": "…", "name": "Erika Mustermann", "accounts": [
+  { "creditor": "musterstadt-glasfaser", "company": "Musterstadt Glasfaser GmbH", "account": "GF-2000777",
     "kind": "holder", "ends": null, "ends_de": null,
     "open": { "amount": "42.83", "text_de": "Offen 42,83 €", "due": "2027-01-18", "hint_de": "fällig am 18.01.2027" },
     "payment_de": "Per Überweisung auf DE12 5001 0517 0648 4898 90, Verwendungszweck: die Rechnungsnummer." },
-  { "creditor": "stadtwerke", "company": "Stadtwerke Musterstadt GmbH", "account": "VK-1000123",
+  { "creditor": "stadtwerke-musterstadt", "company": "Stadtwerke Musterstadt GmbH", "account": "VK-1000123",
     "kind": "holder", "ends": null, "ends_de": null,
     "open": { "amount": "196.65", "text_de": "Offen 196,65 €", "due": "2027-01-18", "hint_de": "fällig am 18.01.2027" },
-    "payment_de": "Wird per SEPA-Lastschrift von DE89 … 3000 eingezogen (Mandat VK-1000123-03)." } ] }
+    "payment_de": "Wird per SEPA-Lastschrift von DE89 … 3000 eingezogen (Mandat VK-1000123-01)." } ] }
 ```
 
 The debtor's IBAN is masked, and a delegate sees only that the amount is debited.
@@ -49,8 +49,8 @@ The [Kundenportal](@/docs/portal.md) shows this list grouped by company.
 Every request of a session may name its creditor with `?creditor=`:
 
 ```text
-GET /v1/accounts/VK-1000123/overview?creditor=stadtwerke
-GET /v1/bills/R-2027-000001/pdf?creditor=stadtwerke
+GET /v1/accounts/VK-1000123/overview?creditor=stadtwerke-musterstadt
+GET /v1/bills/R-2027-000001/pdf?creditor=stadtwerke-musterstadt
 ```
 
 The session then reaches only that creditor's accounts of its current grants. A session
@@ -64,7 +64,7 @@ token naming a creditor other than its own does too.
 List the creditors whose customers sign in at the shared origin:
 
 ```sh
-export KONTO_SIGNIN_CREDITORS='stadtwerke,glasfaser'
+export KONTO_SIGNIN_CREDITORS='stadtwerke-musterstadt,musterstadt-glasfaser'
 ```
 
 With one creditor configured it defaults to that one. With several, kontod refuses to start

@@ -6,10 +6,11 @@ schema moves forward by migration and is never edited.
 
 ## 0.1.0
 
-The first preview, not yet for production billing.
+A preview, not for production billing.
 
-- **Crates** on crates.io: `konto-core`, `konto-bill`, `konto-render`, and the `konto`
-  command line (`cargo install konto`): check, render and compare bills offline.
+- **Crates** on crates.io: `konto-core`, `konto-bill`, `konto-ledger`, `konto-collect` and
+  `konto-render`; the `konto` command line (`cargo install konto`) checks, renders and
+  compares bills offline; `cargo install kontod` installs the service.
 - **kontod**, the service: the charge inbox, review-then-confirm sealing, XRechnung 3.0 or
   EN 16931 and PDF/A-3b with the e-invoice embedded, the ledger and statement, payment
   allocation, collections against each sector's terms, delivery through a courier; SQLite

@@ -23,9 +23,8 @@ An invoice names the supplier and the recipient with full name and address and t
 supplier's tax number or VAT ID [UStG § 14 Abs. 4 Satz 1 Nr. 1, 2]; it carries a unique,
 sequential number [UStG § 14 Abs. 4 Satz 1 Nr. 4]. konto refuses a bill without them.
 
-- **The seller** comes from the operator's configuration (`KONTO_CREDITORS`) and nowhere
-  else. No route changes it, so a stolen token cannot redirect payments to another IBAN.
-  The IBAN and the SEPA creditor identifier are checked when the service starts.
+- **The seller** comes from `KONTO_CREDITORS` only
+  ([Run kontod](@/docs/kontod.md#the-invoicing-profile)).
 - **The buyer** is the account's holder, recorded by a clerk. A sealed bill keeps the
   holder it was sealed with; a later change of address affects only later bills.
 

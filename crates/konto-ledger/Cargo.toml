@@ -1,13 +1,15 @@
 [package]
 name = "konto-ledger"
 description = "konto's ledger on doubleentry: bills become open items per contract, payments are allocated in the statutory order, one timeline per account."
+keywords = ["ledger", "accounting", "billing", "utility", "sepa"]
+categories = ["finance"]
+readme = "README.md"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
 
 [dependencies]
 doubleentry.workspace = true

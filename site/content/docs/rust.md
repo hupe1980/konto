@@ -14,20 +14,14 @@ inputs.
 
 ## Add the crates
 
-`konto-core`, `konto-bill` and `konto-render` are on crates.io; the books and collections
-crates are not published yet and come from the repository:
-
 ```toml
 [dependencies]
-konto-bill = "0.1"
 konto-core = "0.1"
-konto-render = "0.1"                                           # documents
-konto-ledger = { git = "https://github.com/hupe1980/konto" }   # books
-konto-collect = { git = "https://github.com/hupe1980/konto" }  # collections
+konto-bill = "0.1"
+konto-render = "0.1"    # documents
+konto-ledger = "0.1"    # books
+konto-collect = "0.1"   # collections
 ```
-
-With the books or collections from the repository, take `konto-core` and `konto-bill` from
-the repository too, so the build holds one copy of each.
 
 The minimum supported Rust version is 1.96. `konto-core`, `konto-bill` and
 `konto-collect` also build for `wasm32-unknown-unknown`.
@@ -64,16 +58,8 @@ let mail = notice(&bill);                   // subject and text of the message
 
 ## Keep the books
 
-```rust
-use konto_ledger::{Books, Purpose};
-
-let mut books = Books::new(&creditor, 2026..=2028)?;
-books.post_bill(&bill)?;
-books.receive(&payment)?;
-let (review, plan) = books.review_allocation(&key, id, "clerk:anna", &account, &payment.id, &Purpose::None, today)?;
-books.confirm_allocation(&key, &review, "clerk:anna", &account, &payment.id, &Purpose::None, today, false)?;
-print!("{}", books.statement(&account)?.render_de());
-```
+`konto-ledger` posts bills, receives payments and allocates them with review, then
+confirm; see [Ledger](@/docs/ledger.md).
 
 ## Errors
 

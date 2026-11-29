@@ -48,7 +48,7 @@ equal to the router and `RefusalKind`. READMEs stay short and point to the guide
 ## Build and test
 
 ```bash
-just ci     # the gate: fmt, clippy, purity, tests, deny, docs
+just ci     # the gate: format, lint, purity, boundaries, tests, time budgets, WebAssembly, Kundenportal, site, licences, docs
 just msrv   # build on the minimum supported Rust version
 ```
 

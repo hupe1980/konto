@@ -21,5 +21,5 @@ id or bill.
 
 ## Supported versions
 
-Report issues against the current development branch. konto is unreleased and
-accepts breaking changes.
+Fixes go into the latest 0.1.x release. While konto is 0.x, a minor version may break
+the API; [CHANGELOG.md](CHANGELOG.md) says what changed.

@@ -25,14 +25,11 @@ PUT /v1/accounts/VK-1000123/holder
 }
 ```
 
-A new holder receives bills by post. The e-mail address is not part of the holder record:
-it comes with the choice of e-mail and stays when the holder is recorded again. The holder, signed in, or a clerk switches to e-mail
-with `PUT /v1/accounts/{account}/delivery` and `{"channel":"email","address":…,"consent":true}`;
-konto records the consent date. Sending an invoice electronically needs the recipient's
-consent, unless the B2B e-invoice obligation applies [UStG § 14 Abs. 1 Satz 5]. The
-mandate is not part of the holder: see [Payment and delivery](@/docs/self-service.md). Energy suppliers
-must offer free electronic transmission and paper at least once a year
-[EnWG § 40b Abs. 1 Satz 2 Nr. 2, 3].
+A new holder receives bills by post; the holder or a clerk switches to e-mail with consent
+([Payment and delivery](@/docs/self-service.md)). Sending an invoice electronically needs
+the recipient's consent, unless the B2B e-invoice obligation applies [UStG § 14 Abs. 1
+Satz 5]. Energy suppliers must offer free electronic transmission and paper at least once
+a year [EnWG § 40b Abs. 1 Satz 2 Nr. 2, 3].
 
 ## What a delivery carries
 
@@ -71,6 +68,7 @@ A clerk sees failed deliveries with `GET /v1/deliveries?status=failed` and sends
 again, by post if the e-mail address no longer works:
 
 ```sh
+C=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')   # a clerk's token
 curl -s "${C[@]}" -d '{"channel":"post"}' localhost:8080/v1/deliveries/R-2027-000001/requeue
 ```
 
@@ -79,5 +77,5 @@ konto never retries on its own; the courier decides how often to try a channel.
 ## Transport
 
 konto does no network I/O. The courier's channel carries the bill: use TLS for SMTP and
-sign your mail (DKIM). The PDF is not signed yet, so a forged PDF would still recompute;
-the bill in the customer's portal is the authoritative copy.
+sign your mail (DKIM). A forged PDF would still recompute: see
+[what a digest proves](@/docs/bill.md#the-digest).

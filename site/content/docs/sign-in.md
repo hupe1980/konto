@@ -19,7 +19,7 @@ Set the origin of the page your customers open:
 ```sh
 export KONTO_SIGNIN_ORIGIN='https://kunden.stadtwerke-musterstadt.de'
 export KONTO_SIGNIN_NAME='Stadtwerke Musterstadt'   # shown in the passkey dialog
-export KONTO_SIGNIN_CREDITORS='stadtwerke'           # required with several creditors
+export KONTO_SIGNIN_CREDITORS='stadtwerke-musterstadt'   # required with several creditors
 ```
 
 A passkey is bound to this host name, so choose it once: moving to another host means
@@ -27,7 +27,7 @@ setting up passkeys again. kontod refuses to start with an origin that is not `h
 (plain `http` only for `localhost`), an IP address, or a path. Serve kontod's `/v1`
 routes from that origin, for example behind your reverse proxy, so the browser sends the
 session cookie with each request. Without the origin, customer sign-in is off
-(`signin_off`) and tokens work as before. `KONTO_SIGNIN_CREDITORS` names the creditors whose
+(`signin_off`) and tokens are unaffected. `KONTO_SIGNIN_CREDITORS` names the creditors whose
 customers sign in there; for a group of companies see
 [several companies](@/docs/several-creditors.md).
 
@@ -41,7 +41,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
 ```
 
 ```json
-{ "id": "…", "account": "VK-1000123", "kind": "holder", "name": "Erika Muster",
+{ "id": "…", "account": "VK-1000123", "kind": "holder", "name": "Erika Mustermann",
   "code": "7K3M-Q2XW-…-HJ4P", "expires": "2027-03-15T09:00:00Z" }
 ```
 
@@ -97,8 +97,8 @@ also manages the account's [payment and delivery](@/docs/self-service.md). Grant
 read on every request, so a revoked access stops at once.
 
 ```json
-{ "person": "…", "name": "Erika Muster",
-  "accounts": [{ "creditor": "stadtwerke", "company": "Stadtwerke Musterstadt GmbH",
+{ "person": "…", "name": "Erika Mustermann",
+  "accounts": [{ "creditor": "stadtwerke-musterstadt", "company": "Stadtwerke Musterstadt GmbH",
     "account": "VK-1000123", "kind": "holder", "ends": null, "ends_de": null,
     "open": { "amount": "196.65", "text_de": "Offen 196,65 €", "due": "2027-01-18", "hint_de": "fällig am 18.01.2027" },
     "payment_de": "Wird per SEPA-Lastschrift von DE89 … 3000 eingezogen (Mandat VK-1000123-01)." }] }
@@ -148,7 +148,5 @@ no e-mail address and no device data.
 
 ## Clock
 
-Expiry needs the time of day, so kontod reads one clock for the customer's own actions:
-when invitations, ceremonies, sessions and delegations expire, and when access was
-granted or revoked. Booking dates still come with each request. Tests set the clock; see
-[Run kontod](@/docs/kontod.md#one-clock-for-the-customer-s-own-actions).
+Expiry reads kontod's one clock; booking dates come with each request
+([Run kontod](@/docs/kontod.md#one-clock-for-the-customer-s-own-actions)).
