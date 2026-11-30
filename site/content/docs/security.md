@@ -26,17 +26,22 @@ how it protects them, and where its protection ends.
 - **Passkeys, no passwords.** Customers sign in with a passkey that requires user
   verification; konto checks origin, challenge, signature and counter with webauthn-rs.
   A ceremony is held by the server for 5 minutes and finishes once.
+- **Or the operator's login, checked like a passkey.** With a provider configured, kontod
+  is its confidential client: authorization code with PKCE and a nonce, the sign-in bound
+  to the browser by its own cookie, ID tokens with asymmetric signatures only, checked on
+  kontod's clock. A login links to accounts only with an invitation; konto keeps its
+  issuer and subject, no profile and no token.
 - **Secrets only as hashes.** Invitation codes (160 bits, 14 days, one use) and session
   tokens (256 bits, 8 hours) are stored as SHA-256 only.
 - **A cookie no script reads.** The session is a `__Host-` cookie, HttpOnly, Secure and
   SameSite=Strict; calls that change something also need the sign-in origin.
-- **A fresh passkey for money.** Changing the mandate or the delivery address needs a
-  sign-in within 15 minutes; a mandate is stored with the text agreed to, ended and never
-  edited, and every change to holder, payment and delivery is logged with actor and time.
-  Customers see the IBAN masked.
+- **A fresh sign-in for money.** Changing the mandate or the delivery address needs a
+  sign-in within 15 minutes, with a passkey or a provider login whose `auth_time` says so;
+  a mandate is stored with the text agreed to, ended and never edited, and every change to
+  holder, payment and delivery is logged with actor and time. Customers see the IBAN masked.
 - **Read on every request.** A session reads only the accounts of its current grants;
-  revoking a delegation or removing a passkey takes effect on the next request. Every
-  other account or bill answers like one that does not exist.
+  revoking a delegation or removing a passkey or a login takes effect on the next request.
+  Every other account or bill answers like one that does not exist.
 - **Several companies, still apart.** A person may hold accounts at every creditor of the
   sign-in group (`KONTO_SIGNIN_CREDITORS`), linked by the person alone. Each request
   reaches one creditor's grants; a clerk sees only its creditor's grants and the names

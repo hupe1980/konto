@@ -188,7 +188,24 @@ test-db:
     trap 'docker rm -f konto-test-pg >/dev/null' EXIT
     port="$(docker port konto-test-pg 5432/tcp | head -1 | sed 's/.*://')"
     until docker exec konto-test-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors
+    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc
+
+# Sign-in with a real OpenID Connect provider: Keycloak in a container with konto's realm,
+# driven through its login form (services/kontod/tests/keycloak.rs).
+#
+# 🔑 Check sign-in against Keycloak
+test-idp:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker rm -f konto-test-keycloak >/dev/null 2>&1 || true
+    docker run -d --name konto-test-keycloak -p 127.0.0.1::8080 \
+      -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+      -v "$PWD/services/kontod/tests/keycloak:/opt/keycloak/data/import:ro" \
+      quay.io/keycloak/keycloak:26.6 start-dev --import-realm >/dev/null
+    trap 'docker rm -f konto-test-keycloak >/dev/null' EXIT
+    port="$(docker port konto-test-keycloak 8080/tcp | head -1 | sed 's/.*://')"
+    for _ in $(seq 1 120); do curl -sf -o /dev/null "http://127.0.0.1:$port/realms/konto/.well-known/openid-configuration" && break; sleep 1; done
+    KONTO_TEST_KEYCLOAK="http://127.0.0.1:$port" cargo test -p kontod --test keycloak
 
 # 📜 Licences, advisories and sources
 deny:

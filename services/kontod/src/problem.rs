@@ -40,7 +40,10 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::RoleForbidden
         | RefusalKind::ForeignOrigin
         | RefusalKind::ReauthRequired => StatusCode::FORBIDDEN,
-        RefusalKind::NotSignedIn | RefusalKind::SigninFailed => StatusCode::UNAUTHORIZED,
+        RefusalKind::NotSignedIn
+        | RefusalKind::SigninFailed
+        | RefusalKind::SigninCancelled
+        | RefusalKind::SigninUnlinked => StatusCode::UNAUTHORIZED,
         RefusalKind::NotBooked => StatusCode::NOT_FOUND,
         RefusalKind::StaleEvidence
         | RefusalKind::ReviewAlreadyUsed

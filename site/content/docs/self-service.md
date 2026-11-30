@@ -22,9 +22,12 @@ bills by e-mail and by post.
 | a delegate, a `portal` token | nothing here: `role_forbidden` |
 
 A customer's change needs a sign-in within the last 15 minutes; an older session gets
-`403 reauth_required`, and the [Kundenportal](@/docs/portal.md) then asks for the passkey and saves. Someone
-at an unattended or stolen session cannot point the debits at another account without the
-customer's fingerprint, face or PIN.
+`403 reauth_required`. The [Kundenportal](@/docs/portal.md) then asks for the passkey and
+saves; a customer signed in with the
+[operator's login](@/docs/sign-in.md#sign-in-with-your-customer-login) signs in there again
+before the form opens. Someone at an unattended or stolen
+session cannot point the debits at another account without the customer's fingerprint,
+face, PIN or login.
 
 ## Read the settings
 
@@ -76,9 +79,9 @@ eight-week refund it mentions is the payer's right [BGB § 675x Abs. 2, 4].
 
 A payment binds the payer only when they authorised it [BGB § 675j Abs. 1 Satz 1]. A
 mandate given in the portal carries no handwritten signature: konto records that the
-holder, signed in with a passkey and user verification, agreed to the stored text on that
-day. A debtor can still dispute a debit as unauthorised within 13 months
-[BGB § 676b Abs. 2 Satz 1]; the creditor carries that risk, as with every online mandate.
+holder, signed in within 15 minutes with a passkey and user verification or with the
+operator's login, agreed to the stored text on that day. A debtor can still dispute a
+debit as unauthorised within 13 months [BGB § 676b Abs. 2 Satz 1]; the creditor carries that risk, as with every online mandate.
 The change log and the stored text are what you show in such a dispute.
 
 ## Choose e-mail or post

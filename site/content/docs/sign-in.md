@@ -1,6 +1,6 @@
 +++
 title = "Customer sign-in"
-description = "Customers sign in to their account with a passkey, no password and no customer number, and share it read-only with a partner or a Betreuer until a date."
+description = "Customers sign in with a passkey or with the operator's own customer login, no customer number typed, and share their account read-only with a partner or a Betreuer until a date."
 weight = 85
 
 [extra]
@@ -8,9 +8,11 @@ topic = "Run kontod"
 +++
 
 konto signs customers in itself, with passkeys: the customer confirms with a fingerprint,
-their face or the device PIN, and types no password and no customer number. A customer
-can share an account read-only with a person they trust, until a date, and take it back
-at any time. A clerk sees who has access and locks a lost device out.
+their face or the device PIN, and types no password and no customer number. An operator
+whose customers already have a login (its portal, its app) lets them
+[sign in with it](#sign-in-with-your-customer-login) instead. A customer can share an
+account read-only with a person they trust, until a date, and take it back at any time.
+A clerk sees who has access and locks a lost device out.
 
 ## Turn it on
 
@@ -88,6 +90,53 @@ No script on the page can read it. The session lasts 8 hours from sign-in and en
 revoking, signing out) must also carry an `Origin` equal to `KONTO_SIGNIN_ORIGIN`; the
 browser adds it, a page of another origin cannot.
 
+## Sign in with your customer login
+
+kontod is an OpenID Connect client of the operator's provider (Keycloak, Microsoft Entra
+External ID, cidaas, Auth0 and others). Register it there as a confidential client with
+the redirect address `{KONTO_SIGNIN_ORIGIN}/v1/signin/oidc/callback` and, for logout,
+`{KONTO_SIGNIN_ORIGIN}/` as the address after logout. Then:
+
+```sh
+export KONTO_SIGNIN_OIDC_ISSUER='https://login.stadtwerke-musterstadt.de/realms/kunden'
+export KONTO_SIGNIN_OIDC_CLIENT_ID='konto'
+export KONTO_SIGNIN_OIDC_CLIENT_SECRET='…'
+export KONTO_SIGNIN_OIDC_NAME='Stadtwerke-Login'   # „Weiter mit Stadtwerke-Login“
+```
+
+The issuer must be `https` (plain `http` only on this machine) and equal, character for
+character, the `issuer` of the provider's discovery document. Passkeys stay on; the
+portal offers the login first.
+
+| Step | Call |
+|---|---|
+| start | `POST /v1/signin/oidc` with `{invitation?, path?, fresh?}` → `{url}`; the browser goes there |
+| back | the provider sends the browser to `GET /v1/signin/oidc/callback`, which goes on to `{origin}{path}` |
+| fails | the same redirect with `#signin_error=signin_failed`, `signin_cancelled`, `signin_unlinked` or `invitation_invalid` |
+
+konto asks for the scope `openid` only and keeps of a login its issuer and subject; no
+e-mail address, no name, no token. The first sign-in links the login with an invitation
+code, like a passkey; without one, the portal asks for the code (`signin_unlinked`).
+No claim of the provider decides an account.
+
+Each sign-in uses the authorization code flow with PKCE (S256) and a nonce, as RFC 9700
+recommends. A second random value in the cookie `__Host-konto-oidc`
+(HttpOnly, Secure, SameSite=Lax, 5 minutes) binds the sign-in to the browser that started
+it. kontod exchanges the code with its client secret and checks the ID token on its own
+clock. It accepts only asymmetric signatures (RS, PS, ES or EdDSA) by a key the provider
+publishes, and checks the issuer, the audience and authorized party, the expiry (60
+seconds leeway) and the nonce. It also checks `iss` in the response where the provider
+announces it [RFC 9207]. The discovery document and keys are kept for an hour; keys for
+an unknown key id are read again at most once a minute.
+
+A change of payment or delivery needs a login within the last 15 minutes. The portal
+then sends the customer to the provider with `prompt=login` and `max_age=0`, and kontod
+accepts only an ID token whose `auth_time` is not older than that request. A provider
+that sends no `auth_time` cannot confirm changes; in Microsoft Entra, add it as an
+optional claim. Sign-out answers the provider's logout address
+(`{"end_session": "https://…"}`), so a shared device does not sign the next person in
+through the provider's own session.
+
 ## What a customer reads
 
 A session reaches the accounts of the person's current grants: the overview, statement,
@@ -98,6 +147,7 @@ read on every request, so a revoked access stops at once.
 
 ```json
 { "person": "…", "name": "Erika Mustermann",
+  "signin": { "method": "passkey", "confirmed_until": "2027-03-01T09:15:00Z" },
   "accounts": [{ "creditor": "stadtwerke-musterstadt", "company": "Stadtwerke Musterstadt GmbH",
     "account": "VK-1000123", "kind": "holder", "ends": null, "ends_de": null,
     "open": { "amount": "196.65", "text_de": "Offen 196,65 €", "due": "2027-01-18", "hint_de": "fällig am 18.01.2027" },
@@ -132,8 +182,9 @@ A lost phone is a clerk's case:
 
 | Call | Does |
 |---|---|
-| `GET /v1/accounts/{account}/access` | people with kind and end date, their passkeys with creation and last use, pending invitations |
+| `GET /v1/accounts/{account}/access` | people with kind and end date, their passkeys and provider logins with creation and last use, pending invitations |
 | `DELETE /v1/passkeys/{id}` | removes a passkey and ends every session started with it |
+| `DELETE /v1/identities/{id}` | removes a provider login's link and ends its sessions; the login then needs a new invitation |
 | `DELETE /v1/accounts/{account}/access/{id}` | revokes a grant or ends a pending invitation |
 
 Then issue a new holder invitation. A revoked grant and an ended invitation keep their
@@ -141,10 +192,12 @@ rows with who did it and when.
 
 ## What konto stores
 
-For each person: a name and their passkeys (credential id, public key, counter, when
-created and last used). For each grant and invitation: the creditor, the account, the
+For each person: a name, their passkeys (credential id, public key, counter, when
+created and last used) and their provider logins (issuer and subject, when linked and
+last used). For each grant and invitation: the creditor, the account, the
 kind, the name the invitation gave, the end date and who issued and ended it. Codes and session tokens only as SHA-256. No password,
-no e-mail address and no device data.
+no e-mail address, no token of the provider and no device data. Erasing an account
+removes the passkeys and logins of every person left without access.
 
 ## Clock
 

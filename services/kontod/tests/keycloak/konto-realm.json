@@ -1,0 +1,33 @@
+{
+  "realm": "konto",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "konto",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "konto-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": ["https://kunden.example/v1/signin/oidc/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://kunden.example/"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "erika",
+      "enabled": true,
+      "email": "erika@example.org",
+      "emailVerified": true,
+      "firstName": "Erika",
+      "lastName": "Muster",
+      "credentials": [{ "type": "password", "value": "erika-password", "temporary": false }]
+    }
+  ]
+}

@@ -51,7 +51,7 @@
         "summary": "Who may read the account: people with kind, end date and passkeys, and pending invitations",
         "responses": {
           "200": {
-            "description": "{account, people: [{grant, person, name, kind, ends, current, granted_by, granted, passkeys: [{id, created, used}]}], invitations: [{id, kind, name, ends, issued_by, expires}]}"
+            "description": "{account, people: [{grant, person, name, kind, ends, current, granted_by, granted, passkeys: [{id, created, used}], identities: [{id, issuer, created, used}]}], invitations: [{id, kind, name, ends, issued_by, expires}]}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1569,7 +1569,7 @@
         "summary": "The signed-in person and their accounts at every creditor",
         "responses": {
           "200": {
-            "description": "{person, name, accounts: [{creditor, company, account, kind, ends, ends_de, open: {amount, text_de, due, hint_de}, payment_de}]}"
+            "description": "{person, name, signin: {method: passkey | oidc, confirmed_until}, accounts: [{creditor, company, account, kind, ends, ends_de, open: {amount, text_de, due, hint_de}, payment_de}]}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1891,6 +1891,25 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "Which ways of signing in are on, and the provider's name",
+        "responses": {
+          "200": {
+            "description": "{methods: [\"oidc\", \"passkey\"], oidc: {name} | null}; no methods when sign-in is off"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/v1/signin/finish": {
@@ -1991,10 +2010,10 @@
     },
     "/v1/signout": {
       "post": {
-        "summary": "End the session and clear the cookie",
+        "summary": "End the session and clear the cookie; for a provider session, answer its logout address",
         "responses": {
-          "204": {
-            "description": "No content"
+          "200": {
+            "description": "{end_session: url | null}: the provider's logout, for the browser to follow"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -2016,6 +2035,132 @@
           }
         ],
         "description": "Roles: customer."
+      }
+    },
+    "/v1/signin/oidc": {
+      "post": {
+        "summary": "Start a sign-in at the operator's OpenID Connect provider; binds the ceremony to this browser",
+        "responses": {
+          "200": {
+            "description": "{url}: the provider's authorization address; sets the __Host-konto-oidc cookie (HttpOnly, Secure, SameSite=Lax, 5 minutes)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{invitation?, path?, fresh?}: an invitation code links a new login; path is the portal's path to return to (default /); fresh asks the provider for a new login (prompt=login, max_age=0)"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/signin/oidc/callback": {
+      "get": {
+        "summary": "The provider's redirect back; finishes the sign-in",
+        "responses": {
+          "303": {
+            "description": "To the sign-in origin and the ceremony's path; sets __Host-konto on success, else #signin_error={signin_failed | signin_cancelled | signin_unlinked | invitation_invalid}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/identities/{id}": {
+      "delete": {
+        "summary": "Remove a login link and end its sessions; the login then needs a new invitation",
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk."
       }
     }
   },

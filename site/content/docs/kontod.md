@@ -26,6 +26,9 @@ something is missing or invalid.
 | `KONTO_SIGNIN_ORIGIN` | the origin customers sign in at, `https://…` (`http://localhost` for development); customer sign-in is off without it |
 | `KONTO_SIGNIN_NAME` | the name the passkey dialog shows, default „Kundenkonto“ |
 | `KONTO_SIGNIN_CREDITORS` | the creditors whose customers sign in there, comma-separated; required with several creditors (see [several companies](@/docs/several-creditors.md)) |
+| `KONTO_SIGNIN_OIDC_ISSUER` | the operator's OpenID Connect provider, `https://…`; customers [sign in with their customer login](@/docs/sign-in.md#sign-in-with-your-customer-login) |
+| `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | konto's confidential client at the provider; required with the issuer |
+| `KONTO_SIGNIN_OIDC_NAME` | what the portal calls the login, default „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | where the contract engines reach kontod, such as `https://konto.example`; an erasure then tells the engines where to confirm |
 
 ```sh

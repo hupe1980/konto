@@ -31,6 +31,7 @@ pub mod access;
 pub mod auth;
 pub mod config;
 pub mod erasure;
+pub mod oidc;
 pub mod problem;
 pub mod routes;
 pub mod settings;
@@ -114,10 +115,13 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/accounts/{account}/access", get(access::access))
         .route("/v1/accounts/{account}/access/{id}", delete(access::revoke))
         .route("/v1/passkeys/{id}", delete(access::remove_passkey))
+        .route("/v1/identities/{id}", delete(access::remove_identity))
         .route("/v1/accounts/{account}/settings", get(settings::settings))
         .route("/v1/accounts/{account}/payment", put(settings::payment))
         .route("/v1/accounts/{account}/delivery", put(settings::delivery))
-        .route("/v1/signin", post(access::signin_start))
+        .route("/v1/signin", get(oidc::methods).post(access::signin_start))
+        .route("/v1/signin/oidc", post(oidc::start))
+        .route("/v1/signin/oidc/callback", get(oidc::callback))
         .route("/v1/signin/finish", post(access::signin_finish))
         .route("/v1/signin/register", post(access::register_start))
         .route("/v1/signin/register/finish", post(access::register_finish))

@@ -60,13 +60,15 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `holder_missing` | 422 | No account holder is recorded for the account. | Den Rechnungsempfänger des Vertragskontos hinterlegen. |
 | `einvoice_rejected` | 422 | The e-invoice breaks a rule of its profile. | Die genannten Regeln in den Stammdaten von Rechnungssteller oder Empfänger beheben. |
 | `delivery_settled` | 409 | A delivery was already reported otherwise, or is not in the state the step needs. | Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen. |
-| `not_signed_in` | 401 | No session, or one that expired or ended. | Mit Passkey anmelden. |
+| `not_signed_in` | 401 | No session, or one that expired or ended. | Erneut anmelden, mit dem Passkey oder dem Kunden-Login. |
 | `invitation_invalid` | 422 | An invitation code that is unknown, used, replaced, revoked or expired. | Einen neuen Einladungscode beim Kundenservice oder beim Kontoinhaber anfordern. |
-| `signin_failed` | 401 | A passkey ceremony that did not verify; one code for every cause, on purpose. | Erneut mit dem Passkey anmelden, der für dieses Konto eingerichtet ist. |
-| `signin_unavailable` | 503 | Too many sign-ins are open right now. | In wenigen Minuten erneut versuchen. |
+| `signin_failed` | 401 | A passkey ceremony or a provider login that did not verify; one code for every cause, on purpose. | Erneut anmelden, mit dem Passkey oder dem Kunden-Login dieses Kontos. |
+| `signin_unavailable` | 503 | Too many sign-ins are open right now, or the sign-in provider cannot be reached. | In wenigen Minuten erneut versuchen. |
 | `signin_off` | 422 | Customer sign-in is not configured here, or not for this creditor. | Den Kundenservice fragen; die Anmeldung ist hier nicht eingerichtet. |
+| `signin_cancelled` | 401 | The customer cancelled at the sign-in provider; in the portal's address only. | Erneut anmelden, wenn Sie fortfahren möchten. |
+| `signin_unlinked` | 401 | A provider login no person is linked to yet, and no invitation; in the portal's address only. | Einmalig den Einladungscode aus dem Brief oder der E-Mail eingeben. |
 | `foreign_origin` | 403 | A call with a customer's session from a page of another origin. | Die Aktion auf der Seite des Kundenkontos ausführen. |
-| `reauth_required` | 403 | A change that needs a sign-in within the last 15 minutes, from an older session. | Zur Sicherheit erneut mit dem Passkey bestätigen. |
+| `reauth_required` | 403 | A change that needs a sign-in within the last 15 minutes, from an older session. | Zur Sicherheit erneut anmelden und die Änderung dann bestätigen. |
 | `consent_missing` | 422 | An agreement the change needs, to the mandate text or to bills by e-mail, was not given. | Die Zustimmung erteilen, um fortzufahren. |
 | `direct_debit_unavailable` | 422 | Direct debit needs the creditor's Gläubiger-ID, which is not configured. | Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens. |
 | `creditor_required` | 422 | A session with accounts at several creditors names none on an account or bill route. | Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie. |

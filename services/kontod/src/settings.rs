@@ -127,10 +127,16 @@ fn may_manage(caller: &Caller, account: &AccountId) -> Result<(), Problem> {
 /// A customer's change needs a recent sign-in.
 fn recent(state: &AppState, caller: &Caller) -> Result<(), Problem> {
     match &caller.customer {
-        Some(c) if state.now().unix_timestamp() - c.signed_in > STEP_UP_SECONDS => Err(refused(
-            RefusalKind::ReauthRequired,
-            "Bitte bestätigen Sie die Änderung erneut mit Ihrem Passkey.",
-        )),
+        Some(c) if state.now().unix_timestamp() - c.authenticated > STEP_UP_SECONDS => {
+            Err(refused(
+                RefusalKind::ReauthRequired,
+                if c.method == "oidc" {
+                    "Bitte bestätigen Sie die Änderung mit einer erneuten Anmeldung."
+                } else {
+                    "Bitte bestätigen Sie die Änderung erneut mit Ihrem Passkey."
+                },
+            ))
+        }
         _ => Ok(()),
     }
 }

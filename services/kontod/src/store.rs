@@ -58,6 +58,16 @@ pub const MIGRATIONS: &[Migration] = &[
             "CREATE TABLE erasure_confirmations (creditor TEXT NOT NULL, erasure TEXT NOT NULL, consumer TEXT NOT NULL, document TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, erasure, consumer))",
         ],
     },
+    Migration {
+        name: "logins at the sign-in provider; how and when a session authenticated",
+        statements: &[
+            "CREATE TABLE identities (id TEXT PRIMARY KEY, person TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT, UNIQUE (issuer, subject))",
+            "ALTER TABLE sessions RENAME COLUMN passkey TO credential",
+            "ALTER TABLE sessions ADD COLUMN method TEXT NOT NULL DEFAULT 'passkey'",
+            // Sessions of 0.2 count as not recent: their next change asks once.
+            "ALTER TABLE sessions ADD COLUMN authenticated BIGINT NOT NULL DEFAULT 0",
+        ],
+    },
 ];
 
 /// The schema version this kontod writes and reads.
@@ -72,7 +82,7 @@ const MIGRATIONS_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 21] = [
+pub const TABLES: [&str; 22] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -86,6 +96,7 @@ pub const TABLES: [&str; 21] = [
     "deliveries",
     "people",
     "passkeys",
+    "identities",
     "invitations",
     "grants",
     "ceremonies",
@@ -379,6 +390,12 @@ async fn queue(
 }
 
 impl Store {
+    /// The pool, for checks of what is stored.
+    #[must_use]
+    pub const fn pool(&self) -> &AnyPool {
+        &self.pool
+    }
+
     /// Connect and bring the schema to [`SCHEMA_VERSION`].
     ///
     /// # Errors
@@ -1088,15 +1105,89 @@ fn passkey(r: &sqlx::any::AnyRow) -> PasskeyRow {
     }
 }
 
+/// A person's login at the sign-in provider, as listed to a clerk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityRow {
+    /// The link's own id, never the provider's subject.
+    pub id: String,
+    /// The person.
+    pub person: String,
+    /// The provider's issuer.
+    pub issuer: String,
+    /// When linked, in Unix seconds.
+    pub created: i64,
+    /// Last sign-in, in Unix seconds.
+    pub used: Option<i64>,
+}
+
+fn identity(r: &sqlx::any::AnyRow) -> IdentityRow {
+    IdentityRow {
+        id: r.get(0),
+        person: r.get(1),
+        issuer: r.get(2),
+        created: r.get(3),
+        used: r.get(4),
+    }
+}
+
+/// How a session was started: `passkey` or `oidc`.
+pub type Method = &'static str;
+
 /// A signed-in session, by the hash of its token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRow {
     /// The person.
     pub person: String,
-    /// The passkey it was started with.
-    pub passkey: String,
+    /// The passkey's or the login link's id it was started with.
+    pub credential: String,
+    /// `passkey` or `oidc`.
+    pub method: String,
+    /// When the person last authenticated, in Unix seconds; 0 when unknown.
+    pub authenticated: i64,
     /// Until when, in Unix seconds.
     pub expires: i64,
+}
+
+/// A session to start.
+#[derive(Debug, Clone)]
+pub struct NewSession {
+    /// The token's hash.
+    pub hash: String,
+    /// Until when, in Unix seconds.
+    pub expires: i64,
+    /// `passkey` or `oidc`.
+    pub method: Method,
+    /// When the person authenticated, in Unix seconds; 0 when unknown.
+    pub authenticated: i64,
+}
+
+/// The credential a registration adds.
+#[derive(Debug, Clone)]
+pub enum NewCredential {
+    /// A passkey: its credential id in hex and the library's state as JSON.
+    Passkey {
+        /// The credential id.
+        id: String,
+        /// The library's passkey.
+        body: String,
+    },
+    /// A login at the provider.
+    Identity {
+        /// The link's id.
+        id: String,
+        /// The provider's issuer.
+        issuer: String,
+        /// The provider's subject.
+        subject: String,
+    },
+}
+
+impl NewCredential {
+    fn id(&self) -> &str {
+        match self {
+            Self::Passkey { id, .. } | Self::Identity { id, .. } => id,
+        }
+    }
 }
 
 /// Everything a finished registration writes, in one transaction.
@@ -1108,10 +1199,10 @@ pub struct Registration {
     pub person: String,
     /// Whether the person is new.
     pub new_person: bool,
-    /// The passkey, when one was registered.
-    pub passkey: Option<(String, String)>,
-    /// The session to start: `(token hash, expires)`, when one starts.
-    pub session: Option<(String, i64)>,
+    /// The passkey or login it registers; none when an invitation joins a signed-in person.
+    pub credential: Option<NewCredential>,
+    /// The session it starts, with the credential.
+    pub session: Option<NewSession>,
     /// Now, in Unix seconds.
     pub now: i64,
 }
@@ -1246,17 +1337,43 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        if let Some((id, body)) = &r.passkey {
-            sqlx::query(
-                "INSERT INTO passkeys (id, person, body, created, used) VALUES ($1, $2, $3, $4, $5)",
-            )
-            .bind(id)
-            .bind(&r.person)
-            .bind(body)
-            .bind(r.now)
-            .bind(r.now)
-            .execute(&mut *tx)
-            .await?;
+        match &r.credential {
+            Some(NewCredential::Passkey { id, body }) => {
+                sqlx::query(
+                    "INSERT INTO passkeys (id, person, body, created, used) VALUES ($1, $2, $3, $4, $5)",
+                )
+                .bind(id)
+                .bind(&r.person)
+                .bind(body)
+                .bind(r.now)
+                .bind(r.now)
+                .execute(&mut *tx)
+                .await?;
+            }
+            Some(NewCredential::Identity {
+                id,
+                issuer,
+                subject,
+            }) => {
+                // Two browsers linking the same login race here: the second violates the
+                // unique pair and rolls back.
+                let linked = sqlx::query(
+                    "INSERT INTO identities (id, person, issuer, subject, created, used) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (issuer, subject) DO NOTHING",
+                )
+                .bind(id)
+                .bind(&r.person)
+                .bind(issuer)
+                .bind(subject)
+                .bind(r.now)
+                .bind(r.now)
+                .execute(&mut *tx)
+                .await?;
+                if linked.rows_affected() != 1 {
+                    tx.rollback().await?;
+                    return Ok(false);
+                }
+            }
+            None => {}
         }
         sqlx::query(concat!(
             "INSERT INTO grants (",
@@ -1274,16 +1391,8 @@ impl Store {
         .bind(&i.name)
         .execute(&mut *tx)
         .await?;
-        if let (Some((hash, expires)), Some((passkey, _))) = (&r.session, &r.passkey) {
-            sqlx::query(
-                "INSERT INTO sessions (hash, person, passkey, expires) VALUES ($1, $2, $3, $4)",
-            )
-            .bind(hash)
-            .bind(&r.person)
-            .bind(passkey)
-            .bind(expires)
-            .execute(&mut *tx)
-            .await?;
+        if let (Some(session), Some(credential)) = (&r.session, &r.credential) {
+            insert_session(&mut tx, session, &r.person, credential.id()).await?;
         }
         tx.commit().await?;
         Ok(true)
@@ -1338,7 +1447,7 @@ impl Store {
     pub async fn signed_in(
         &self,
         key: &PasskeyRow,
-        session: (&str, i64),
+        session: &NewSession,
         now: i64,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
@@ -1348,16 +1457,89 @@ impl Store {
             .bind(&key.id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
-            "INSERT INTO sessions (hash, person, passkey, expires) VALUES ($1, $2, $3, $4)",
+        insert_session(&mut tx, session, &key.person, &key.id).await?;
+        tx.commit().await
+    }
+
+    /// The link of a login, by the provider's issuer and subject.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn identity(
+        &self,
+        issuer: &str,
+        subject: &str,
+    ) -> Result<Option<IdentityRow>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT id, person, issuer, created, used FROM identities WHERE issuer = $1 AND subject = $2",
         )
-        .bind(session.0)
-        .bind(&key.person)
-        .bind(&key.id)
-        .bind(session.1)
+        .bind(issuer)
+        .bind(subject)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(identity))
+    }
+
+    /// A person's links, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn identities_of(&self, person: &str) -> Result<Vec<IdentityRow>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, person, issuer, created, used FROM identities WHERE person = $1 ORDER BY created, id",
+        )
+        .bind(person)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(identity).collect())
+    }
+
+    /// Record a sign-in with a linked login and the session it starts.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn signed_in_with(
+        &self,
+        link: &IdentityRow,
+        session: &NewSession,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE identities SET used = $1 WHERE id = $2")
+            .bind(now)
+            .bind(&link.id)
+            .execute(&mut *tx)
+            .await?;
+        insert_session(&mut tx, session, &link.person, &link.id).await?;
+        tx.commit().await
+    }
+
+    /// Remove a login link of a person who has or had a grant at `creditor`, and end every
+    /// session started with it; false when there was none.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn remove_identity(&self, creditor: &str, id: &str) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let gone = sqlx::query(
+            "DELETE FROM identities WHERE id = $1 AND person IN (SELECT person FROM grants WHERE creditor = $2)",
+        )
+        .bind(id)
+        .bind(creditor)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await
+        if gone.rows_affected() == 1 {
+            sqlx::query("DELETE FROM sessions WHERE credential = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(gone.rows_affected() == 1)
     }
 
     /// Remove a passkey of a person who has or had a grant at `creditor`, and end every
@@ -1377,7 +1559,7 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         if gone.rows_affected() == 1 {
-            sqlx::query("DELETE FROM sessions WHERE passkey = $1")
+            sqlx::query("DELETE FROM sessions WHERE credential = $1")
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -1392,14 +1574,18 @@ impl Store {
     ///
     /// The database's error.
     pub async fn session(&self, hash: &str) -> Result<Option<SessionRow>, sqlx::Error> {
-        let row = sqlx::query("SELECT person, passkey, expires FROM sessions WHERE hash = $1")
-            .bind(hash)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT person, credential, method, authenticated, expires FROM sessions WHERE hash = $1",
+        )
+        .bind(hash)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.map(|r| SessionRow {
             person: r.get(0),
-            passkey: r.get(1),
-            expires: r.get(2),
+            credential: r.get(1),
+            method: r.get(2),
+            authenticated: r.get(3),
+            expires: r.get(4),
         }))
     }
 
@@ -1555,6 +1741,27 @@ impl Store {
             .filter(|_| taken.rows_affected() == 1)
             .map(|r| (r.get(0), r.get(1))))
     }
+}
+
+/// Start a session, in the caller's transaction.
+async fn insert_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    session: &NewSession,
+    person: &str,
+    credential: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO sessions (hash, person, credential, method, authenticated, expires) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(&session.hash)
+    .bind(person)
+    .bind(credential)
+    .bind(session.method)
+    .bind(session.authenticated)
+    .bind(session.expires)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Append one change to an account's log, in the caller's transaction.
@@ -1852,6 +2059,7 @@ impl Store {
                 for statement in [
                     "DELETE FROM sessions WHERE person = $1",
                     "DELETE FROM passkeys WHERE person = $1",
+                    "DELETE FROM identities WHERE person = $1",
                     "DELETE FROM people WHERE id = $1",
                 ] {
                     sqlx::query(statement)

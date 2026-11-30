@@ -9,8 +9,9 @@
 //! Musterstadt Glasfaser, each with its own bill for Erika Muster.
 //!
 //! It listens on 127.0.0.1 only and prints two links and a code: a holder's invitation, so
-//! the customer sets up a passkey and signs in; the subsidiary's invitation, to add its
-//! account; and a read-only portal token, as an operator's backend reads kontod. Passkeys need a name, not an address, so the links say
+//! the customer connects the demo login or sets up a passkey and signs in; the subsidiary's
+//! invitation, to add its account; and a read-only portal token, as an operator's backend
+//! reads kontod. The demo login at `/demo-login` plays the operator's provider. Passkeys need a name, not an address, so the links say
 //! `localhost`. The tokens are the test suite's: never use them anywhere else.
 
 #[path = "../tests/common/mod.rs"]
@@ -28,6 +29,9 @@ const ADDRESS: &str = "127.0.0.1:8080";
 /// Where the page is opened: a passkey binds to a host name, and browsers treat localhost as
 /// a secure context.
 const ORIGIN: &str = "http://localhost:8080";
+
+/// The demo login, on another site than the portal, as a real provider is.
+const DEMO_LOGIN: &str = "http://127.0.0.1:8080/demo-login";
 
 /// Scripts and the WebAssembly module from this origin only, no inline script or style, no
 /// framing: the page runs nothing it did not ship.
@@ -181,6 +185,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("KONTO_SIGNIN_ORIGIN", ORIGIN),
             ("KONTO_SIGNIN_CREDITORS", &group),
             ("KONTO_CREDITORS", &creditors),
+            ("KONTO_SIGNIN_OIDC_ISSUER", DEMO_LOGIN),
+            ("KONTO_SIGNIN_OIDC_CLIENT_ID", common::idp::CLIENT_ID),
+            (
+                "KONTO_SIGNIN_OIDC_CLIENT_SECRET",
+                common::idp::CLIENT_SECRET,
+            ),
+            ("KONTO_SIGNIN_OIDC_NAME", "Demo-Login"),
         ],
         std::sync::Arc::new(kontod::state::SystemClock),
     )
@@ -208,10 +219,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/", get(|| async { Redirect::temporary("/portal/") }))
         .route("/portal/", get(|| portal(None)))
         .route("/portal/{*file}", get(|name| portal(Some(name))))
+        .nest(
+            "/demo-login",
+            common::idp::router(common::idp::Shared::new(
+                DEMO_LOGIN.to_owned(),
+                std::sync::Arc::new(kontod::state::SystemClock),
+                vec![("erika".to_owned(), "Erika Muster".to_owned())],
+            )),
+        )
         .merge(api);
     let listener = tokio::net::TcpListener::bind(ADDRESS).await?;
     println!(
-        "konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser ({FIBRE_ACCOUNT}, Dezember)\n\n  Als Kundin, mit Passkey:  {ORIGIN}/portal/#invitation={}\n  Dann „Konto eines weiteren Unternehmens hinzufügen“: {}\n  Als Kundenportal:         {ORIGIN}/portal/#token={}&account=VK-1000123\n",
+        "konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser ({FIBRE_ACCOUNT}, Dezember)\n\n  Als Kundin:               {ORIGIN}/portal/#invitation={}\n  Dann „Konto eines weiteren Unternehmens hinzufügen“: {}\n  Als Kundenportal:         {ORIGIN}/portal/#token={}&account=VK-1000123\n",
         invitation["code"].as_str().unwrap_or_default(),
         second["code"].as_str().unwrap_or_default(),
         common::TOKEN_PORTAL

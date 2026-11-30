@@ -16,7 +16,10 @@ export type MyAccount = {
 };
 
 /** `GET /v1/me`. */
-export type Me = { person: string; name: string; accounts: MyAccount[] };
+/** How the session signed in, and until when a change needs no confirmation. */
+export type SigninState = { method: "passkey" | "oidc"; confirmed_until: string | null };
+
+export type Me = { person: string; name: string; signin: SigninState; accounts: MyAccount[] };
 
 /** One entry of the Verlauf, newest first. */
 export type Entry = {

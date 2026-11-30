@@ -74,6 +74,96 @@ pub struct SigninConfig {
     pub name: String,
     /// The creditors whose customers sign in here: `KONTO_SIGNIN_CREDITORS`.
     pub creditors: std::collections::BTreeSet<CreditorId>,
+    /// The operator's OpenID Connect provider, besides passkeys.
+    pub oidc: Option<OidcConfig>,
+}
+
+/// The operator's OpenID Connect provider: `KONTO_SIGNIN_OIDC_ISSUER`, `_CLIENT_ID`,
+/// `_CLIENT_SECRET` and `_NAME`. kontod is its confidential client.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OidcConfig {
+    /// The issuer exactly as the provider states it, as `https://login.example/realms/kunden`.
+    pub issuer: String,
+    /// konto's client id at the provider.
+    pub client_id: String,
+    /// konto's client secret at the provider.
+    pub client_secret: String,
+    /// What the portal calls the login, default „Kunden-Login“.
+    pub name: String,
+}
+
+impl fmt::Debug for OidcConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OidcConfig")
+            .field("issuer", &self.issuer)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("name", &self.name)
+            .finish()
+    }
+}
+
+/// Whether `url` may carry secrets: https, or http to this machine.
+#[must_use]
+pub fn secure_url(url: &webauthn_rs::prelude::Url) -> bool {
+    let loopback = url.host_str().is_some_and(|host| {
+        host == "localhost"
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    url.scheme() == "https" || (url.scheme() == "http" && loopback)
+}
+
+impl OidcConfig {
+    /// The provider from `get`, when `KONTO_SIGNIN_OIDC_ISSUER` is set.
+    fn from_vars<'a>(
+        get: impl Fn(&str) -> Option<&'a str>,
+        signin: Option<&SigninConfig>,
+    ) -> Result<Option<Self>, ConfigError> {
+        let Some(issuer) = get("KONTO_SIGNIN_OIDC_ISSUER").map(str::trim) else {
+            if let Some(stray) = [
+                "KONTO_SIGNIN_OIDC_CLIENT_ID",
+                "KONTO_SIGNIN_OIDC_CLIENT_SECRET",
+            ]
+            .into_iter()
+            .find(|v| get(v).is_some())
+            {
+                return Err(ConfigError(format!(
+                    "{stray} ist gesetzt, KONTO_SIGNIN_OIDC_ISSUER fehlt."
+                )));
+            }
+            return Ok(None);
+        };
+        let wrong = |why: &str| ConfigError(format!("KONTO_SIGNIN_OIDC_ISSUER {why}."));
+        let url = webauthn_rs::prelude::Url::parse(issuer).map_err(|_| wrong("ist keine URL"))?;
+        if !secure_url(&url) {
+            return Err(wrong("muss https verwenden (http nur für diesen Rechner)"));
+        }
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(wrong("hat weder Abfrage noch Fragment"));
+        }
+        if signin.is_none() {
+            return Err(ConfigError(
+                "KONTO_SIGNIN_OIDC_ISSUER braucht KONTO_SIGNIN_ORIGIN, die Seite, auf die der Anbieter zurückleitet."
+                    .into(),
+            ));
+        }
+        let need = |name: &str| {
+            get(name)
+                .map(|v| v.trim().to_owned())
+                .ok_or_else(|| missing(name))
+        };
+        Ok(Some(Self {
+            issuer: issuer.to_owned(),
+            client_id: need("KONTO_SIGNIN_OIDC_CLIENT_ID")?,
+            client_secret: need("KONTO_SIGNIN_OIDC_CLIENT_SECRET")?,
+            name: get("KONTO_SIGNIN_OIDC_NAME")
+                .map_or("Kunden-Login", str::trim)
+                .to_owned(),
+        }))
+    }
 }
 
 impl SigninConfig {
@@ -102,6 +192,7 @@ impl SigninConfig {
             origin: url,
             name: name.unwrap_or("Kundenkonto").to_owned(),
             creditors: std::collections::BTreeSet::new(),
+            oidc: None,
         })
     }
 
@@ -159,6 +250,7 @@ impl fmt::Debug for Config {
             .field("years", &self.years)
             .field("sellers", &self.sellers.len())
             .field("signin", &self.signin.as_ref().map(|s| s.origin.as_str()))
+            .field("oidc", &self.signin.as_ref().and_then(|s| s.oidc.as_ref()))
             .finish_non_exhaustive()
     }
 }
@@ -243,6 +335,8 @@ impl Config {
                     .group(get("KONTO_SIGNIN_CREDITORS"), &sellers)
             })
             .transpose()?;
+        let oidc = OidcConfig::from_vars(get, signin.as_ref())?;
+        let signin = signin.map(|s| SigninConfig { oidc, ..s });
         if let Some((_, missing)) = tokens
             .iter()
             .find(|(_, t)| !sellers.contains_key(&t.creditor))
@@ -394,6 +488,86 @@ mod tests {
         }
         let ok = Config::from_vars(&vars(&"ab".repeat(32), TOKENS)).unwrap();
         assert!(ok.signin.is_none(), "sign-in is off without an origin");
+    }
+
+    #[test]
+    fn a_provider_needs_https_an_origin_a_client_and_its_secret() {
+        let with = |pairs: &[(&str, &str)]| {
+            let mut v = vars(&"ab".repeat(32), TOKENS);
+            v.insert(
+                "KONTO_SIGNIN_ORIGIN".into(),
+                "https://kunden.example".into(),
+            );
+            for (k, value) in pairs {
+                v.insert((*k).into(), (*value).into());
+            }
+            Config::from_vars(&v)
+        };
+        let client = [
+            ("KONTO_SIGNIN_OIDC_CLIENT_ID", "konto"),
+            ("KONTO_SIGNIN_OIDC_CLIENT_SECRET", "s3cret-value"),
+        ];
+        for issuer in [
+            "http://login.example",
+            "https://login.example/?realm=x",
+            "login",
+        ] {
+            let err = with(&[("KONTO_SIGNIN_OIDC_ISSUER", issuer), client[0], client[1]])
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("KONTO_SIGNIN_OIDC_ISSUER"), "{issuer}: {err}");
+        }
+        for (pairs, named) in [
+            (
+                vec![
+                    ("KONTO_SIGNIN_OIDC_ISSUER", "https://login.example"),
+                    client[0],
+                ],
+                "KONTO_SIGNIN_OIDC_CLIENT_SECRET",
+            ),
+            (
+                vec![
+                    ("KONTO_SIGNIN_OIDC_ISSUER", "https://login.example"),
+                    client[1],
+                ],
+                "KONTO_SIGNIN_OIDC_CLIENT_ID",
+            ),
+            (vec![client[0]], "KONTO_SIGNIN_OIDC_ISSUER"),
+        ] {
+            let err = with(&pairs).unwrap_err().to_string();
+            assert!(err.contains(named), "{err}");
+        }
+        let mut no_origin = vars(&"ab".repeat(32), TOKENS);
+        no_origin.insert(
+            "KONTO_SIGNIN_OIDC_ISSUER".into(),
+            "https://login.example".into(),
+        );
+        assert!(
+            Config::from_vars(&no_origin)
+                .unwrap_err()
+                .to_string()
+                .contains("KONTO_SIGNIN_ORIGIN")
+        );
+        for issuer in [
+            "https://login.example/realms/kunden",
+            "http://127.0.0.1:9000",
+            "http://localhost:9000/idp",
+        ] {
+            let config =
+                with(&[("KONTO_SIGNIN_OIDC_ISSUER", issuer), client[0], client[1]]).unwrap();
+            let oidc = config.signin.as_ref().unwrap().oidc.as_ref().unwrap();
+            assert_eq!(oidc.issuer, issuer);
+            assert_eq!(oidc.name, "Kunden-Login");
+            assert!(
+                !format!("{config:?}").contains("s3cret-value"),
+                "the client secret is redacted"
+            );
+        }
+    }
+
+    #[test]
+    fn the_database_url_is_redacted() {
+        let ok = Config::from_vars(&vars(&"ab".repeat(32), TOKENS)).unwrap();
         assert_eq!(ok.years, (2026, 2030));
         assert!(
             !format!("{ok:?}").contains("sqlite"),

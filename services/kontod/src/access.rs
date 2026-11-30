@@ -25,14 +25,14 @@ use crate::config::Role;
 use crate::problem::Problem;
 use crate::routes::Body;
 use crate::state::{AppState, Signin};
-use crate::store::{Grant, Invitation, PasskeyRow, Registration};
+use crate::store::{Grant, Invitation, NewCredential, NewSession, PasskeyRow, Registration};
 
 /// How long an invitation can be used.
 const INVITATION_SECONDS: i64 = 14 * 24 * 3600;
 /// How long a session lasts, from sign-in.
 pub const SESSION_SECONDS: i64 = 8 * 3600;
 /// How long a ceremony waits for its finish.
-const CEREMONY_SECONDS: i64 = 5 * 60;
+pub(crate) const CEREMONY_SECONDS: i64 = 5 * 60;
 /// Open ceremonies across the deployment.
 pub const MAX_CEREMONIES: i64 = 10_000;
 /// The latest end of a delegation, in days after it is granted.
@@ -84,7 +84,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     })
 }
 
-fn hash(secret: &str) -> String {
+pub(crate) fn hash(secret: &str) -> String {
     Digest::of(secret.as_bytes()).to_string()
 }
 
@@ -180,7 +180,7 @@ impl AppState {
         self.clock.now()
     }
 
-    fn signin(&self) -> Result<&Signin, Problem> {
+    pub(crate) fn signin(&self) -> Result<&Signin, Problem> {
         self.signin.as_ref().ok_or_else(|| {
             refused(
                 RefusalKind::SigninOff,
@@ -258,7 +258,7 @@ impl AppState {
     }
 
     /// An open invitation of a creditor in the sign-in group; any other is no code here.
-    async fn valid_invitation(&self, code: &str) -> Result<Invitation, Problem> {
+    pub(crate) async fn valid_invitation(&self, code: &str) -> Result<Invitation, Problem> {
         let now = self.now().unix_timestamp();
         let group = &self.signin()?.creditors;
         self.store
@@ -270,7 +270,7 @@ impl AppState {
             .ok_or_else(invalid_invitation)
     }
 
-    async fn open(
+    pub(crate) async fn open(
         &self,
         kind: &str,
         invitation: Option<&str>,
@@ -300,7 +300,7 @@ impl AppState {
         Ok(id)
     }
 
-    async fn take<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn take<T: serde::de::DeserializeOwned>(
         &self,
         id: &str,
         kind: &str,
@@ -316,7 +316,7 @@ impl AppState {
     }
 
     /// A new session for a person: the token and its cookie.
-    fn new_session(&self) -> Result<(String, String, i64), Problem> {
+    pub(crate) fn new_session(&self) -> Result<(String, String, i64), Problem> {
         let token = hex(&random::<32>()?);
         let expires = self.now().unix_timestamp() + SESSION_SECONDS;
         Ok((hash(&token), session_cookie(&token), expires))
@@ -408,7 +408,8 @@ impl AppState {
                 person: session.person,
                 name,
                 session: token_hash.to_owned(),
-                signed_in: session.expires - SESSION_SECONDS,
+                method: session.method,
+                authenticated: session.authenticated,
                 grants,
                 all,
                 unchosen,
@@ -467,7 +468,15 @@ async fn me(state: &AppState, caller: &Caller) -> Result<Value, Problem> {
             "payment_de": payment,
         }));
     }
-    Ok(json!({ "person": c.person, "name": c.name, "accounts": accounts }))
+    // Until when a change needs no confirmation; none for a session that never confirmed.
+    let confirmed_until =
+        (c.authenticated > 0).then(|| stamp(c.authenticated + crate::settings::STEP_UP_SECONDS));
+    Ok(json!({
+        "person": c.person,
+        "name": c.name,
+        "signin": { "method": c.method, "confirmed_until": confirmed_until },
+        "accounts": accounts,
+    }))
 }
 
 /// `DE89370400440532013000` → `DE89 3704 0044 0532 0130 00`.
@@ -602,16 +611,22 @@ pub(crate) async fn register_finish(
         .filter(|i| i.ended.is_none() && i.expires > state.now().unix_timestamp())
         .ok_or_else(invalid_invitation)?;
     let (token_hash, cookie, expires) = state.new_session()?;
+    let now = state.now().unix_timestamp();
     let registration = Registration {
         invitation,
         person: ceremony.person.to_string(),
         new_person: true,
-        passkey: Some((
-            credential_id(&passkey),
-            serde_json::to_string(&passkey).map_err(|_| Problem::Internal)?,
-        )),
-        session: Some((token_hash.clone(), expires)),
-        now: state.now().unix_timestamp(),
+        credential: Some(NewCredential::Passkey {
+            id: credential_id(&passkey),
+            body: serde_json::to_string(&passkey).map_err(|_| Problem::Internal)?,
+        }),
+        session: Some(NewSession {
+            hash: token_hash.clone(),
+            expires,
+            method: "passkey",
+            authenticated: now,
+        }),
+        now,
     };
     if !state
         .store
@@ -675,27 +690,41 @@ pub(crate) async fn signin_finish(
     row.body = serde_json::to_string(&passkey).map_err(|_| Problem::Internal)?;
     let (token_hash, cookie, expires) = state.new_session()?;
     let now = state.now().unix_timestamp();
+    let session = NewSession {
+        hash: token_hash.clone(),
+        expires,
+        method: "passkey",
+        authenticated: now,
+    };
     state
         .store
-        .signed_in(&row, (&token_hash, expires), now)
+        .signed_in(&row, &session, now)
         .await
         .map_err(|e| db(&e))?;
     state.signed_in(cookie, &token_hash).await
 }
 
-/// `POST /v1/signout`: end the session and clear the cookie.
+/// `POST /v1/signout`: end the session and clear the cookie. For a session the provider
+/// signed in, answer its logout address, so a shared device does not sign the next person
+/// in through the provider's own session.
 pub(crate) async fn signout(
     State(state): State<AppState>,
     Person(caller): Person,
 ) -> Result<Response, Problem> {
+    let c = customer(&caller)?;
     state
         .store
-        .end_session(&customer(&caller)?.session)
+        .end_session(&c.session)
         .await
         .map_err(|e| db(&e))?;
+    let provider = state.signin()?.oidc.as_ref();
+    let end_session = match provider {
+        Some(p) if c.method == "oidc" => p.end_session(state.now().unix_timestamp()).await,
+        _ => None,
+    };
     Ok((
-        StatusCode::NO_CONTENT,
         [(header::SET_COOKIE, cleared_cookie())],
+        Json(json!({ "end_session": end_session })),
     )
         .into_response())
 }
@@ -721,7 +750,7 @@ pub(crate) async fn redeem(
         invitation,
         person: c.person.clone(),
         new_person: false,
-        passkey: None,
+        credential: None,
         session: None,
         now: state.now().unix_timestamp(),
     };
@@ -940,6 +969,22 @@ pub(crate) async fn access(
             .into_iter()
             .map(|k| json!({ "id": k.id, "created": stamp(k.created), "used": k.used.map(stamp) }))
             .collect();
+        // The provider's subject stays out of every answer.
+        let identities: Vec<Value> = state
+            .store
+            .identities_of(&grant.person)
+            .await
+            .map_err(|e| db(&e))?
+            .into_iter()
+            .map(|i| {
+                json!({
+                    "id": i.id,
+                    "issuer": i.issuer,
+                    "created": stamp(i.created),
+                    "used": i.used.map(stamp),
+                })
+            })
+            .collect();
         people.push(json!({
             "grant": grant.id,
             "person": grant.person,
@@ -951,6 +996,7 @@ pub(crate) async fn access(
             "granted_by": grant.granted_by,
             "granted": stamp(grant.granted),
             "passkeys": passkeys,
+            "identities": identities,
         }));
     }
     let invitations: Vec<Value> = state
@@ -1016,6 +1062,25 @@ pub(crate) async fn remove_passkey(
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Problem::NotFound(format!("Kein Passkey {id}.")))
+    }
+}
+
+/// `DELETE /v1/identities/{id}`: remove a login link and end its sessions; the login then
+/// signs in only with a new invitation.
+pub(crate) async fn remove_identity(
+    State(state): State<AppState>,
+    Clerk(caller): Clerk,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Problem> {
+    if state
+        .store
+        .remove_identity(caller.creditor.as_str(), &id)
+        .await
+        .map_err(|e| db(&e))?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Problem::NotFound(format!("Keine Verknüpfung {id}.")))
     }
 }
 

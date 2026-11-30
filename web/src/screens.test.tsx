@@ -1,10 +1,77 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accounts } from "./Accounts.tsx";
 import { BillView } from "./Bill.tsx";
-import type { BillAnswer, Me } from "./types.ts";
+import { Settings } from "./Settings.tsx";
+import { Signin } from "./Signin.tsx";
+import type { BillAnswer, Me, Settings as SettingsData } from "./types.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  history.replaceState(null, "", "/");
+});
+
+/** kontod answering `answers[path]` as JSON. */
+function kontod(answers: Record<string, unknown>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const path = new URL(url, "http://localhost").pathname;
+      return new Response(JSON.stringify(answers[path] ?? {}), {
+        status: path in answers ? 200 : 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+}
+
+/** A browser that can use passkeys with JSON options. */
+function withPasskeys() {
+  vi.stubGlobal(
+    "PublicKeyCredential",
+    Object.assign(() => {}, {
+      parseCreationOptionsFromJSON: () => ({}),
+      parseRequestOptionsFromJSON: () => ({}),
+    }),
+  );
+}
+
+const provider = { methods: ["oidc", "passkey"], oidc: { name: "Stadtwerke-Login" } };
+
+describe("signing in", () => {
+  it("offers the operator's login first and the passkey second", async () => {
+    withPasskeys();
+    kontod({ "/v1/signin": provider });
+    render(<Signin onSignedIn={() => {}} />);
+    const first = await screen.findByRole("button", { name: "Weiter mit Stadtwerke-Login" });
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.slice(0, 2)).toEqual(["Weiter mit Stadtwerke-Login", "Mit Passkey anmelden"]);
+    expect(document.activeElement).toBe(first);
+    expect(buttons).toContain("Mit Stadtwerke-Login verbinden");
+  });
+
+  it("offers the login alone where the browser has no passkeys", async () => {
+    kontod({ "/v1/signin": provider });
+    render(<Signin onSignedIn={() => {}} />);
+    await screen.findByRole("button", { name: "Weiter mit Stadtwerke-Login" });
+    expect(screen.queryByRole("button", { name: "Mit Passkey anmelden" })).toBeNull();
+    expect(screen.queryByText(/unterstützt keine Passkeys/)).toBeNull();
+  });
+
+  it("shows a refused return in German, asks for the code and clears the address", async () => {
+    history.replaceState(null, "", "/portal/#signin_error=signin_unlinked");
+    kontod({ "/v1/signin": provider });
+    render(<Signin onSignedIn={() => {}} />);
+    const status = await screen.findByText(/noch mit keinem Kundenkonto verbunden/);
+    expect(status).toBeTruthy();
+    expect(location.hash).toBe("");
+    expect(screen.queryByRole("button", { name: "Weiter mit Stadtwerke-Login" })).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Einladungscode")),
+    );
+  });
+});
 
 const MARKUP = '<img src=x onerror="window.pwned=1">';
 
@@ -53,6 +120,7 @@ describe("the accounts of every company", () => {
   const me: Me = {
     person: "p",
     name: "Erika",
+    signin: { method: "passkey", confirmed_until: null },
     accounts: [
       {
         creditor: "gf",
@@ -102,5 +170,36 @@ describe("the accounts of every company", () => {
     expect(second?.textContent).toContain("geteilt bis 30.06.2027");
     if (second) fireEvent.click(second);
     expect(choose).toHaveBeenCalledWith(me.accounts[1]);
+  });
+});
+
+describe("payment and delivery", () => {
+  const settings: SettingsData = {
+    holder: "Erika Muster",
+    payment: { method: "transfer" },
+    delivery: { channel: "post", address: "Musterweg 1" },
+    direct_debit_offered: true,
+    mandate_text: "Mandat",
+  };
+
+  it("asks a customer signed in with the operator's login to confirm before a form opens", async () => {
+    kontod({ "/v1/accounts/VK-1/settings": settings });
+    const past = new Date(Date.now() - 60_000).toISOString();
+    render(
+      <Settings creditor="sw" account="VK-1" signin={{ method: "oidc", confirmed_until: past }} />,
+    );
+    expect(await screen.findByRole("button", { name: "Anmeldung bestätigen" })).toBeTruthy();
+    expect(screen.queryByText("Lastschrift einrichten")).toBeNull();
+    expect(screen.queryByText("Per E-Mail erhalten")).toBeNull();
+  });
+
+  it("opens the forms within the confirmation", async () => {
+    kontod({ "/v1/accounts/VK-1/settings": settings });
+    const soon = new Date(Date.now() + 600_000).toISOString();
+    render(
+      <Settings creditor="sw" account="VK-1" signin={{ method: "oidc", confirmed_until: soon }} />,
+    );
+    expect(await screen.findByText("Lastschrift einrichten")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Anmeldung bestätigen" })).toBeNull();
   });
 });

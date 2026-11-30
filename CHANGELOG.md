@@ -4,6 +4,29 @@ konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a mino
 may break the API, the HTTP contract or the configuration, and says so here. The database
 schema moves forward by migration and is never edited.
 
+## 0.3.0
+
+Customers sign in with the login their Stadtwerk already gives them.
+
+- **Sign-in with the operator's OpenID Connect provider** (Keycloak, Microsoft Entra
+  External ID, cidaas, …), next to passkeys: kontod is the provider's confidential client
+  (authorization code with PKCE and a nonce, the sign-in bound to the browser, ID tokens
+  checked on kontod's clock). The first sign-in links the login with an invitation code;
+  konto keeps its issuer and subject only. `KONTO_SIGNIN_OIDC_ISSUER`, `_CLIENT_ID`,
+  `_CLIENT_SECRET`, `_NAME`; `GET /v1/signin`, `POST /v1/signin/oidc`,
+  `GET /v1/signin/oidc/callback`, `DELETE /v1/identities/{id}`.
+- A change of payment or delivery confirmed with the provider needs a fresh login whose
+  `auth_time` says so. The Kundenportal offers the login first, asks for the confirmation
+  before a change form opens, and follows the provider's logout.
+- **Breaking, kontod:** `POST /v1/signout` answers `200 {end_session}` instead of `204`.
+  `GET /v1/me` names how the session signed in (`signin`). Migration 3 records each
+  session's method and when the person authenticated: sessions of 0.2 ask for a
+  confirmation before their next change.
+- `konto-core`: refusal kinds `signin_cancelled` and `signin_unlinked`; the hints of
+  `not_signed_in`, `signin_failed` and `reauth_required` name both ways of signing in.
+- `just test-idp` runs the sign-in against Keycloak; the sandbox's demo login plays the
+  provider.
+
 ## 0.2.0
 
 konto speaks the Open Utility Stack's profiles, and the published crates know none of them.

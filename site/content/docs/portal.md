@@ -1,6 +1,6 @@
 +++
 title = "Kundenportal"
-description = "konto's reference customer portal in React and Tailwind: passkey sign-in, the accounts of every company, the bill that recomputes itself, sharing, payment and delivery. Serve it, theme it, check it."
+description = "konto's reference customer portal in React and Tailwind: sign-in with a passkey or the operator's login, the accounts of every company, the bill that recomputes itself, sharing, payment and delivery. Serve it, theme it, check it."
 weight = 90
 
 [extra]
@@ -21,9 +21,10 @@ just portal            # builds web/ and the recompute module, starts the sandbo
 ```
 
 The sandbox prints an invitation link, a second company's invitation code and a read-only
-token link. To work on the screens with hot reload, run the sandbox and, in `web/`,
-`npm run dev`: Vite proxies `/v1` to it. Passkeys are bound to the sandbox's origin, so
-sign in on `http://localhost:8080/portal/` and use the dev server with a `#token=` link.
+token link. Its demo login (`/demo-login`) plays the operator's provider, so „Weiter mit
+Demo-Login“ runs the whole provider sign-in offline. To work on the screens with hot
+reload, run the sandbox and, in `web/`, `npm run dev`: Vite proxies `/v1` to it. Passkeys
+are bound to the sandbox's origin, so sign in on `http://localhost:8080/portal/` and use the dev server with a `#token=` link.
 
 ## Serve it
 
@@ -55,14 +56,15 @@ script can read. With `#token=…&account=…` it reads one account with a token
 
 | Screen | Does |
 |---|---|
-| Anmelden | „Mit Passkey anmelden“; „Zugang einrichten“ with an invitation code or an `#invitation=` link, which leaves the address bar at once |
+| Anmelden | „Weiter mit {Login}“ first where the operator's login is configured, then „Mit Passkey anmelden“; with an invitation code or an `#invitation=` link (which leaves the address bar at once) it connects the login or sets up a passkey; a refused or cancelled return shows its German message |
 | Ihre Konten | every account at every company, grouped by company: what is open, when, how it is paid; adds another company's invitation ([several companies](@/docs/several-creditors.md)) |
 | Ihr Konto | what is open, the last bill, „Was hat sich geändert?“ and the Verlauf; a bill in the Verlauf opens beside it |
 | Rechnung | amount and due date first, „Rechnung nachrechnen“ in the browser, PDF and e-invoice, sections and totals |
 | Bezahlen, Rechnungen erhalten | for the holder: a SEPA mandate under its text, or transfer; e-mail with consent, or post ([payment and delivery](@/docs/self-service.md)) |
 | Zugang teilen | for the holder: share read-only until a date, see who has access, revoke ([sign-in](@/docs/sign-in.md)) |
 
-A browser without passkeys sees a German note instead of a button that cannot work. The
+A browser without passkeys sees a German note instead of a button that cannot work, and
+the operator's login where there is one. The
 JSON forms of WebAuthn (`PublicKeyCredential.parseCreationOptionsFromJSON`, `toJSON()`)
 are in Chrome 129, Safari 18 and Firefox 119 and later.
 

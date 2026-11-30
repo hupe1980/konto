@@ -10,8 +10,8 @@ customer's browser too.
 [Get started](https://hupe1980.github.io/konto/docs/getting-started/) ·
 [HTTP API](https://hupe1980.github.io/konto/docs/api/)
 
-> **Status:** 0.1, a preview, not for production billing. A minor version may break the
-> API; [CHANGELOG.md](CHANGELOG.md) says what changed.
+> **Experimental.** These are pre-1.0 releases. APIs can change. Test with your counterparties before production use.
+> [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Why konto
 
@@ -29,8 +29,9 @@ customer's browser too.
   in the order of § 366 BGB; review, then confirm for every booking.
 - **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at
   WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
-- **Passkeys, no passwords.** Customers sign in with one tap, share an account read-only
-  with a partner or a Betreuer until a date, grant their SEPA mandate and choose e-mail.
+- **Passkeys or your own login.** Customers sign in with one tap, or with the login your
+  OpenID Connect provider already gives them; share an account read-only with a partner or
+  a Betreuer until a date, grant their SEPA mandate and choose e-mail.
 
 ## Try it
 
@@ -70,6 +71,7 @@ money layer (`doubleentry`, `billing`, `en16931`, `sepa`, `rutmf`) and never on 
 ```sh
 just ci            # the gate: format, lint, purity, boundaries, tests, time budgets, WebAssembly, Kundenportal, site, licences, docs
 just test-db       # kontod on PostgreSQL in Docker
+just test-idp      # customer sign-in against Keycloak in Docker
 just portal-check  # the Kundenportal in Chromium against the sandbox, with axe
 just site-serve    # the website with live reload
 ```

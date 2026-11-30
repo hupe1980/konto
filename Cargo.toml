@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version      = "0.2.0"
+version      = "0.3.0"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
@@ -23,11 +23,11 @@ rust-version = "1.96"
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.2.0" }
-konto-bill = { path = "crates/konto-bill", version = "0.2.0" }
-konto-collect = { path = "crates/konto-collect", version = "0.2.0" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.2.0" }
-konto-render = { path = "crates/konto-render", version = "0.2.0" }
+konto-core = { path = "crates/konto-core", version = "0.3.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.3.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.3.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.3.0" }
+konto-render = { path = "crates/konto-render", version = "0.3.0" }
 konto-stack = { path = "crates/konto-stack" }
 clap          = { version = "4.6", features = ["derive"] }
 
@@ -58,12 +58,18 @@ sqlx       = { version = "0.9", default-features = false, features = ["any", "sq
 tokio      = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync"] }
 # Customer sign-in: the passkey ceremonies, and randomness for codes and session tokens.
 webauthn-rs = { version = "0.6", default-features = false, features = ["danger-allow-state-serialisation", "conditional-ui"] }
+# Sign-in with the operator's OpenID Connect provider: the ID token's signature on the RustCrypto
+# keys webauthn-rs already brings, and the calls to the provider over rustls.
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+base64     = "0.22"
+reqwest    = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
 # Tests only: an independent passkey client and authenticator, for real ceremonies.
 passkey-authenticator = "0.6"
 passkey-client = "0.6"
 passkey-crypto = "0.1"
 passkey-types = { version = "0.6", features = ["serialize_bytes_as_base64_string"] }
 public-suffix = "0.1"
+p256       = { version = "0.14", features = ["pkcs8"] }
 async-trait = "0.1"
 getrandom  = "0.4"
 

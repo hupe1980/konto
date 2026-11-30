@@ -2,8 +2,10 @@
 // mode, „Rechnung nachrechnen“ under the sandbox's CSP and its fallback, then a customer who
 // sets up a passkey from an invitation link (a virtual authenticator as the phone), shares
 // and revokes, signs out and in, grants a mandate, confirms with the passkey again, adds the
-// second company and opens its bill; every server text stays text; no console error, no
-// axe violation. Last, the landing page's bill demo with its forged line.
+// second company and opens its bill; every server text stays text. Then a customer with the
+// sandbox's demo login: unlinked, connected with a code, a change confirmed by a fresh
+// login, signed out through the provider. No console error, no axe violation. Last, the
+// landing page's bill demo with its forged line.
 //
 //   just portal-check                     (builds, starts the sandbox, runs this, stops it)
 //   node e2e/portal.ts http://localhost:8080 <invitation> <second company's code>
@@ -14,6 +16,7 @@ import { type BrowserContext, chromium, type Page } from "playwright";
 const [base = "http://localhost:8080", invitation, second] = process.argv.slice(2);
 assert.ok(invitation && second, "pass the sandbox's invitation and the second company's code");
 const TOKEN = "token-of-portal";
+const CLERK = "token-of-anna";
 const portal = `${base}/portal/`;
 
 const browser = await chromium.launch({ headless: !process.env.KONTO_HEADED });
@@ -83,14 +86,15 @@ try {
     },
   });
   await page.goto(`${portal}#invitation=${invitation}`);
-  const setUp = page.getByRole("button", { name: "Zugang einrichten" });
-  await setUp.waitFor();
+  const connect = page.getByRole("button", { name: "Mit Demo-Login verbinden" });
+  await connect.waitFor();
   assert.equal(new URL(page.url()).hash, "", "the code leaves the address bar");
   assert.ok(
-    await setUp.evaluate((b) => b === document.activeElement),
-    "the set-up button has the focus",
+    await connect.evaluate((b) => b === document.activeElement),
+    "with a code, connecting the login has the focus",
   );
-  await setUp.click();
+  await accessible(page, "the sign-in screen with a code");
+  await page.getByRole("button", { name: "Passkey einrichten" }).click();
   await page.getByText("Angemeldet als").waitFor();
   await page.getByRole("heading", { level: 2, name: "Ihr Konto VK-1000123" }).waitFor();
   assert.equal(await page.evaluate(() => document.cookie), "", "no script reads the session");
@@ -203,6 +207,62 @@ try {
   await page.unrouteAll();
   await customer.close();
 
+  // ── A customer with the operator's login (the sandbox's demo login). ──
+  const viaLogin = await browser.newContext();
+  page = await open(viaLogin);
+  await page.goto(portal);
+  const onward = page.getByRole("button", { name: "Weiter mit Demo-Login" });
+  await onward.waitFor();
+  assert.ok(await onward.evaluate((b) => b === document.activeElement), "the login comes first");
+  await accessible(page, "the sign-in screen");
+  await onward.click();
+  await page.getByRole("button", { name: "Als Erika Muster anmelden" }).click();
+  // Not linked yet: the portal asks for the code once.
+  await page.getByText(/noch mit keinem Kundenkonto verbunden/).waitFor();
+  assert.equal(new URL(page.url()).hash, "", "the refusal leaves the address bar");
+  const field = page.getByLabel("Einladungscode");
+  assert.ok(await field.evaluate((f) => f === document.activeElement), "the code field");
+  const issued = (await (
+    await fetch(`${base}/v1/accounts/VK-1000123/invitations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${CLERK}`, "Content-Type": "application/json" },
+      body: "{}",
+    })
+  ).json()) as { code: string };
+  await field.fill(issued.code);
+  await page.getByRole("button", { name: "Mit Demo-Login verbinden" }).click();
+  await page.getByRole("button", { name: "Als Erika Muster anmelden" }).click();
+  await page.getByText("Angemeldet als").waitFor();
+  await page.getByRole("heading", { level: 2, name: "Ihr Konto VK-1000123" }).waitFor();
+  assert.equal(await page.evaluate(() => document.cookie), "", "no script reads the session");
+
+  // A change after 15 minutes: the portal asks for a fresh login before the form opens.
+  await page.route("**/v1/me", async (route) => {
+    const response = await route.fetch();
+    const me = (await response.json()) as { signin: { confirmed_until: string | null } };
+    me.signin.confirmed_until = "2000-01-01T00:00:00Z";
+    await route.fulfill({ response, json: me });
+  });
+  await page.reload();
+  const confirm = page.getByRole("button", { name: "Anmeldung bestätigen" });
+  await confirm.waitFor();
+  assert.equal(await page.getByText("Per E-Mail erhalten").count(), 0, "no form before it");
+  await page.unrouteAll();
+  const fresh = page.waitForRequest((r) => r.url().includes("/demo-login/authorize"));
+  await confirm.click();
+  const asked = new URL((await fresh).url());
+  assert.equal(asked.searchParams.get("prompt"), "login");
+  assert.equal(asked.searchParams.get("max_age"), "0");
+  await page.getByRole("button", { name: "Als Erika Muster anmelden" }).click();
+  await page.locator("summary", { hasText: "Per E-Mail erhalten" }).waitFor();
+  await accessible(page, "the account signed in with the login");
+
+  // Signing out also signs out at the provider, and comes back to the portal.
+  await page.getByRole("button", { name: "Abmelden" }).click();
+  await page.waitForURL(/\/portal\/$/);
+  await page.getByRole("button", { name: "Weiter mit Demo-Login" }).waitFor();
+  await viaLogin.close();
+
   // ── The landing page's bill: change one amount and the recompute finds it. ──
   const visitor = await browser.newContext();
   page = await open(visitor);
@@ -232,7 +292,7 @@ try {
   const real = errors.filter((e) => !/status of (401|403)/.test(e));
   assert.deepEqual(real, [], "no console error, so no CSP violation either");
   process.stdout.write(
-    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, demo, axe\n",
+    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, demo, axe\n",
   );
 } finally {
   await browser.close();

@@ -46,17 +46,21 @@ it, and this page, equal to the router.
 | `POST /v1/accounts/{account}/allocations/confirm` | clerk | confirm it |
 | `POST /v1/accounts/{account}/collections/assess` | clerk | assess the account's claims against the contracts' terms |
 | `POST /v1/accounts/{account}/invitations` | clerk | invite the account's holder; the code is shown once |
-| `GET /v1/accounts/{account}/access` | clerk | who may read the account, with their passkeys and pending invitations |
+| `GET /v1/accounts/{account}/access` | clerk | who may read the account, with their passkeys, provider logins and pending invitations |
 | `DELETE /v1/accounts/{account}/access/{id}` | clerk | revoke a grant or end a pending invitation |
 | `DELETE /v1/passkeys/{id}` | clerk | remove a passkey (a lost device) and end its sessions |
+| `DELETE /v1/identities/{id}` | clerk | remove a provider login's link and end its sessions |
 | `GET /v1/accounts/{account}/settings` | clerk, customer (holder) | how the holder pays and receives bills; the mandate text; the changes (clerk) |
 | `PUT /v1/accounts/{account}/payment` | clerk, customer (holder) | grant a SEPA direct debit mandate, or switch to transfer |
 | `PUT /v1/accounts/{account}/delivery` | clerk, customer (holder) | bills by e-mail with consent, or by post |
+| `GET /v1/signin` | none | which ways of signing in are on, and the provider's name |
 | `POST /v1/signin` | none | start a passkey sign-in |
 | `POST /v1/signin/finish` | none | finish it; sets the session cookie |
 | `POST /v1/signin/register` | none | start setting up a passkey with an invitation |
 | `POST /v1/signin/register/finish` | none | finish it; starts the grant and a session |
-| `POST /v1/signout` | customer | end the session |
+| `POST /v1/signin/oidc` | none | start a sign-in at the operator's provider; answers its address |
+| `GET /v1/signin/oidc/callback` | the provider's redirect | finish it and go back to the portal |
+| `POST /v1/signout` | customer | end the session; answers the provider's logout address for a provider session |
 | `GET /v1/me` | customer | the signed-in person and their accounts at every creditor, with what is open and how it is paid |
 | `POST /v1/me/invitations` | customer | add another invitation's account, of any creditor of the sign-in, to the signed-in person |
 | `GET /v1/me/delegations` | customer (holder) | who else may read the accounts the person holds, at every creditor |

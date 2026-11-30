@@ -13,6 +13,8 @@ use kontod::{AppState, Config, Store, app};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+pub mod idp;
+
 pub const A: &str = "stadtwerke-musterstadt";
 pub const TOKEN_A: &str = "token-of-anna";
 pub const TOKEN_B: &str = "token-of-bob";

@@ -1,19 +1,41 @@
 // For the account's holder: „Bezahlen“ (a SEPA mandate under its text, or transfer) and
 // „Rechnungen erhalten“ (e-mail with consent, or post). When konto wants a fresh
-// confirmation, the browser asks for the passkey once and the change is saved after it.
+// confirmation, the browser asks for the passkey once and the change is saved after it; a
+// customer signed in with the operator's login confirms there before a form opens.
 import { type FormEvent, useState } from "react";
 import { API, messageOf, named, Problem, send } from "./api.ts";
 import { useLoad } from "./load.ts";
+import { confirmed, viaProvider } from "./oidc.ts";
 import { signIn } from "./passkey.ts";
-import type { Settings as Data } from "./types.ts";
+import type { Settings as Data, SigninState } from "./types.ts";
 import { Button, Check, Failure, Field, Loading, More, Status } from "./ui.tsx";
 
-export function Settings({ creditor, account }: { creditor: string; account: string }) {
+export function Settings({
+  creditor,
+  account,
+  signin = { method: "passkey", confirmed_until: null },
+}: {
+  creditor: string;
+  account: string;
+  signin?: SigninState;
+}) {
   const path = (what: string) =>
     named(`${API}/accounts/${encodeURIComponent(account)}/${what}`, creditor);
   const { loaded, set } = useLoad<Data>(path("settings"));
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(() => !confirmed(signin));
+
+  async function confirm() {
+    setBusy(true);
+    setStatus("Weiter zur Anmeldung …");
+    try {
+      await viaProvider({ fresh: true });
+    } catch (error) {
+      setStatus(messageOf(error));
+      setBusy(false);
+    }
+  }
 
   async function save(what: "payment" | "delivery", body: unknown, done: string) {
     setBusy(true);
@@ -25,6 +47,7 @@ export function Settings({ creditor, account }: { creditor: string; account: str
         settings = await put();
       } catch (error) {
         if (!(error instanceof Problem) || error.code !== "reauth_required") throw error;
+        if (signin.method === "oidc") return setStale(true);
         setStatus("Bitte bestätigen Sie die Änderung mit Ihrem Passkey …");
         await signIn();
         settings = await put();
@@ -52,8 +75,22 @@ export function Settings({ creditor, account }: { creditor: string; account: str
         key={s.payment.method === "direct_debit" ? s.payment.mandate : "transfer"}
         settings={s}
         save={save}
+        locked={stale}
       />
-      <Delivery key={`${s.delivery.channel}:${s.delivery.address}`} settings={s} save={save} />
+      <Delivery
+        key={`${s.delivery.channel}:${s.delivery.address}`}
+        settings={s}
+        save={save}
+        locked={stale}
+      />
+      {stale && (
+        <div className="grid justify-items-start gap-3 md:col-span-2" data-confirm>
+          <p>Um Zahlung oder Rechnungsversand zu ändern, bestätigen Sie bitte Ihre Anmeldung.</p>
+          <Button variant="secondary" disabled={busy} onClick={confirm}>
+            Anmeldung bestätigen
+          </Button>
+        </div>
+      )}
       <div className="md:col-span-2">
         <Status>{status}</Status>
       </div>
@@ -63,7 +100,9 @@ export function Settings({ creditor, account }: { creditor: string; account: str
 
 type Save = (what: "payment" | "delivery", body: unknown, done: string) => Promise<void>;
 
-function Payment({ settings: s, save }: { settings: Data; save: Save }) {
+type Part = { settings: Data; save: Save; locked: boolean };
+
+function Payment({ settings: s, save, locked }: Part) {
   const p = s.payment;
   const [owner, setOwner] = useState(p.method === "direct_debit" ? p.account_holder : s.holder);
   const [iban, setIban] = useState("");
@@ -95,7 +134,7 @@ function Payment({ settings: s, save }: { settings: Data; save: Save }) {
       ) : (
         <p>Per Überweisung: Sie überweisen jede Rechnung selbst.</p>
       )}
-      {s.direct_debit_offered && (
+      {s.direct_debit_offered && !locked && (
         <More
           summary={p.method === "direct_debit" ? "Andere IBAN verwenden" : "Lastschrift einrichten"}
         >
@@ -136,7 +175,7 @@ function Payment({ settings: s, save }: { settings: Data; save: Save }) {
           </form>
         </More>
       )}
-      {p.method === "direct_debit" && (
+      {p.method === "direct_debit" && !locked && (
         <Button
           variant="link"
           className="justify-self-start"
@@ -155,7 +194,7 @@ function Payment({ settings: s, save }: { settings: Data; save: Save }) {
   );
 }
 
-function Delivery({ settings: s, save }: { settings: Data; save: Save }) {
+function Delivery({ settings: s, save, locked }: Part) {
   const d = s.delivery;
   const [mail, setMail] = useState(d.channel === "email" ? d.address : "");
   const [consent, setConsent] = useState(false);
@@ -188,30 +227,32 @@ function Delivery({ settings: s, save }: { settings: Data; save: Save }) {
           <p className="whitespace-pre-line">{d.address}</p>
         </div>
       )}
-      <More summary={d.channel === "email" ? "Andere Adresse" : "Per E-Mail erhalten"}>
-        <form className="grid gap-3" noValidate onSubmit={submit}>
-          <Field
-            label="E-Mail-Adresse"
-            name="address"
-            type="email"
-            autoComplete="email"
-            required
-            value={mail}
-            onChange={(e) => setMail(e.target.value)}
-          />
-          <Check
-            label="Ich möchte meine Rechnungen per E-Mail erhalten."
-            name="consent"
-            checked={consent}
-            onChange={(e) => setConsent(e.target.checked)}
-          />
-          <Button type="submit" className="justify-self-start">
-            {d.channel === "email" ? "Adresse ändern" : "Per E-Mail erhalten"}
-          </Button>
-          {hint && <p className="text-critical">{hint}</p>}
-        </form>
-      </More>
-      {d.channel === "email" && (
+      {!locked && (
+        <More summary={d.channel === "email" ? "Andere Adresse" : "Per E-Mail erhalten"}>
+          <form className="grid gap-3" noValidate onSubmit={submit}>
+            <Field
+              label="E-Mail-Adresse"
+              name="address"
+              type="email"
+              autoComplete="email"
+              required
+              value={mail}
+              onChange={(e) => setMail(e.target.value)}
+            />
+            <Check
+              label="Ich möchte meine Rechnungen per E-Mail erhalten."
+              name="consent"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+            />
+            <Button type="submit" className="justify-self-start">
+              {d.channel === "email" ? "Adresse ändern" : "Per E-Mail erhalten"}
+            </Button>
+            {hint && <p className="text-critical">{hint}</p>}
+          </form>
+        </More>
+      )}
+      {d.channel === "email" && !locked && (
         <Button
           variant="link"
           className="justify-self-start"

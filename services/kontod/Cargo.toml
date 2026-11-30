@@ -1,6 +1,6 @@
 [package]
 name = "kontod"
-description = "konto as an HTTP service: bills and their documents, delivery, the ledger, collections and customer sign-in with passkeys, one tenant per creditor."
+description = "konto as an HTTP service: bills and their documents, delivery, the ledger, collections and customer sign-in with passkeys or the operator's OpenID Connect provider, one tenant per creditor."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -12,13 +12,16 @@ publish = false
 
 [dependencies]
 axum.workspace = true
+base64.workspace = true
 getrandom.workspace = true
+jsonwebtoken.workspace = true
 konto-bill.workspace = true
 konto-collect.workspace = true
 konto-core.workspace = true
 konto-ledger.workspace = true
 konto-render.workspace = true
 konto-stack.workspace = true
+reqwest.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 sepa.workspace = true
@@ -40,6 +43,7 @@ passkey-client.workspace = true
 passkey-crypto.workspace = true
 passkey-types.workspace = true
 public-suffix.workspace = true
+p256.workspace = true
 
 [lints]
 workspace = true

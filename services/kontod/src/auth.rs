@@ -35,8 +35,11 @@ pub struct Customer {
     pub name: String,
     /// The session token's hash, to sign out.
     pub session: String,
-    /// When the person signed in, in Unix seconds: changes need a recent sign-in.
-    pub signed_in: i64,
+    /// How the session signed in: `passkey` or `oidc`.
+    pub method: String,
+    /// When the person last authenticated, in Unix seconds; 0 when unknown. Changes need
+    /// a recent one.
+    pub authenticated: i64,
     /// The grants current at this request at the caller's creditor: not revoked, end date
     /// not passed. Every scope check reads these.
     pub grants: Vec<Access>,

@@ -83,12 +83,17 @@ pub enum RefusalKind {
     NotSignedIn,
     /// An invitation code that is unknown, used, replaced, revoked or expired.
     InvitationInvalid,
-    /// A passkey ceremony that did not verify. One kind for every cause, on purpose.
+    /// A passkey ceremony or a provider login that did not verify. One kind for every cause,
+    /// on purpose.
     SigninFailed,
     /// Too many sign-ins are open right now.
     SigninUnavailable,
     /// Customer sign-in is not configured here, or not for this creditor.
     SigninOff,
+    /// The customer cancelled the sign-in at the provider.
+    SigninCancelled,
+    /// A login at the provider that no person is linked to yet, and no invitation.
+    SigninUnlinked,
     /// A state-changing call with a session from a page of another origin.
     ForeignOrigin,
     /// A change that needs a recent sign-in, from an older session.
@@ -103,7 +108,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 47] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -144,6 +149,8 @@ impl RefusalKind {
         Self::SigninFailed,
         Self::SigninUnavailable,
         Self::SigninOff,
+        Self::SigninCancelled,
+        Self::SigninUnlinked,
         Self::ForeignOrigin,
         Self::ReauthRequired,
         Self::ConsentMissing,
@@ -195,6 +202,8 @@ impl RefusalKind {
             Self::SigninFailed => "signin_failed",
             Self::SigninUnavailable => "signin_unavailable",
             Self::SigninOff => "signin_off",
+            Self::SigninCancelled => "signin_cancelled",
+            Self::SigninUnlinked => "signin_unlinked",
             Self::ForeignOrigin => "foreign_origin",
             Self::ReauthRequired => "reauth_required",
             Self::ConsentMissing => "consent_missing",
@@ -270,19 +279,25 @@ impl RefusalKind {
             Self::DeliverySettled => {
                 "Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen."
             }
-            Self::NotSignedIn => "Mit Passkey anmelden.",
+            Self::NotSignedIn => "Erneut anmelden, mit dem Passkey oder dem Kunden-Login.",
             Self::InvitationInvalid => {
                 "Einen neuen Einladungscode beim Kundenservice oder beim Kontoinhaber anfordern."
             }
             Self::SigninFailed => {
-                "Erneut mit dem Passkey anmelden, der für dieses Konto eingerichtet ist."
+                "Erneut anmelden, mit dem Passkey oder dem Kunden-Login dieses Kontos."
             }
             Self::SigninUnavailable => "In wenigen Minuten erneut versuchen.",
             Self::SigninOff => {
                 "Den Kundenservice fragen; die Anmeldung ist hier nicht eingerichtet."
             }
+            Self::SigninCancelled => "Erneut anmelden, wenn Sie fortfahren möchten.",
+            Self::SigninUnlinked => {
+                "Einmalig den Einladungscode aus dem Brief oder der E-Mail eingeben."
+            }
             Self::ForeignOrigin => "Die Aktion auf der Seite des Kundenkontos ausführen.",
-            Self::ReauthRequired => "Zur Sicherheit erneut mit dem Passkey bestätigen.",
+            Self::ReauthRequired => {
+                "Zur Sicherheit erneut anmelden und die Änderung dann bestätigen."
+            }
             Self::ConsentMissing => "Die Zustimmung erteilen, um fortzufahren.",
             Self::DirectDebitUnavailable => {
                 "Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens."

@@ -28,6 +28,9 @@ exceptions = [
     { name = "webauthn-rs-proto", allow = ["MPL-2.0"] },
     { name = "webauthn-attestation-ca", allow = ["MPL-2.0"] },
     { name = "crypto-glue", allow = ["MPL-2.0"] },
+    # Mozilla's root certificates as data, for TLS to the sign-in provider where the
+    # platform has no store; the data licence permits use and redistribution.
+    { name = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 # The list is the policy, not an inventory of today's graph.
 unused-allowed-license = "allow"

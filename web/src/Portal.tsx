@@ -9,7 +9,7 @@ import { BillView, documentUrl } from "./Bill.tsx";
 import { useLoad } from "./load.ts";
 import { Settings } from "./Settings.tsx";
 import { Signin } from "./Signin.tsx";
-import type { BillAnswer, Me, MyAccount, Overview } from "./types.ts";
+import type { BillAnswer, Me, MyAccount, Overview, SigninState } from "./types.ts";
 import { Button, Failure, Loading } from "./ui.tsx";
 
 /** The recompute module, next to the page. */
@@ -57,7 +57,11 @@ function Customer() {
     me?.accounts.find((a) => chosen && keyOf(a) === keyOf(chosen)) ?? me?.accounts[0] ?? null;
 
   async function signOut() {
-    await send(`${API}/signout`, "POST").catch(() => null);
+    const out = await send<{ end_session: string | null }>(`${API}/signout`, "POST").catch(
+      () => null,
+    );
+    // The provider's own session would sign the next person at this device in again.
+    if (out?.end_session) return location.assign(out.end_session);
     setChosen(null);
     setMessage("Sie sind abgemeldet.");
     setMe(null);
@@ -87,6 +91,7 @@ function Customer() {
           creditor={current.creditor}
           account={current.account}
           holder={current.kind === "holder"}
+          signin={me.signin}
         />
       )}
     </>
@@ -98,10 +103,12 @@ function AccountView({
   creditor,
   account,
   holder,
+  signin,
 }: {
   creditor: string | null;
   account: string;
   holder: boolean;
+  signin?: SigninState;
 }) {
   const overview = useLoad<Overview>(
     named(`${API}/accounts/${encodeURIComponent(account)}/overview`, creditor),
@@ -141,7 +148,7 @@ function AccountView({
       </div>
       {holder && creditor && (
         <>
-          <Settings creditor={creditor} account={account} />
+          <Settings creditor={creditor} account={account} {...(signin ? { signin } : {})} />
           <Access creditor={creditor} account={account} />
         </>
       )}

@@ -32,7 +32,7 @@ use konto_stack::terms::TermsDocument;
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 46] = [
+pub const ROUTES: [(&str, &str); 50] = [
     ("GET", "/health"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
@@ -66,10 +66,14 @@ pub const ROUTES: [(&str, &str); 46] = [
     ("GET", "/v1/accounts/{account}/access"),
     ("DELETE", "/v1/accounts/{account}/access/{id}"),
     ("DELETE", "/v1/passkeys/{id}"),
+    ("DELETE", "/v1/identities/{id}"),
     ("GET", "/v1/accounts/{account}/settings"),
     ("PUT", "/v1/accounts/{account}/payment"),
     ("PUT", "/v1/accounts/{account}/delivery"),
+    ("GET", "/v1/signin"),
     ("POST", "/v1/signin"),
+    ("POST", "/v1/signin/oidc"),
+    ("GET", "/v1/signin/oidc/callback"),
     ("POST", "/v1/signin/finish"),
     ("POST", "/v1/signin/register"),
     ("POST", "/v1/signin/register/finish"),
@@ -81,9 +85,11 @@ pub const ROUTES: [(&str, &str); 46] = [
     ("DELETE", "/v1/me/delegations/{id}"),
 ];
 
-/// The routes that take no credential: a passkey ceremony is how a customer gets one.
-pub const PUBLIC: [&str; 4] = [
+/// The routes that take no credential: a sign-in is how a customer gets one.
+pub const PUBLIC: [&str; 6] = [
     "/v1/signin",
+    "/v1/signin/oidc",
+    "/v1/signin/oidc/callback",
     "/v1/signin/finish",
     "/v1/signin/register",
     "/v1/signin/register/finish",

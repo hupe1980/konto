@@ -146,6 +146,8 @@ pub struct Signin {
     pub origin: String,
     /// The creditors whose customers sign in here.
     pub creditors: std::collections::BTreeSet<CreditorId>,
+    /// The operator's OpenID Connect provider, when configured.
+    pub oidc: Option<crate::oidc::Provider>,
 }
 
 /// One creditor's books and the position of its last command.
@@ -218,6 +220,10 @@ impl AppState {
                 .expect("a checked origin builds a relying party"),
             origin: s.origin_header(),
             creditors: s.creditors.clone(),
+            oidc: s
+                .oidc
+                .clone()
+                .map(|o| crate::oidc::Provider::new(o, &s.origin_header())),
         });
         Self(Arc::new(Inner {
             store,

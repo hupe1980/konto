@@ -79,6 +79,7 @@ comes to 187,71 € gross, of which 27,71 € are still to pay.
 ```sh
 just ci        # the gate: format, lint, purity, boundaries, tests, time budgets, WebAssembly, Kundenportal, site, licences, docs
 just test-db   # kontod on PostgreSQL in Docker
+just test-idp  # customer sign-in against Keycloak in Docker
 just portal-check   # the Kundenportal in Chromium against the sandbox, with axe
 ```
 

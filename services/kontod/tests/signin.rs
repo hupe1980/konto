@@ -303,7 +303,7 @@ async fn a_session_lasts_8_hours_and_ends_at_sign_out() {
     );
 
     let cookie = sign_in(&app, &mut phone).await;
-    let (status, _, headers) = web(
+    let (status, out, headers) = web(
         &app,
         "POST",
         "/v1/signout",
@@ -312,7 +312,12 @@ async fn a_session_lasts_8_hours_and_ends_at_sign_out() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        out,
+        json!({ "end_session": null }),
+        "a passkey session has no provider to sign out of"
+    );
     assert!(
         headers
             .get(header::SET_COOKIE)
