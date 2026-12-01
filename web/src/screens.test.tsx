@@ -47,7 +47,8 @@ describe("signing in", () => {
     const first = await screen.findByRole("button", { name: "Weiter mit Stadtwerke-Login" });
     const buttons = screen.getAllByRole("button").map((b) => b.textContent);
     expect(buttons.slice(0, 2)).toEqual(["Weiter mit Stadtwerke-Login", "Mit Passkey anmelden"]);
-    expect(document.activeElement).toBe(first);
+    // The focus is set by an effect after the commit that rendered the button.
+    await waitFor(() => expect(document.activeElement).toBe(first));
     expect(buttons).toContain("Mit Stadtwerke-Login verbinden");
   });
 
