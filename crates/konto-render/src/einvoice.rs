@@ -8,8 +8,12 @@
 //! Only an invoice that passes its profile is written.
 
 use en16931::billing_adapter::from_billing;
-use en16931::invoice::{Contact, Party, PaymentInstructions, Period, PostalAddress};
-use en16931::{Date, En16931, Identifier, Invoice, Profile, Validated, XRechnung, profiles};
+use en16931::invoice::{
+    Contact, Party, PaymentInstructions, Period, PostalAddress, PrecedingInvoice,
+};
+use en16931::{
+    Date, DocumentReference, En16931, Identifier, Invoice, Profile, Validated, XRechnung, profiles,
+};
 use en16931_formats::{Syntax as Wire, write};
 use konto_bill::{Address, Bill, BillStatus, Buyer, Seller, document};
 use konto_core::{Refusal, RefusalKind, day};
@@ -58,6 +62,7 @@ fn seller(s: &Seller) -> Result<Party, Refusal> {
         .with_electronic_address(Identifier::email(&s.electronic_address));
     party.vat_identifier.clone_from(&s.vat_id);
     party.tax_registration.clone_from(&s.tax_number);
+    party.legal_registration = s.register.clone().map(Identifier::new);
     Ok(party)
 }
 
@@ -147,7 +152,23 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
         konto_core::format_date_de(r.due_date)
     ))
     .build();
-    from_billing(&doc, header).map_err(refuse)
+    let mut invoice = from_billing(&doc, header).map_err(refuse)?;
+    // BG-3: the earlier bills whose charges this one corrects. CII carries one reference, so
+    // its writer keeps the first; UBL and the documents a person reads carry all.
+    for p in &r.preceding {
+        invoice.preceding_invoices.push(PrecedingInvoice {
+            reference: DocumentReference::new(p.number.clone()),
+            issue_date: Some(date(p.issue_date)?),
+        });
+    }
+    // Charges not subject to VAT: no seller, representative or buyer VAT identifier
+    // [EN 16931 BR-O-02].
+    if bill.out_of_scope() {
+        invoice.seller.vat_identifier = None;
+        invoice.tax_representative = None;
+        invoice.buyer.vat_identifier = None;
+    }
+    Ok(invoice)
 }
 
 /// The sealed bill's e-invoice as XML: XRechnung 3.0, or EN 16931 for a consumer by post.

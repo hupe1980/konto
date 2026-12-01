@@ -21,7 +21,100 @@ pub const TOKEN_B: &str = "token-of-bob";
 pub const TOKEN_P: &str = "token-of-mako";
 pub const TOKEN_C: &str = "token-of-courier";
 pub const TOKEN_PORTAL: &str = "token-of-portal";
+pub const TOKEN_TELCO: &str = "token-of-telco";
 pub const ACCOUNT: &str = "VK-1000123";
+
+/// mako's and telco's webhook keys, and where their events come from.
+pub const MAKO_KEY: &[u8] = b"the webhook key of mako, 32 b";
+pub const TELCO_KEY: &[u8] = b"the webhook key of telco, 32 b";
+pub const MAKO_SOURCE: &str = "https://estate.example/tenants/stadtwerke-musterstadt/mako";
+pub const TELCO_SOURCE: &str = "https://estate.example/tenants/stadtwerke-musterstadt/telco";
+/// The test clock's instant: 01.03.2027, 09:00 UTC.
+pub const NOW: i64 = 1_803_891_600;
+
+fn whsec(key: &[u8]) -> String {
+    use base64::Engine as _;
+    format!(
+        "whsec_{}",
+        base64::engine::general_purpose::STANDARD.encode(key)
+    )
+}
+
+/// The configured senders: mako and telco of creditor A.
+pub fn senders() -> Value {
+    json!([
+        { "name": "mako", "creditor": A, "engine": "mako", "source": MAKO_SOURCE, "keys": [whsec(MAKO_KEY)] },
+        { "name": "telco", "creditor": A, "engine": "telco", "source": TELCO_SOURCE, "keys": [whsec(TELCO_KEY)] },
+    ])
+}
+
+/// A `CloudEvent` of a stack profile, in structured mode.
+pub fn cloud(id: &str, source: &str, profile: &str, data: &Value) -> Value {
+    json!({
+        "specversion": "1.0", "id": id, "source": source, "type": format!("de.test.{profile}.sent"),
+        "dataschema": format!("urn:open-utility-stack:{profile}:1"),
+        "dataclassification": "confidential", "dataregulation": "GDPR", "datacategory": "standard",
+        "time": "2027-03-01T08:00:00Z", "data": data,
+    })
+}
+
+/// The Standard Webhooks `v1` signature of `body` under `key`.
+pub fn signature(key: &[u8], id: &str, at: i64, body: &[u8]) -> String {
+    use base64::Engine as _;
+    use hmac::{Hmac, KeyInit, Mac};
+    let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key).unwrap();
+    mac.update(format!("{id}.{at}.").as_bytes());
+    mac.update(body);
+    format!(
+        "v1,{}",
+        base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
+    )
+}
+
+/// Post raw bytes to the event inbox with the given headers.
+pub async fn post_events(
+    app: &Router,
+    content_type: &str,
+    headers: &[(&str, String)],
+    body: Vec<u8>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/v1/events")
+        .header(header::CONTENT_TYPE, content_type);
+    for (name, value) in headers {
+        req = req.header(*name, value);
+    }
+    let response = app
+        .clone()
+        .oneshot(req.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// Send `events` as a signed batch, from the sender holding `key`, at the clock's time.
+pub async fn send(app: &Router, key: &[u8], events: &[Value]) -> (StatusCode, Value) {
+    let body = serde_json::to_vec(events).unwrap();
+    let id = format!("msg-{}", Digest::of(&body));
+    let signed = signature(key, &id, NOW, &body);
+    post_events(
+        app,
+        "application/cloudevents-batch+json",
+        &[
+            ("webhook-id", id),
+            ("webhook-timestamp", NOW.to_string()),
+            ("webhook-signature", signed),
+        ],
+        body,
+    )
+    .await
+}
 
 pub fn fixture() -> Value {
     serde_json::from_str(include_str!(
@@ -42,8 +135,25 @@ fn day_before(date: &str) -> String {
     konto_core::day::format(d)
 }
 
-/// The household charges as their producers would deliver them: `rated-charge@1`.
+/// The household charges as their producers would deliver them: `rated-charge@1`. The
+/// January correction corrects December's energy line, so that line comes along: it is the
+/// same document December's delivery carries, and stays open until December is billed.
 pub fn rated() -> Value {
+    let december = december_charges();
+    let corrected = december
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["client_reference"] == "strom-2026-12-arbeit")
+        .unwrap()
+        .clone();
+    let mut all = vec![corrected];
+    all.extend(january_charges().as_array().unwrap().iter().cloned());
+    json!(all)
+}
+
+/// The January charges alone.
+pub fn january_charges() -> Value {
     let charges = request()["charges"].as_array().unwrap().clone();
     json!(
         charges
@@ -120,11 +230,19 @@ pub fn sections() -> Value {
     )
 }
 
-/// The household's December: the same charges at nine tenths, under their own references.
+/// The household's December: January's charges without the correction, at nine tenths,
+/// under December's references (`strom-2027-01-arbeit` becomes `strom-2026-12-arbeit`).
 pub fn december_charges() -> Value {
-    let mut charges = rated();
+    let mut charges = january_charges();
+    charges
+        .as_array_mut()
+        .unwrap()
+        .retain(|c| c.get("corrects").is_none());
     for c in charges.as_array_mut().unwrap() {
-        let reference = format!("{}-dez", c["client_reference"].as_str().unwrap());
+        let reference = c["client_reference"]
+            .as_str()
+            .unwrap()
+            .replace("2027-01", "2026-12");
         c["client_reference"] = json!(reference);
         c["service_period"] =
             json!({ "from": "2026-12-01", "to": "2026-12-31", "zone": "Europe/Berlin" });
@@ -267,7 +385,8 @@ pub async fn service_on(
     let tokens = json!([
         { "sha256": Digest::of(TOKEN_A.as_bytes()).to_string(), "creditor": A, "actor": "clerk:anna" },
         { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
-        { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer" },
+        { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer", "engine": "mako" },
+        { "sha256": Digest::of(TOKEN_TELCO.as_bytes()).to_string(), "creditor": A, "actor": "engine:telco", "role": "producer", "engine": "telco" },
         { "sha256": Digest::of(TOKEN_C.as_bytes()).to_string(), "creditor": A, "actor": "courier:mail", "role": "courier" },
         { "sha256": Digest::of(TOKEN_PORTAL.as_bytes()).to_string(), "creditor": A, "actor": "portal:web", "role": "portal" },
     ]);
@@ -280,6 +399,7 @@ pub async fn service_on(
             "KONTO_CREDITORS".to_owned(),
             json!({ A: request()["seller"], "andere-gmbh": request()["seller"] }).to_string(),
         ),
+        ("KONTO_SENDERS".to_owned(), senders().to_string()),
     ]);
     let mut vars = vars;
     for (k, v) in extra {
@@ -294,6 +414,33 @@ pub async fn service_on(
         )),
         store,
     )
+}
+
+/// A kontod deciding by `policy` instead of the shipped one.
+pub async fn service_with_policy(url: &str, policy: kontod::policy::Policy) -> Router {
+    let (_, store) = service(url).await;
+    let tokens = json!([
+        { "sha256": Digest::of(TOKEN_A.as_bytes()).to_string(), "creditor": A, "actor": "clerk:anna" },
+        { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
+    ]);
+    let vars = BTreeMap::from([
+        ("KONTO_DATABASE_URL".to_owned(), url.to_owned()),
+        ("KONTO_REVIEW_KEY".to_owned(), "ab".repeat(32)),
+        ("KONTO_TOKENS".to_owned(), tokens.to_string()),
+        ("KONTO_YEARS".to_owned(), "2026-2028".to_owned()),
+        (
+            "KONTO_CREDITORS".to_owned(),
+            json!({ A: request()["seller"], "andere-gmbh": request()["seller"] }).to_string(),
+        ),
+    ]);
+    app(AppState::with_policy(
+        store,
+        Config::from_vars(&vars).unwrap(),
+        std::sync::Arc::new(kontod::state::TestClock::new(
+            time::OffsetDateTime::from_unix_timestamp(NOW).unwrap(),
+        )),
+        policy,
+    ))
 }
 
 pub fn sqlite(dir: &tempfile::TempDir) -> String {
@@ -448,7 +595,11 @@ async fn deliver_household(app: &Router) {
         Some(&json!({ "account": ACCOUNT, "charges": rated() })),
     )
     .await;
-    assert_eq!(delivered, json!({ "received": 5, "replayed": 0 }));
+    // December's energy line comes again with January when December was delivered first.
+    assert_eq!(
+        delivered["received"].as_u64().unwrap() + delivered["replayed"].as_u64().unwrap(),
+        6
+    );
     as_(
         app,
         TOKEN_P,
@@ -481,8 +632,8 @@ pub async fn seal_january(app: &Router) -> Value {
     .await;
     assert_eq!(
         (
-            next["computed"]["gross_total"].clone(),
-            next["computed"]["payable"].clone()
+            next["bill"]["computed"]["gross_total"].clone(),
+            next["bill"]["computed"]["payable"].clone()
         ),
         (json!("187.71"), json!("27.71"))
     );

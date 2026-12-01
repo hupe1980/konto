@@ -33,7 +33,7 @@ export function Account({
         </Card>
         {bill && (
           <Card>
-            <Label>Letzte Rechnung</Label>
+            <Label>{bill.title_de === "Rechnung" ? "Letzte Rechnung" : bill.title_de}</Label>
             <Figure>
               <Money value={bill.gross} />
             </Figure>
@@ -41,7 +41,7 @@ export function Account({
               {bill.number} vom {formatDate(bill.issue_date)}
             </p>
             <Button variant="link" onClick={() => onOpen(bill.number)}>
-              Rechnung ansehen
+              {bill.title_de === "Rechnung" ? "Rechnung ansehen" : "Aufstellung ansehen"}
             </Button>
           </Card>
         )}

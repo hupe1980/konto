@@ -19,9 +19,11 @@ Instructions for every coding agent (and person) working in this repository.
 - **Breaking changes go into the next minor version.** konto is a 0.x preview:
   no compatibility shims, no deprecations; every breaking change is stated in
   `CHANGELOG.md`.
-- **The schema moves by migration.** A schema change is a new migration at the
-  end of `MIGRATIONS` in `services/kontod/src/store.rs`; a released migration is
-  never edited.
+- **One baseline schema until production.** No konto database is in production,
+  so the schema is the single baseline in `services/kontod/src/store.rs`, edited in
+  place; kontod refuses an older database and it is recreated. From the first
+  production deployment on, a change is a new migration at the end of `MIGRATIONS`
+  and a released migration is never edited.
 - **A tracked file stands on its own.** The design notes (`concepts/`) and the
   feature specifications (`specs/`) are local and gitignored. Never point into
   them: no paths, no decision, task or requirement ids, no milestones. State

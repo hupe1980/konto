@@ -90,7 +90,8 @@ pub enum VatTreatment {
         /// Why.
         exemption: Exemption,
     },
-    /// Not subject to VAT (`O`), such as a public-law fee. Refused on an invoice.
+    /// Not subject to VAT (`O`), such as a dunning fee or default interest: billed on its own
+    /// document, never beside taxed charges.
     OutOfScope {
         /// Why.
         exemption: Exemption,
@@ -178,6 +179,17 @@ pub struct PaymentReceived {
 }
 
 impl Charge {
+    /// Whether a bill for `period` takes this charge: a regular charge lies within it, a
+    /// correction of an earlier or the same period goes on the next bill.
+    #[must_use]
+    pub fn billable_in(&self, period: konto_core::Period) -> bool {
+        if self.is_correction() {
+            self.period.start() < period.end()
+        } else {
+            period.contains(&self.period)
+        }
+    }
+
     /// Whether this charge corrects an earlier one.
     #[must_use]
     pub fn is_correction(&self) -> bool {

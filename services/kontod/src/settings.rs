@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use time::Date;
 
 use crate::access::{name, stamp};
-use crate::auth::{Caller, Settings, unknown_account};
+use crate::auth::{Caller, Settings};
 use crate::problem::Problem;
 use crate::routes::{Body, Channel, postal};
 use crate::state::AppState;
@@ -99,27 +99,6 @@ fn email(text: &str) -> Result<String, Problem> {
         Err(refused(
             RefusalKind::InvalidText,
             "Bitte eine gültige E-Mail-Adresse angeben.",
-        ))
-    }
-}
-
-/// A clerk, or the account's holder. A delegate reads the account but not its settings.
-fn may_manage(caller: &Caller, account: &AccountId) -> Result<(), Problem> {
-    let Some(customer) = &caller.customer else {
-        return Ok(());
-    };
-    caller.chosen()?;
-    let grant = customer
-        .grants
-        .iter()
-        .find(|g| &g.account == account)
-        .ok_or_else(|| unknown_account(account))?;
-    if grant.holder {
-        Ok(())
-    } else {
-        Err(refused(
-            RefusalKind::RoleForbidden,
-            "Zahlung und Rechnungsversand ändert nur der Kontoinhaber.",
         ))
     }
 }
@@ -248,7 +227,7 @@ pub(crate) async fn settings(
     Settings(caller): Settings,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
-    may_manage(&caller, &account)?;
+    caller.manages(&state.policy, &account)?;
     Ok(Json(view(&state, &caller, &account).await?))
 }
 
@@ -278,7 +257,7 @@ pub(crate) async fn payment(
     Path(account): Path<AccountId>,
     Body(choice): Body<PaymentChoice>,
 ) -> Result<Json<Value>, Problem> {
-    may_manage(&caller, &account)?;
+    caller.manages(&state.policy, &account)?;
     recent(&state, &caller)?;
     let creditor = caller.creditor.as_str();
     holder(&state, &caller, &account).await?;
@@ -446,7 +425,7 @@ pub(crate) async fn delivery(
     Path(account): Path<AccountId>,
     Body(choice): Body<DeliveryChoice>,
 ) -> Result<Json<Value>, Problem> {
-    may_manage(&caller, &account)?;
+    caller.manages(&state.policy, &account)?;
     recent(&state, &caller)?;
     let (mut buyer, _) = holder(&state, &caller, &account).await?;
     let now = state.now();

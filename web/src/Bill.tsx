@@ -4,7 +4,7 @@ import { useState } from "react";
 import { messageOf, request } from "./api.ts";
 import { abs, formatDate, lastDay, negate, prose } from "./format.ts";
 import { recompute, type Verdict } from "./recompute.ts";
-import { type BillAnswer, billNumber } from "./types.ts";
+import { type BillAnswer, billNumber, outOfScope } from "./types.ts";
 import { Button, Card, Figure, Label, Money } from "./ui.tsx";
 
 /** Where the bill's documents and the recompute module come from. */
@@ -23,6 +23,8 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
   const r = bill.request;
   const c = bill.computed;
   const number = billNumber(bill);
+  const statement = outOfScope(bill);
+  const title = statement ? "Aufstellung nicht steuerbarer Beträge" : "Rechnung";
   const owed = Number(c.payable) > 0;
   const [check, setCheck] = useState<Check>({ state: "idle" });
   const [failed, setFailed] = useState<string | null>(null);
@@ -51,23 +53,38 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
     }
   }
 
-  const totals: [string, string][] = [
-    ["Nettobetrag", c.net_total],
-    ["Umsatzsteuer", c.vat_total],
-    ["Rechnungsbetrag", c.gross_total],
-    ["Bereits gezahlt (Abschläge)", negate(c.prepaid)],
-  ];
+  const totals: [string, string][] = statement
+    ? [
+        ["Gesamtbetrag", c.gross_total],
+        ["Bereits gezahlt", negate(c.prepaid)],
+      ]
+    : [
+        ["Nettobetrag", c.net_total],
+        ["Umsatzsteuer", c.vat_total],
+        ["Rechnungsbetrag", c.gross_total],
+        ["Bereits gezahlt (Abschläge)", negate(c.prepaid)],
+      ];
 
   return (
     <article className="grid gap-5" aria-labelledby="bill-title">
       <header>
         <h2 id="bill-title" className="text-title1 font-semibold">
-          Rechnung {number}
+          {title} {number}
         </h2>
         <p className="text-text-2">
-          Rechnungsdatum {formatDate(r.issue_date)} · Zeitraum {formatDate(r.period.start)} bis{" "}
-          {lastDay(r.period.end)} · {r.seller.name}
+          {statement ? "Datum" : "Rechnungsdatum"} {formatDate(r.issue_date)} · Zeitraum{" "}
+          {formatDate(r.period.start)} bis {lastDay(r.period.end)} · {r.seller.name}
         </p>
+        {statement && (
+          <p className="text-text-2">
+            Nicht umsatzsteuerbar: Es wird keine Umsatzsteuer berechnet.
+          </p>
+        )}
+        {r.preceding?.map((p) => (
+          <p key={p.number} className="text-text-2">
+            Korrigiert Rechnung {p.number} vom {formatDate(p.issue_date)}.
+          </p>
+        ))}
       </header>
       <Card owed={owed}>
         <Label>

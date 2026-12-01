@@ -176,6 +176,10 @@ pub struct Inner {
     pub signin: Option<Signin>,
     /// Where the contract engines reach kontod.
     pub public_url: Option<String>,
+    /// The engines whose signed events the inbox accepts.
+    pub senders: Vec<crate::config::Sender>,
+    /// Who may do what.
+    pub policy: crate::policy::Policy,
     tenants: Mutex<HashMap<CreditorId, Arc<Mutex<Tenant>>>>,
 }
 
@@ -214,6 +218,22 @@ impl AppState {
     /// checked there.
     #[must_use]
     pub fn with_clock(store: Store, config: Config, clock: Arc<dyn Clock>) -> Self {
+        Self::with_policy(store, config, clock, crate::policy::Policy::shipped())
+    }
+
+    /// State over an opened store, on `clock`, deciding by `policy`: for tests that prove
+    /// the shipped policy's rules matter.
+    ///
+    /// # Panics
+    ///
+    /// As [`AppState::with_clock`].
+    #[must_use]
+    pub fn with_policy(
+        store: Store,
+        config: Config,
+        clock: Arc<dyn Clock>,
+        policy: crate::policy::Policy,
+    ) -> Self {
         let signin = config.signin.as_ref().map(|s| Signin {
             webauthn: webauthn_rs::WebauthnBuilder::new(&s.rp_id, &s.origin)
                 .and_then(|b| b.rp_name(&s.name).build())
@@ -234,6 +254,8 @@ impl AppState {
             clock,
             signin,
             public_url: config.public_url,
+            senders: config.senders,
+            policy,
             tenants: Mutex::new(HashMap::new()),
         }))
     }

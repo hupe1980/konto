@@ -94,6 +94,12 @@ id!(
     "Zahlung"
 );
 id!(
+    /// A product at an engine (a supply contract at one site, a line): the id its
+    /// `product-lifecycle@1` events carry.
+    ProductId,
+    "Produkt"
+);
+id!(
     /// A review, unique per deployment; the caller records its use.
     ReviewId,
     "Prüfung"

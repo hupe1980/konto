@@ -65,8 +65,38 @@ ranges, exact to the cent; earlier instalments carry any extra cent:
 ## In the service
 
 `POST /v1/accounts/{account}/collections/assess` takes the contracts with their terms as
-`collection-terms@1` documents, the date and the holidays, reads the account's open
+`collection-terms@1` documents, or names a `contract` whose terms the engine sent as an
+[event](@/docs/events.md), with the date and the holidays; it reads the account's open
 claims from the ledger and answers the assessment. konto counts only claims that are due
 and only claims from bills, so the profile's `not_yet_due` and `advance_payment`
 exclusions always hold; an exclusion or a currency konto does not evaluate is refused
 (`unknown_terms`).
+
+## A suspension, from proposal to the engine's outcome
+
+The engine sends its terms and its products (`collection-terms@1`, `product-lifecycle@1`)
+as [events](@/docs/events.md). A clerk then asks for a proposal on the stored terms:
+
+```sh
+curl -s "${C[@]}" -d '{"contract":"mako:vertrag/V-77","on":"2027-04-01",
+  "letters":{"reminder":"2027-02-20","threat":"2027-03-01"}}' \
+  localhost:8080/v1/accounts/VK-1000123/suspensions/proposal
+# {"proposal":{…},"engine":"mako","products":[{"id":"malo-a","sector":"electricity","energy":{"marktlokation":"…"}},…],"summary_de":"…"}
+```
+
+The answer lists the account's active products at the contract's engine: the sites a
+suspension may cover. konto does not infer them from the contract; the person deciding
+names them. `POST …/suspensions/decision` with the proposal, `"decision": "approve"`, the
+reason and the `products` re-assesses the case and, when nothing changed, hands the engine
+one `order@1` with one `suspend` item per site, each echoing the site's `energy` extension
+as the engine wrote it. The reviewer is the caller; the reason stays in konto. An approval
+without reason, without a site, or naming a site that is not an active product of this
+account and engine is refused.
+
+The engine pulls its open orders with its producer token, `GET /v1/orders`, and answers
+with `order@1` events. konto correlates them on `data.client_reference`, keeps an order
+open while it is `acknowledged`, `inProgress`, `held` or `pending`, and finishes it only in
+`completed`, `partial`, `failed`, `rejected` or `cancelled`. An item is done only when the
+engine says `completed`: for energy, when the disconnection was carried out.
+`GET …/suspensions` shows each decision and its order's state per site, in German, with
+the German text of the profile's reason code; an engine's own words are not shown.

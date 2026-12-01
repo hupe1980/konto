@@ -8,7 +8,7 @@
     "gross_total": "187.71",
     "prepaid": "160.00",
     "payable": "27.71",
-    "digest": "435a4e61983dce86d3be3c772da60c01140f42176b057b68a1176f55949718b5"
+    "digest": "49b8251a55813a88bcfd290da0281ecfe00a5e90c532b1941256e4421d631dbb"
   },
   "request": {
     "account": "VK-1000123",
@@ -25,7 +25,8 @@
       "contact": { "name": "Kundenservice", "phone": "+49 30 1234567", "email": "service@stadtwerke-musterstadt.de" },
       "electronic_address": "rechnung@stadtwerke-musterstadt.de",
       "iban": "DE89370400440532013000",
-      "creditor_id": "DE98ZZZ09999999999"
+      "creditor_id": "DE98ZZZ09999999999",
+      "register": "HRB 12345, Amtsgericht Musterstadt"
     },
     "buyer": {
       "name": "Erika Mustermann",

@@ -9,6 +9,10 @@ use serde::Serialize;
 use sqlx::any::{AnyPoolOptions, install_default_drivers};
 use sqlx::{AnyPool, Row};
 
+mod stack;
+
+pub use stack::{Claim, OrderRow, ProductRow, SuspensionRow};
+
 /// One step of the schema: its statements, applied together in one transaction with the
 /// record of its version.
 pub struct Migration {
@@ -18,57 +22,45 @@ pub struct Migration {
     pub statements: &'static [&'static str],
 }
 
-/// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. A released migration is
-/// never edited: a change to the schema is a new migration at the end.
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        name: "the tables of kontod 0.1",
-        // `IF NOT EXISTS` adopts a database created before versioning.
-        statements: &[
-            "CREATE TABLE IF NOT EXISTS tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
-            "CREATE TABLE IF NOT EXISTS series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
-            "CREATE TABLE IF NOT EXISTS bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, number))",
-            "CREATE TABLE IF NOT EXISTS used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, PRIMARY KEY (creditor, reference))",
-            "CREATE TABLE IF NOT EXISTS sections (creditor TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, key))",
-            "CREATE TABLE IF NOT EXISTS payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
-            "CREATE TABLE IF NOT EXISTS holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY (creditor, account))",
-            "CREATE TABLE IF NOT EXISTS deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
-            "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
-            "CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, creditor TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, ends TEXT, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, expires BIGINT NOT NULL, ended_by TEXT, ended BIGINT)",
-            "CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, person TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, ends TEXT, granted_by TEXT NOT NULL, granted BIGINT NOT NULL, name TEXT NOT NULL, revoked_by TEXT, revoked BIGINT)",
-            "CREATE TABLE IF NOT EXISTS ceremonies (id TEXT PRIMARY KEY, kind TEXT NOT NULL, invitation TEXT, state TEXT NOT NULL, expires BIGINT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, passkey TEXT NOT NULL, expires BIGINT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, reference))",
-            "CREATE TABLE IF NOT EXISTS account_changes (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, at BIGINT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, account, seq))",
-        ],
-    },
-    Migration {
-        name: "sections per contract with their digest; the zone of charges and bills",
-        statements: &[
-            // Sections were per key; a section's facts belong to one contract, so engines
-            // deliver their sections again after this migration.
-            "DROP TABLE sections",
-            "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
-            "ALTER TABLE charges ADD COLUMN zone TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE bills ADD COLUMN stack TEXT NOT NULL DEFAULT '{}'",
-            "CREATE TABLE erasures (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, document TEXT NOT NULL, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
-            "CREATE TABLE erasure_confirmations (creditor TEXT NOT NULL, erasure TEXT NOT NULL, consumer TEXT NOT NULL, document TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, erasure, consumer))",
-        ],
-    },
-    Migration {
-        name: "logins at the sign-in provider; how and when a session authenticated",
-        statements: &[
-            "CREATE TABLE identities (id TEXT PRIMARY KEY, person TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT, UNIQUE (issuer, subject))",
-            "ALTER TABLE sessions RENAME COLUMN passkey TO credential",
-            "ALTER TABLE sessions ADD COLUMN method TEXT NOT NULL DEFAULT 'passkey'",
-            // Sessions of 0.2 count as not recent: their next change asks once.
-            "ALTER TABLE sessions ADD COLUMN authenticated BIGINT NOT NULL DEFAULT 0",
-        ],
-    },
-];
+/// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. Until konto's first
+/// production deployment the schema is this one baseline, edited in place; a database of an
+/// older kontod is refused and recreated. From then on a change is a new migration at the
+/// end, and a released one is never edited.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    name: "kontod 0.4 baseline",
+    statements: &[
+        "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
+        "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
+        "CREATE TABLE series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
+        "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, stack TEXT NOT NULL, PRIMARY KEY (creditor, number))",
+        "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
+        "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, PRIMARY KEY (creditor, reference))",
+        "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
+        "CREATE TABLE payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY (creditor, account))",
+        "CREATE TABLE deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
+        "CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
+        "CREATE TABLE passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
+        "CREATE TABLE identities (id TEXT PRIMARY KEY, person TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT, UNIQUE (issuer, subject))",
+        "CREATE TABLE invitations (hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, creditor TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, ends TEXT, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, expires BIGINT NOT NULL, ended_by TEXT, ended BIGINT)",
+        "CREATE TABLE grants (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, person TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, ends TEXT, granted_by TEXT NOT NULL, granted BIGINT NOT NULL, name TEXT NOT NULL, revoked_by TEXT, revoked BIGINT)",
+        "CREATE TABLE ceremonies (id TEXT PRIMARY KEY, kind TEXT NOT NULL, invitation TEXT, state TEXT NOT NULL, expires BIGINT NOT NULL)",
+        "CREATE TABLE sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, credential TEXT NOT NULL, expires BIGINT NOT NULL, method TEXT NOT NULL, authenticated BIGINT NOT NULL)",
+        "CREATE TABLE mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, reference))",
+        "CREATE TABLE account_changes (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, at BIGINT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, account, seq))",
+        "CREATE TABLE erasures (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, document TEXT NOT NULL, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE erasure_confirmations (creditor TEXT NOT NULL, erasure TEXT NOT NULL, consumer TEXT NOT NULL, document TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, erasure, consumer))",
+        // Events by authenticated sender, source and id (CloudEvents CE-1), with their digest
+        // to tell a replay from a conflict.
+        "CREATE TABLE events (sender TEXT NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, creditor TEXT NOT NULL, type TEXT NOT NULL, dataschema TEXT NOT NULL, digest TEXT NOT NULL, outcome TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (sender, source, id))",
+        "CREATE TABLE collection_terms (creditor TEXT NOT NULL, contract TEXT NOT NULL, producer TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, contract))",
+        "CREATE TABLE products (creditor TEXT NOT NULL, engine TEXT NOT NULL, product TEXT NOT NULL, account TEXT, state TEXT NOT NULL, sector TEXT NOT NULL, number TEXT, zone TEXT NOT NULL, energy TEXT, updated TEXT NOT NULL, client_reference TEXT, PRIMARY KEY (creditor, engine, product))",
+        "CREATE TABLE suspensions (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, engine TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT, decided_on TEXT NOT NULL, evidence TEXT NOT NULL, earliest TEXT, client_reference TEXT, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE orders (creditor TEXT NOT NULL, client_reference TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, finished BIGINT NOT NULL, reason_code TEXT, items TEXT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, last_event TEXT, PRIMARY KEY (creditor, client_reference))",
+        // Idempotency-Key records, by the hash of the credential that sent them.
+        "CREATE TABLE idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, status BIGINT, content_type TEXT, body TEXT, created BIGINT NOT NULL, PRIMARY KEY (scope, key))",
+    ],
+}];
 
 /// The schema version this kontod writes and reads.
 #[expect(
@@ -82,7 +74,7 @@ const MIGRATIONS_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 22] = [
+pub const TABLES: [&str; 28] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -105,6 +97,12 @@ pub const TABLES: [&str; 22] = [
     "account_changes",
     "erasures",
     "erasure_confirmations",
+    "events",
+    "collection_terms",
+    "products",
+    "suspensions",
+    "orders",
+    "idempotency",
 ];
 
 /// Why the database cannot be used.
@@ -112,6 +110,12 @@ pub const TABLES: [&str; 22] = [
 pub enum OpenError {
     /// The database refused or could not be reached.
     Database(sqlx::Error),
+    /// The database holds a schema this kontod does not continue: an older kontod's before
+    /// the baseline. It is recreated.
+    Foreign {
+        /// The recorded migration that is not this kontod's.
+        found: String,
+    },
     /// A newer kontod has migrated the database; this one does not know its schema.
     Newer {
         /// The database's schema version.
@@ -132,6 +136,10 @@ impl std::fmt::Display for OpenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Database(e) => write!(f, "Datenbank nicht erreichbar: {e}"),
+            Self::Foreign { found } => write!(
+                f,
+                "Die Datenbank stammt von einem älteren kontod (Schema „{found}“); bitte neu anlegen."
+            ),
             Self::Newer { found, known } => write!(
                 f,
                 "Die Datenbank hat das Schema {found}, dieses kontod kennt höchstens {known}: bitte das neuere kontod verwenden."
@@ -169,6 +177,19 @@ async fn migrate(pool: &AnyPool, migrations: &[Migration]) -> Result<i64, OpenEr
     let found = version(pool).await?;
     if found > known {
         return Err(OpenError::Newer { found, known });
+    }
+    let recorded = sqlx::query("SELECT version, name FROM schema_migrations ORDER BY version")
+        .fetch_all(pool)
+        .await?;
+    for row in recorded {
+        let (number, name): (i64, String) = (row.get(0), row.get(1));
+        let ours = usize::try_from(number - 1)
+            .ok()
+            .and_then(|i| migrations.get(i))
+            .is_some_and(|m| m.name == name);
+        if !ours {
+            return Err(OpenError::Foreign { found: name });
+        }
     }
     for (version_number, migration) in (1..)
         .zip(migrations)
@@ -737,6 +758,26 @@ impl Store {
                 .await?;
         }
         tx.commit().await
+    }
+
+    /// A received charge: `(account, body, bill)`, the bill set once it is billed.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn charge(
+        &self,
+        creditor: &str,
+        reference: &str,
+    ) -> Result<Option<(String, String, Option<String>)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT account, body, bill FROM charges WHERE creditor = $1 AND reference = $2",
+        )
+        .bind(creditor)
+        .bind(reference)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
     }
 
     /// The bodies and zones of `account`'s charges not yet billed.
@@ -2217,6 +2258,24 @@ mod tests {
         );
         assert!(refused.to_string().contains("Schema 2"), "{refused}");
         assert_eq!(names(&pool).await, ["first", "second"]);
+    }
+
+    #[tokio::test]
+    async fn a_database_of_another_schema_line_is_refused_untouched() {
+        const OLD: &[Migration] = &[Migration {
+            name: "the tables of kontod 0.1",
+            statements: &["CREATE TABLE a (x BIGINT NOT NULL)"],
+        }];
+        let dir = tempfile::tempdir().unwrap();
+        let pool = pool(&dir).await;
+        migrate(&pool, OLD).await.unwrap();
+        let refused = migrate(&pool, TWO).await.unwrap_err();
+        assert!(matches!(refused, OpenError::Foreign { .. }), "{refused}");
+        assert!(
+            refused.to_string().contains("bitte neu anlegen"),
+            "{refused}"
+        );
+        assert_eq!(names(&pool).await, ["the tables of kontod 0.1"]);
     }
 
     #[tokio::test]

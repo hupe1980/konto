@@ -8,7 +8,8 @@ topic = "Reference"
 +++
 
 kontod speaks JSON over HTTP. Every `/v1` route acts for the creditor of the bearer token,
-or of the signed-in customer's session, and admits only the roles listed. The machine-readable contract is
+or of the signed-in customer's session, and admits only the roles listed: the
+[authorization policy](@/docs/security.md#who-may-do-what) decides every request. The machine-readable contract is
 [openapi.json](/openapi.json), also served by kontod at `GET /openapi.json`; a test keeps
 it, and this page, equal to the router.
 
@@ -18,7 +19,8 @@ it, and this page, equal to the router.
 |---|---|---|
 | `GET /health` | none | liveness |
 | `GET /openapi.json` | none | the OpenAPI document |
-| `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account |
+| `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT |
+| `POST /v1/events` | a configured sender (signature) | the stack's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
 | `POST /v1/bills/preview` | producer, clerk | preview an explicit bill request |
 | `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict |
@@ -39,12 +41,16 @@ it, and this page, equal to the router.
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | the account screen: open, last bill with change, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | the Kontoauszug |
 | `GET /v1/accounts/{account}/items` | clerk, portal, customer | the open items |
-| `POST /v1/accounts/{account}/bills/preview` | clerk | preview the next bill from the inbox |
-| `POST /v1/accounts/{account}/bills/review` | clerk | review the next bill: its number and the review |
+| `POST /v1/accounts/{account}/bills/preview` | clerk | preview the next document from the inbox, and what waits for another |
+| `POST /v1/accounts/{account}/bills/review` | clerk | review the next document: its number and the review |
 | `POST /v1/accounts/{account}/bills/confirm` | clerk | seal, book, take the charges and queue the delivery |
 | `POST /v1/accounts/{account}/allocations/review` | clerk | review a payment's allocation |
 | `POST /v1/accounts/{account}/allocations/confirm` | clerk | confirm it |
-| `POST /v1/accounts/{account}/collections/assess` | clerk | assess the account's claims against the contracts' terms |
+| `POST /v1/accounts/{account}/collections/assess` | clerk | assess the account's claims against the contracts' terms, sent or stored |
+| `POST /v1/accounts/{account}/suspensions/proposal` | clerk | propose suspending a contract, with the sites a decision may name |
+| `POST /v1/accounts/{account}/suspensions/decision` | clerk | decide it; an approval hands the engine an `order@1` |
+| `GET /v1/accounts/{account}/suspensions` | clerk | the decisions and their orders' state per site |
+| `GET /v1/orders` | producer (its engine), clerk | the open `order@1` requests an engine pulls |
 | `POST /v1/accounts/{account}/invitations` | clerk | invite the account's holder; the code is shown once |
 | `GET /v1/accounts/{account}/access` | clerk | who may read the account, with their passkeys, provider logins and pending invitations |
 | `DELETE /v1/accounts/{account}/access/{id}` | clerk | revoke a grant or end a pending invitation |
@@ -75,6 +81,13 @@ names one with `?creditor=` on account and bill routes.
 ## Requests
 
 - Bodies are JSON; an unknown field is refused and named.
+- Every authenticated `POST`, `PUT` and `DELETE` takes an optional `Idempotency-Key` (1 to
+  255 printable ASCII characters). Sent again with the same request, it answers the first
+  answer with `Idempotent-Replayed: true`; while the first runs, `409
+  idempotency_key_in_flight`; with another request, `422 idempotency_key_reused`. Where the
+  body has its own reference (`client_reference`, else `id`), the key must equal it (`400
+  idempotency_key_mismatch`). A key belongs to the token or session that sent it and is
+  remembered 30 days; a server error forgets it, so the request can be sent again.
 - Money is a decimal string (`"27.71"`); a JSON number for money is refused.
 - Dates are `YYYY-MM-DD`; periods are half-open (`end` is the first day after).
 - The request body is at most 16 MiB.
@@ -97,11 +110,11 @@ German. [Refusal codes](@/docs/refusals.md) lists every code.
 
 | Status | When |
 |---|---|
-| 400 | a body that is not JSON |
-| 401 | no or unknown token, without a body; `not_signed_in` or `signin_failed` for a customer |
+| 400 | a body that is not JSON; an `Idempotency-Key` that is malformed or differs from the body's reference |
+| 401 | no or unknown token, without a body; `not_signed_in` or `signin_failed` for a customer; an event without a valid signature |
 | 403 | the body names another creditor, the role may not use the route, or a customer call from another origin |
 | 404 | an unknown bill or delivery, a payment with nothing open, or an account or bill outside a customer's grants |
-| 409 | a stale or used review, a number that is not the next one, a charge reference delivered with other content, a delivery already reported otherwise |
+| 409 | a stale or used review, a number that is not the next one, a charge reference delivered with other content, a delivery already reported otherwise, an event id seen with other content, an `Idempotency-Key` whose first request still runs |
 | 413 | a body or a delivery above its limit |
 | 422 | an invalid field, or any other refusal |
 | 503 | stored commands do not replay to their recorded state, or customer sign-in is not available |

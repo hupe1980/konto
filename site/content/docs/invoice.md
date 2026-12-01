@@ -31,6 +31,22 @@ sequential number [UStG § 14 Abs. 4 Satz 1 Nr. 4]. konto refuses a bill without
 Both are inside the bill's digest, so a changed address is caught by recompute like a
 changed amount.
 
+## Corrections and charges not subject to VAT
+
+- **A correction names the bill it corrects.** When a bill carries a correction of a
+  charge an earlier bill carried, it names that bill by number and issue date: under the
+  heading of the HTML and the PDF („Korrigiert Rechnung R-2026-000012 vom 31.12.2026.“)
+  and in the e-invoice as the preceding invoice reference (BG-3: BT-25, BT-26). The
+  reference is part of the sealed bill and its digest. CII allows one preceding invoice, so
+  a bill correcting several carries the first there, and all of them in UBL and in the
+  documents a person reads.
+- **Charges not subject to VAT stand on their own.** An „Aufstellung nicht steuerbarer
+  Beträge“ carries only category `O` charges, a single VAT breakdown `O` with the reason,
+  no rate on a line and no VAT identifier of seller or buyer [EN 16931 BR-O-02, BR-O-05,
+  BR-O-10]. Without the VAT ID, it names the seller by its register entry (BT-30), which
+  the creditor's profile then needs. It is no invoice of a supply, so the HTML, PDF and
+  notice call it what it is and show „Nicht umsatzsteuerbar“ instead of VAT.
+
 ## The e-invoice
 
 The e-invoice is EN 16931. konto builds it from the same `billing` document it composed

@@ -23,12 +23,17 @@ customer's browser too.
   `recompute` names the first line that differs; „Was hat sich geändert?“ splits every
   change into effects that add up to the cent.
 - **Legal documents.** Seller and buyer per § 14 UStG; XRechnung 3.0 (EN 16931 for
-  households by post) in CII or UBL, validated before it is written; one PDF that is
+  households by post) in CII or UBL, validated before it is written; a correction names the
+  bill it corrects, and fees outside the scope of VAT get their own statement; one PDF that is
   PDF/A-3b, PDF/UA-1 and ZUGFeRD, with a GiroCode for transfers.
 - **Exact money.** Decimals, never floats; VAT derived once per group; payments allocated
   in the order of § 366 BGB; review, then confirm for every booking.
 - **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at
   WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
+- **The stack's account system.** Engines send rated charges, sections, dunning terms,
+  products and order outcomes as signed CloudEvents; konto hands them suspensions that name
+  each site, decided by a person. Every write takes an `Idempotency-Key`, and one Cedar
+  policy decides who may do what.
 - **Passkeys or your own login.** Customers sign in with one tap, or with the login your
   OpenID Connect provider already gives them; share an account read-only with a partner or
   a Betreuer until a date, grant their SEPA mandate and choose e-mail.
@@ -58,7 +63,7 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
 | `crates/konto-stack` | the Open Utility Stack's profiles mapped onto konto's types, and the stack's digest; not published |
-| `services/kontod` | the HTTP service: tenancy, roles, customer sign-in, persistence, inbox, delivery, account screen |
+| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, inbox, events, suspensions, delivery, account screen |
 | `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 | `site/` | the website and documentation (Zola) |

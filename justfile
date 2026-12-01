@@ -188,7 +188,7 @@ test-db:
     trap 'docker rm -f konto-test-pg >/dev/null' EXIT
     port="$(docker port konto-test-pg 5432/tcp | head -1 | sed 's/.*://')"
     until docker exec konto-test-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc
+    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test stack
 
 # Sign-in with a real OpenID Connect provider: Keycloak in a container with konto's realm,
 # driven through its login form (services/kontod/tests/keycloak.rs).

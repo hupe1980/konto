@@ -87,12 +87,20 @@ const answer = (seller: string, description: string): BillAnswer => ({
       due_date: "2027-02-17",
       seller: { name: seller },
       sections: [{ key: "strom", title: "Strom", blocks: [{ id: "b", text: MARKUP }] }],
-      charges: [{ id: "c1", description, period: { start: "2027-01-01", end: "2027-02-01" } }],
+      charges: [
+        {
+          id: "c1",
+          description,
+          period: { start: "2027-01-01", end: "2027-02-01" },
+          vat: { category: "standard" },
+        },
+      ],
     },
     computed: {
       sections: [
         { key: "strom", net: "97.47", lines: [{ charge: "c1", net: "97.47", correction: false }] },
       ],
+      vat_groups: [{ category: "S", rate: "19", base: "97.47", tax: "18.52" }],
       net_total: "97.47",
       vat_total: "18.52",
       gross_total: "115.99",
@@ -113,6 +121,30 @@ describe("the bill", () => {
     expect(container.textContent).toContain(MARKUP);
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByRole("table", { name: "Positionen Strom" })).toBeTruthy();
+  });
+
+  it("names the bills a correction corrects", () => {
+    const corrected = answer("Stadtwerke", "Korrektur Dezember");
+    corrected.bill.request.preceding = [{ number: "R-2026-000012", issue_date: "2026-12-31" }];
+    const { container } = render(
+      <BillView answer={corrected} sources={{ pdf: "p", xml: "x", wasm: "w" }} />,
+    );
+    expect(container.textContent).toContain("Korrigiert Rechnung R-2026-000012 vom 31.12.2026.");
+  });
+
+  it("titles a statement of charges not subject to VAT, without VAT lines", () => {
+    const fee = answer("Stadtwerke", "Mahngebühr");
+    const charge = fee.bill.request.charges[0];
+    if (charge) charge.vat = { category: "out_of_scope" };
+    const { container } = render(
+      <BillView answer={fee} sources={{ pdf: "p", xml: "x", wasm: "w" }} />,
+    );
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+      "Aufstellung nicht steuerbarer Beträge R-2027-000001",
+    );
+    expect(container.textContent).toContain("Nicht umsatzsteuerbar");
+    expect(container.textContent).not.toContain("Umsatzsteuer18");
+    expect(screen.queryByText("Rechnungsbetrag")).toBeNull();
   });
 });
 

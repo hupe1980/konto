@@ -1,0 +1,19 @@
+{
+  "profile": "order@1",
+  "client_reference": "konto:suspend/2026-11-29/acc-77/1",
+  "account": "acc-77",
+  "creditor": "swm",
+  "items": [
+    {
+      "id": "1",
+      "action": "suspend",
+      "product": { "id": "4f6d0e2a-6c1b-4f0e-9d8a-2b7c1d9e3a10" },
+      "suspension": {
+        "earliest": { "date": "2026-12-14", "zone": "Europe/Berlin" },
+        "reviewer": "staff-12",
+        "decided_on": "2026-11-29",
+        "evidence_digest": "sha256:5d41402abc4b2a76b9719d911017c592ae0f0b6c2e3f4a5b6c7d8e9f0a1b2c3d"
+      }
+    }
+  ]
+}

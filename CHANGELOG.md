@@ -1,8 +1,30 @@
 # Changelog
 
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
-may break the API, the HTTP contract or the configuration, and says so here. The database
-schema moves forward by migration and is never edited.
+may break the API, the HTTP contract or the configuration, and says so here.
+
+## 0.4.0
+
+konto is the stack's account system: it takes the engines' signed events and hands them
+suspensions that name each site.
+
+- **Charges not subject to VAT** (`O`, such as a dunning fee) are billed on their own
+  „Aufstellung nicht steuerbarer Beträge“, never beside taxed charges; the seller is named
+  by its register entry (`register` in `KONTO_CREDITORS`). Bill preview, review and confirm
+  take `scope` and answer what is `waiting`.
+- **A correction names the bill it corrects** (BG-3, and „Korrigiert Rechnung … vom …“),
+  must name a delivered charge of the account with the same VAT, and goes on the next bill.
+- **Events:** `POST /v1/events` takes signed CloudEvents of five profiles, each applied
+  once; senders in `KONTO_SENDERS`.
+- **Suspensions:** proposal on the stored terms, a decision naming the sites,
+  `GET /v1/orders` for the engine, its `order@1` outcomes per site.
+- **`Idempotency-Key`** on every authenticated write.
+- **Cedar** decides every route (`services/kontod/policy/konto.cedar`).
+- **Breaking:** `out_of_scope_on_invoice` is `out_of_scope_mixed`; `BillRequest.preceding`
+  and `Seller.register` enter the digest; `assemble` takes the scope and the preceding
+  invoices; `Decision::Approve` names `products`. `POST …/bills/preview` answers
+  `{bill, waiting}`. The schema is one baseline: a database of 0.3 is recreated.
+- `konto-stack` keeps a golden corpus of `bill@1` digests (`tests/golden/corpus.json`).
 
 ## 0.3.0
 

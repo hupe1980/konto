@@ -1,0 +1,62 @@
+// Who may do what in kontod. Everything not permitted here is denied.
+
+// Tenants do not read each other: no caller reaches another creditor's data.
+@id("tenant")
+forbid (principal, action, resource)
+unless { resource.creditor == principal.creditor };
+
+// A clerk: everything for its creditor, except the customer's own pages.
+@id("clerk")
+permit (principal, action, resource)
+when { principal.role == "clerk" }
+unless { action == Konto::Action::"me.use" };
+
+// A producer delivers charges, sections and erasure confirmations, previews a bill
+// request, and pulls its own engine's orders.
+@id("producer")
+permit (principal, action == Konto::Action::"charge.deliver", resource)
+when { principal.role == "producer" };
+
+@id("producer-orders")
+permit (principal, action == Konto::Action::"order.pull", resource is Konto::Engine)
+when { principal.role == "producer" && principal.engine != "" && resource.name == principal.engine };
+
+// A courier sends sealed bills.
+@id("courier")
+permit (
+  principal,
+  action in [Konto::Action::"delivery.send", Konto::Action::"document.read"],
+  resource
+)
+when { principal.role == "courier" };
+
+// The operator's customer site reads accounts and bills; it never writes.
+@id("portal")
+permit (
+  principal,
+  action in [Konto::Action::"accounts.read", Konto::Action::"document.read", Konto::Action::"account.read"],
+  resource
+)
+when { principal.role == "portal" };
+
+// A signed-in customer: their own accounts only, and settings only as the holder.
+@id("customer")
+permit (
+  principal,
+  action in [
+    Konto::Action::"accounts.read",
+    Konto::Action::"document.read",
+    Konto::Action::"settings.use",
+    Konto::Action::"me.use"
+  ],
+  resource
+)
+when { principal.role == "customer" };
+
+@id("customer-account")
+permit (principal, action == Konto::Action::"account.read", resource is Konto::Account)
+when { principal.role == "customer" && principal.accounts.contains(resource.id) };
+
+@id("customer-holder")
+permit (principal, action == Konto::Action::"account.manage", resource is Konto::Account)
+when { principal.role == "customer" && principal.holds.contains(resource.id) };

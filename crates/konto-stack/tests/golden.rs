@@ -1,34 +1,159 @@
-//! The household bill is the stack's `bill@1` example: konto's mapping must produce the
-//! catalogue's document byte for byte, and so its digest.
+//! The golden bills: every case of `golden/corpus.json` is assembled from its inputs,
+//! sealed, mapped to `bill@1` and digested, and every digest must be the recorded one. The
+//! household bill is also the stack's `bill@1` example, byte for byte, and digests to the
+//! umbrella's catalogue.
 
-use konto_bill::{BillRequest, InvoiceNumber, seal};
+use konto_bill::{
+    BillRequest, Buyer, Charge, InvoiceNumber, PrecedingInvoice, Scope, Section, Seller, assemble,
+    seal,
+};
+use konto_core::{AccountId, CreditorId, Period, SectionKey, day};
+use konto_stack::rated::RatedCharge;
 use konto_stack::{Context, digest, document};
 use serde_json::Value;
 
-/// The digest the stack's catalogue records for the example.
-const CATALOGUE: &str = "sha256:29910f2fa36bb69a2f419edfead0be64622d9ae4b4153b5d261c1a0787555e23";
+const CORPUS: &str = include_str!("golden/corpus.json");
 
-fn fixture() -> Value {
+fn household() -> Value {
     serde_json::from_str(include_str!(
         "../../konto-bill/tests/fixtures/household.json"
     ))
     .unwrap()
 }
 
-#[test]
-fn the_household_bill_is_the_stacks_example_and_digests_to_the_catalogue() {
-    let f = fixture();
-    let request: BillRequest = serde_json::from_value(f["request"].clone()).unwrap();
-    let number: InvoiceNumber = serde_json::from_value(f["number"].clone()).unwrap();
-    let previous: InvoiceNumber = serde_json::from_value(f["previous"].clone()).unwrap();
-    let bill = seal(&request, number, Some(&previous)).unwrap();
+/// A vendored input by its file name.
+fn input(name: &str) -> &'static str {
+    match name {
+        "rated-charge@1.example.json" => include_str!("fixtures/rated-charge@1.example.json"),
+        "rated-charge@1.correction.example.json" => {
+            include_str!("fixtures/rated-charge@1.correction.example.json")
+        }
+        "rated-charge@1.not-subject.example.json" => {
+            include_str!("fixtures/rated-charge@1.not-subject.example.json")
+        }
+        "rated-charge@1.reverse-charge.example.json" => {
+            include_str!("fixtures/rated-charge@1.reverse-charge.example.json")
+        }
+        other => panic!("the corpus names {other}, which is not vendored"),
+    }
+}
+
+fn date(v: &Value) -> time::Date {
+    day::parse(v.as_str().unwrap()).unwrap()
+}
+
+/// The digest of every document of a case, in order.
+fn digests(corpus: &Value, case: &Value) -> Vec<String> {
+    let zone = corpus["zone"].as_str().unwrap();
     let context = Context {
-        zone: "Europe/Berlin".into(),
+        zone: zone.into(),
         ..Context::default()
     };
-    let doc = document(&bill, &context).unwrap();
-    let example: Value =
-        serde_json::from_str(include_str!("fixtures/bill@1.household.json")).unwrap();
-    assert_eq!(doc, example, "konto's bill@1 is the stack's example");
-    assert_eq!(digest(&doc).unwrap(), CATALOGUE);
+    let documents = case["documents"].as_array().unwrap();
+    if case["name"] == "household" {
+        let f = household();
+        let request: BillRequest = serde_json::from_value(f["request"].clone()).unwrap();
+        let number: InvoiceNumber = serde_json::from_value(f["number"].clone()).unwrap();
+        let previous: InvoiceNumber = serde_json::from_value(f["previous"].clone()).unwrap();
+        let doc = document(&seal(&request, number, Some(&previous)).unwrap(), &context).unwrap();
+        let example: Value =
+            serde_json::from_str(include_str!("fixtures/bill@1.household.json")).unwrap();
+        assert_eq!(doc, example, "konto's bill@1 is the stack's example");
+        return vec![digest(&doc).unwrap()];
+    }
+    let account = AccountId::new(corpus["account"].as_str().unwrap()).unwrap();
+    let creditor = CreditorId::new(corpus["creditor"].as_str().unwrap()).unwrap();
+    let f = household();
+    let seller: Seller = serde_json::from_value(f["request"]["seller"].clone()).unwrap();
+    let mut buyer: Buyer = serde_json::from_value(f["request"]["buyer"].clone()).unwrap();
+    buyer.vat_id = case["buyer_vat_id"].as_str().map(str::to_owned);
+    let charges: Vec<Charge> = case["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| {
+            let rated: RatedCharge = serde_json::from_str(input(name.as_str().unwrap())).unwrap();
+            rated
+                .to_charge(Some(&account), creditor.clone())
+                .unwrap()
+                .charge
+        })
+        .collect();
+    let sections: Vec<Section> = case["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| Section {
+            key: SectionKey::new(s["key"].as_str().unwrap()).unwrap(),
+            producer: "mako".into(),
+            ordinal: u32::try_from(s["ordinal"].as_u64().unwrap()).unwrap(),
+            title: s["title"].as_str().unwrap().into(),
+            blocks: vec![],
+            facts: vec![],
+            legal_basis: vec![],
+        })
+        .collect();
+    documents
+        .iter()
+        .map(|d| {
+            let number: InvoiceNumber = serde_json::from_value(d["number"].clone()).unwrap();
+            let previous = InvoiceNumber {
+                series: number.series.clone(),
+                sequence: number.sequence - 1,
+            };
+            let period = Period::new(date(&d["period"][0]), date(&d["period"][1])).unwrap();
+            let scope: Scope = serde_json::from_value(d["scope"].clone()).unwrap();
+            let preceding: Vec<PrecedingInvoice> =
+                serde_json::from_value(d.get("preceding").cloned().unwrap_or(Value::Array(vec![])))
+                    .unwrap();
+            let taken: Vec<Charge> = match d.get("charges") {
+                Some(ids) => charges
+                    .iter()
+                    .filter(|c| ids.as_array().unwrap().iter().any(|i| i == c.id.as_str()))
+                    .cloned()
+                    .collect(),
+                None => charges.clone(),
+            };
+            let request = assemble(
+                &account,
+                &creditor,
+                period,
+                date(&d["issue_date"]),
+                date(&d["due_date"]),
+                (&seller, &buyer),
+                &taken,
+                &sections,
+                &[],
+                (scope, &preceding),
+            )
+            .unwrap();
+            let bill = seal(&request, number, Some(&previous)).unwrap();
+            assert_eq!(
+                bill.out_of_scope(),
+                scope == Scope::OutOfScope,
+                "{}: the document's kind",
+                case["name"]
+            );
+            digest(&document(&bill, &context).unwrap()).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn every_golden_bill_reproduces_its_digest() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut wrong = Vec::new();
+    for case in corpus["cases"].as_array().unwrap() {
+        let recorded: Vec<&str> = case["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["digest"].as_str().unwrap())
+            .collect();
+        let made = digests(&corpus, case);
+        if made != recorded {
+            wrong.push(format!("{}: {made:?}", case["name"]));
+        }
+    }
+    assert!(wrong.is_empty(), "digests differ:\n{}", wrong.join("\n"));
 }

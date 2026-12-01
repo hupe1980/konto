@@ -91,7 +91,10 @@ fn the_account_comes_from_the_document_or_the_delivery_and_they_agree() {
 
 #[test]
 fn unusable_documents_are_refused() {
-    let digest = EXAMPLE.replace("sha256:b59a", "md5:b59a");
+    let digest = EXAMPLE.replace(
+        "\"rating_evidence_digest\": \"sha256:",
+        "\"rating_evidence_digest\": \"md5:",
+    );
     assert_eq!(
         map(&digest, Some("VK-1")).unwrap_err().kind,
         RefusalKind::InvalidAmount

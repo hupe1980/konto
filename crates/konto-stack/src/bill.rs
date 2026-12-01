@@ -237,7 +237,8 @@ fn exemption(bill: &Bill, category: &str) -> Option<Value> {
         .iter()
         .find_map(|charge| match (&charge.vat, category) {
             (VatTreatment::Exempt { exemption: e }, "E")
-            | (VatTreatment::ReverseCharge { exemption: e }, "AE") => {
+            | (VatTreatment::ReverseCharge { exemption: e }, "AE")
+            | (VatTreatment::OutOfScope { exemption: e }, "O") => {
                 let mut v = Map::new();
                 if let Some(text) = &e.text {
                     v.insert("text".into(), json!(text));

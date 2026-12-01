@@ -3,7 +3,7 @@
   "info": {
     "title": "kontod",
     "version": "0.0.0",
-    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview), courier (send bills) or portal (read). A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
+    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders), courier (send bills) or portal (read); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
   },
   "paths": {
     "/health": {
@@ -127,6 +127,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ],
         "description": "Roles: clerk."
@@ -177,6 +187,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ],
         "description": "Roles: clerk."
@@ -226,6 +246,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -281,6 +311,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ]
       }
@@ -334,6 +374,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ]
       }
@@ -386,6 +436,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ]
@@ -478,6 +538,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ],
         "description": "Roles: clerk."
@@ -502,6 +572,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -601,6 +681,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ]
       }
@@ -621,6 +711,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -691,6 +791,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -811,6 +921,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -966,7 +1086,19 @@
             }
           }
         },
-        "description": "Roles: producer, clerk. Compute an explicit bill request, for producers checking their section."
+        "description": "Roles: producer, clerk. Compute an explicit bill request, for producers checking their section.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/bills/{number}": {
@@ -1263,7 +1395,19 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/deliveries": {
@@ -1331,6 +1475,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ],
         "responses": {
@@ -1384,6 +1538,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ],
         "responses": {
@@ -1436,6 +1600,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -1560,6 +1734,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ]
       }
@@ -1657,7 +1841,19 @@
             }
           }
         },
-        "description": "Roles: customer (holder)."
+        "description": "Roles: customer (holder).",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/me/delegations/{id}": {
@@ -1693,6 +1889,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -1736,7 +1942,19 @@
             }
           }
         },
-        "description": "Roles: customer."
+        "description": "Roles: customer.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/passkeys/{id}": {
@@ -1772,6 +1990,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           }
         ],
@@ -1815,7 +2043,19 @@
             }
           }
         },
-        "description": "Roles: clerk."
+        "description": "Roles: clerk.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/sections": {
@@ -1858,7 +2098,19 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/signin": {
@@ -2034,7 +2286,19 @@
             "session": []
           }
         ],
-        "description": "Roles: customer."
+        "description": "Roles: customer.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
       }
     },
     "/v1/signin/oidc": {
@@ -2158,9 +2422,311 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
           }
         ],
         "description": "Roles: clerk."
+      }
+    },
+    "/v1/events": {
+      "post": {
+        "summary": "The stack's events, signed: one CloudEvent or a batch of at most 1,000",
+        "description": "Standard Webhooks v1: webhook-id, webhook-timestamp (within 300 s) and webhook-signature, HMAC-SHA256 over id.timestamp.body with a key of a sender in KONTO_SENDERS; no bearer token. Structured mode, application/cloudevents+json or application/cloudevents-batch+json. dataschema names rated-charge, bill-section, collection-terms, product-lifecycle or order (urn:open-utility-stack:<name>:1); dataclassification is required. Each event is applied once per sender, source and id.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "A CloudEvent, or a JSON list of them",
+          "content": {
+            "application/cloudevents+json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "application/cloudevents-batch+json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{events: [{id, source, outcome: applied|replayed|ignored}]}"
+          },
+          "401": {
+            "description": "No valid signature (event_signature)"
+          },
+          "409": {
+            "description": "The same id with other content (event_conflict)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/suspensions": {
+      "get": {
+        "summary": "The account's suspension decisions, newest first, each with its order's state per site",
+        "description": "Roles: clerk.",
+        "responses": {
+          "200": {
+            "description": "{suspensions: [{id, contract, engine, decision, reviewer, reason, decided_on, earliest, evidence, order?: {client_reference, state, state_de, finished, reason_code, reason_de, items: [{id, product, state, state_de, reason_code, reason_de}]}}]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{account}/suspensions/proposal": {
+      "post": {
+        "summary": "Propose suspending a contract on its stored collection terms",
+        "description": "Roles: clerk. terms_missing when the engine sent none.",
+        "responses": {
+          "200": {
+            "description": "{proposal, engine, products: [{id, number, sector, state, energy}], summary_de}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{contract, on, letters?, holidays?, disputes?, monthly_instalment?, expected_annual?}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{account}/suspensions/decision": {
+      "post": {
+        "summary": "Decide a proposal as the caller: approve with reason and sites, or decline",
+        "description": "Roles: clerk. An approval issues one order@1 request with one suspend item per named product; the reason stays in konto.",
+        "responses": {
+          "200": {
+            "description": "{suspension, order?}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{proposal, decision: approve|decline, reason, products, on, letters?, holidays?, disputes?, monthly_instalment?, expected_annual?}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
+      }
+    },
+    "/v1/orders": {
+      "get": {
+        "summary": "Open order@1 requests of an engine, oldest first, at most 500",
+        "description": "Roles: producer (its own engine), clerk (?engine=). An order stays listed until its first outcome event.",
+        "responses": {
+          "200": {
+            "description": "{orders: [order@1 request]}"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     }
   },

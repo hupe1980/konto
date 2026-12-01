@@ -1,7 +1,9 @@
 //! Properties: no proposal unless every condition holds; plans sum exactly; speed.
 
 use konto_collect::*;
-use konto_core::{AccountId, ClaimId, ContractRef, CreditorId, Decimal, ReviewerId, day};
+use konto_core::{
+    AccountId, ClaimId, ContractRef, CreditorId, Decimal, ProductId, ReviewerId, day,
+};
 use proptest::prelude::*;
 use time::Date;
 
@@ -126,9 +128,9 @@ proptest! {
         let proposal = propose(&a, &ContractRef::new("k").unwrap());
         prop_assert_eq!(proposal.is_ok(), oracle(&case, today));
         if let Ok(p) = proposal {
-            let declined = decide(&case, &p, Decision::Decline { reviewer: ReviewerId::new("r").unwrap(), reason: None }, today).unwrap();
+            let declined = decide(&case, &p, Decision::Decline { reviewer: ReviewerId::new("r").unwrap(), reason: None }, today, &[]).unwrap();
             prop_assert!(matches!(declined, Outcome::Declined(_)));
-            let Outcome::Approved { order } = decide(&case, &p, Decision::Approve { reviewer: ReviewerId::new("r").unwrap(), reason: "ok".into() }, today).unwrap() else {
+            let Outcome::Approved { order } = decide(&case, &p, Decision::Approve { reviewer: ReviewerId::new("r").unwrap(), reason: "ok".into(), products: vec![ProductId::new("s").unwrap()] }, today, &[ProductId::new("s").unwrap()]).unwrap() else {
                 return Err(TestCaseError::fail("approval yields an order"));
             };
             prop_assert!(order.earliest() >= p.earliest && order.earliest() > today);

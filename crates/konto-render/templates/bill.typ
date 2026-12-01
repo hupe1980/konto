@@ -43,6 +43,7 @@
   v(0.7cm)
   heading(level: 1, d.heading)
   text(fill: muted, d.meta)
+  for c in d.corrects { par(text(fill: muted, c)) }
   v(0.4cm)
 
   let due = block(width: 100%, inset: 12pt, radius: 4pt, stroke: 1.5pt + accent, {
@@ -118,6 +119,6 @@
 
   v(0.3cm)
   block(breakable: false, text(size: 8pt, fill: muted)[
-    *Nachrechnen:* Diese Rechnung lässt sich aus ihren Positionen auf den Cent nachrechnen; die E-Rechnung (XRechnung) ist in diese Datei eingebettet. Prüfsumme (SHA-256): #text(font: "DejaVu Sans Mono", size: 7pt, d.digest)
+    *Nachrechnen:* Dieser Beleg lässt sich aus seinen Positionen auf den Cent nachrechnen; die elektronische Fassung (EN 16931) ist in diese Datei eingebettet. Prüfsumme (SHA-256): #text(font: "DejaVu Sans Mono", size: 7pt, d.digest)
   ])
 }

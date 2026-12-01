@@ -137,9 +137,14 @@ impl Books {
                     })
             };
             let (kind, reference, text_de) = match kind.as_str() {
-                "bill" => {
+                "bill" | "statement" => {
                     let bill = dim("bill");
-                    let text = format!("Rechnung {}", bill.as_deref().unwrap_or_default());
+                    let title = if kind == "bill" {
+                        "Rechnung"
+                    } else {
+                        "Aufstellung"
+                    };
+                    let text = format!("{title} {}", bill.as_deref().unwrap_or_default());
                     (EntryKind::Bill, bill, text)
                 }
                 "payment" => {

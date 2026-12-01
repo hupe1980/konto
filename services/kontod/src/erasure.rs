@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::access::{hex, random, stamp};
-use crate::auth::{Clerk, Producer, unknown_account};
+use crate::auth::{Producer, Steward, unknown_account};
 use crate::problem::Problem;
 use crate::routes::Body;
 use crate::state::AppState;
@@ -39,7 +39,7 @@ pub(crate) struct EraseBody {
 /// `POST /v1/accounts/{account}/erasure`: erase, and answer the `erasure@1` to emit.
 pub(crate) async fn erase(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path(account): Path<AccountId>,
     Body(body): Body<EraseBody>,
 ) -> Result<(StatusCode, Json<Value>), Problem> {
@@ -155,7 +155,7 @@ pub(crate) async fn confirm(
 /// `GET /v1/erasures/{id}`: the erasure and the confirmations received.
 pub(crate) async fn read(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, Problem> {
     let (doc, confirmations) = state

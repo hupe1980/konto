@@ -89,6 +89,7 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
         sections,
         charges,
         payments: vec![],
+        preceding: vec![],
     };
     let previous = InvoiceNumber {
         series: "R".into(),

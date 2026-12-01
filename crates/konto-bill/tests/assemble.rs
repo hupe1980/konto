@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use konto_bill::{InvoiceNumber, assemble, preview, seal};
+use konto_bill::{InvoiceNumber, Scope, assemble, preview, seal};
 use konto_core::RefusalKind;
 
 #[test]
@@ -34,6 +34,7 @@ fn the_household_assembles_to_the_household_bill() {
         &charges,
         &r.sections,
         &r.payments,
+        (Scope::Taxed, &[]),
     )
     .unwrap();
     assert_eq!(assembled.charges.len(), 5, "the February charge waits");
@@ -58,10 +59,10 @@ fn the_household_assembles_to_the_household_bill() {
 }
 
 #[test]
-fn nothing_in_the_period_or_a_missing_section_is_refused() {
+fn a_correction_of_an_earlier_period_goes_on_the_next_bill() {
     let r = household();
     let feb = period("2027-02-01", "2027-03-01");
-    let empty = assemble(
+    let next = assemble(
         &r.account,
         &r.creditor,
         feb,
@@ -71,6 +72,36 @@ fn nothing_in_the_period_or_a_missing_section_is_refused() {
         &r.charges,
         &r.sections,
         &[],
+        (Scope::Taxed, &[]),
+    )
+    .unwrap();
+    assert!(
+        next.charges.iter().all(konto_bill::Charge::is_correction) && !next.charges.is_empty(),
+        "February takes the late correction, not January's charges"
+    );
+}
+
+#[test]
+fn nothing_in_the_period_or_a_missing_section_is_refused() {
+    let r = household();
+    let feb = period("2027-02-01", "2027-03-01");
+    let regular: Vec<_> = r
+        .charges
+        .iter()
+        .filter(|c| !c.is_correction())
+        .cloned()
+        .collect();
+    let empty = assemble(
+        &r.account,
+        &r.creditor,
+        feb,
+        r.issue_date,
+        r.due_date,
+        (&r.seller, &r.buyer),
+        &regular,
+        &r.sections,
+        &[],
+        (Scope::Taxed, &[]),
     )
     .unwrap_err();
     assert_eq!(empty.kind, RefusalKind::EmptySection);
@@ -87,6 +118,7 @@ fn nothing_in_the_period_or_a_missing_section_is_refused() {
         &charges,
         &r.sections[..1],
         &[],
+        (Scope::Taxed, &[]),
     )
     .unwrap_err();
     assert_eq!(
@@ -115,6 +147,7 @@ fn only_payments_before_the_end_count() {
         &charges,
         &r.sections,
         &payments,
+        (Scope::Taxed, &[]),
     )
     .unwrap();
     assert_eq!(assembled.payments.len(), 2);

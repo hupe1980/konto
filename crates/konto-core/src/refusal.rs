@@ -29,8 +29,8 @@ pub enum RefusalKind {
     ChargeOutsidePeriod,
     /// The due date lies before the issue date.
     DueBeforeIssue,
-    /// A claim outside the scope of VAT belongs on a fee notice, not an invoice.
-    OutOfScopeOnInvoice,
+    /// A charge not subject to VAT shares a document with taxed charges.
+    OutOfScopeMixed,
     /// A VAT treatment or an amount is not valid for an invoice.
     InvalidAmount,
     /// A document exceeds the per-document limits.
@@ -104,11 +104,37 @@ pub enum RefusalKind {
     DirectDebitUnavailable,
     /// A session with accounts at several creditors names none on an account or bill route.
     CreditorRequired,
+    /// A correction names a charge konto never received for this account.
+    CorrectionUnknown,
+    /// A correction has another VAT category or rate than the charge it corrects.
+    CorrectionVatChanged,
+    /// An event without a valid webhook signature of a configured sender.
+    EventSignature,
+    /// An event whose envelope or data the profile does not allow.
+    EventInvalid,
+    /// An event id seen before from the same sender and source, with other content.
+    EventConflict,
+    /// An event of a profile konto does not consume.
+    ProfileNotConsumed,
+    /// No collection terms are stored for the contract.
+    TermsMissing,
+    /// A product that is not active, not at the account, or of another engine.
+    ProductNotEligible,
+    /// An approved suspension names no product.
+    ProductsRequired,
+    /// An `Idempotency-Key` that is empty, too long or not printable ASCII.
+    IdempotencyKeyInvalid,
+    /// An `Idempotency-Key` that differs from the body's own reference.
+    IdempotencyKeyMismatch,
+    /// An `Idempotency-Key` used before for another request.
+    IdempotencyKeyReused,
+    /// An `Idempotency-Key` whose first request is still running.
+    IdempotencyKeyInFlight,
 }
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 60] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -119,7 +145,7 @@ impl RefusalKind {
         Self::EmptySection,
         Self::ChargeOutsidePeriod,
         Self::DueBeforeIssue,
-        Self::OutOfScopeOnInvoice,
+        Self::OutOfScopeMixed,
         Self::InvalidAmount,
         Self::TooLarge,
         Self::Overflow,
@@ -156,6 +182,19 @@ impl RefusalKind {
         Self::ConsentMissing,
         Self::DirectDebitUnavailable,
         Self::CreditorRequired,
+        Self::CorrectionUnknown,
+        Self::CorrectionVatChanged,
+        Self::EventSignature,
+        Self::EventInvalid,
+        Self::EventConflict,
+        Self::ProfileNotConsumed,
+        Self::TermsMissing,
+        Self::ProductNotEligible,
+        Self::ProductsRequired,
+        Self::IdempotencyKeyInvalid,
+        Self::IdempotencyKeyMismatch,
+        Self::IdempotencyKeyReused,
+        Self::IdempotencyKeyInFlight,
     ];
 
     /// The stable code, as serialised.
@@ -172,7 +211,7 @@ impl RefusalKind {
             Self::EmptySection => "empty_section",
             Self::ChargeOutsidePeriod => "charge_outside_period",
             Self::DueBeforeIssue => "due_before_issue",
-            Self::OutOfScopeOnInvoice => "out_of_scope_on_invoice",
+            Self::OutOfScopeMixed => "out_of_scope_mixed",
             Self::InvalidAmount => "invalid_amount",
             Self::TooLarge => "too_large",
             Self::Overflow => "overflow",
@@ -209,11 +248,25 @@ impl RefusalKind {
             Self::ConsentMissing => "consent_missing",
             Self::DirectDebitUnavailable => "direct_debit_unavailable",
             Self::CreditorRequired => "creditor_required",
+            Self::CorrectionUnknown => "correction_unknown",
+            Self::CorrectionVatChanged => "correction_vat_changed",
+            Self::EventSignature => "event_signature",
+            Self::EventInvalid => "event_invalid",
+            Self::EventConflict => "event_conflict",
+            Self::ProfileNotConsumed => "profile_not_consumed",
+            Self::TermsMissing => "terms_missing",
+            Self::ProductNotEligible => "product_not_eligible",
+            Self::ProductsRequired => "products_required",
+            Self::IdempotencyKeyInvalid => "idempotency_key_invalid",
+            Self::IdempotencyKeyMismatch => "idempotency_key_mismatch",
+            Self::IdempotencyKeyReused => "idempotency_key_reused",
+            Self::IdempotencyKeyInFlight => "idempotency_key_in_flight",
         }
     }
 
     /// What a clerk does about it, in German.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one hint per refusal kind")]
     pub const fn hint_de(self) -> &'static str {
         match self {
             Self::InvalidId => "Kennung prüfen: 1 bis 128 Zeichen, keine Steuerzeichen.",
@@ -230,8 +283,8 @@ impl RefusalKind {
                 "Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen."
             }
             Self::DueBeforeIssue => "Das Fälligkeitsdatum auf oder nach das Rechnungsdatum legen.",
-            Self::OutOfScopeOnInvoice => {
-                "Nicht umsatzsteuerbare Gebühren auf einen eigenen Gebührenbescheid setzen."
+            Self::OutOfScopeMixed => {
+                "Nicht umsatzsteuerbare Positionen auf einer eigenen Aufstellung abrechnen."
             }
             Self::InvalidAmount => {
                 "Betrag oder Umsatzsteuer beim Erzeuger prüfen lassen und neu bewerten."
@@ -304,6 +357,43 @@ impl RefusalKind {
             }
             Self::CreditorRequired => {
                 "Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie."
+            }
+            Self::CorrectionUnknown => {
+                "Die Korrektur muss eine gelieferte Position desselben Vertragskontos nennen."
+            }
+            Self::CorrectionVatChanged => {
+                "Die Korrektur mit Steuerkategorie und Steuersatz der korrigierten Position liefern."
+            }
+            Self::EventSignature => {
+                "Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen."
+            }
+            Self::EventInvalid => "Das Ereignis nach dem Profil im dataschema korrigieren.",
+            Self::EventConflict => {
+                "Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet."
+            }
+            Self::ProfileNotConsumed => {
+                "Dieses Profil nicht an konto senden; konto liest es nicht."
+            }
+            Self::TermsMissing => {
+                "Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben."
+            }
+            Self::ProductNotEligible => {
+                "Nur aktive Produkte dieses Vertragskontos und Erzeugers zur Sperrung nennen."
+            }
+            Self::ProductsRequired => {
+                "Bei der Freigabe die zu sperrenden Standorte (Produkte) nennen."
+            }
+            Self::IdempotencyKeyInvalid => {
+                "Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden."
+            }
+            Self::IdempotencyKeyMismatch => {
+                "Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen."
+            }
+            Self::IdempotencyKeyReused => {
+                "Für eine andere Anfrage einen neuen Idempotency-Key verwenden."
+            }
+            Self::IdempotencyKeyInFlight => {
+                "Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch."
             }
         }
     }

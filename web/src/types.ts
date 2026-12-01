@@ -37,6 +37,8 @@ export type Overview = {
   open: Open;
   last_bill: {
     number: string;
+    /** „Rechnung“, or „Aufstellung nicht steuerbarer Beträge“. */
+    title_de: string;
     issue_date: string;
     due_date: string;
     gross: string;
@@ -58,7 +60,9 @@ export type Bill = {
     due_date: string;
     seller: { name: string };
     sections: { key: string; title: string; blocks: { id: string; text: string }[] }[];
-    charges: { id: string; description: string; period: Period }[];
+    charges: { id: string; description: string; period: Period; vat: { category: string } }[];
+    /** The earlier bills whose charges this one corrects. */
+    preceding?: { number: string; issue_date: string }[];
   };
   computed: {
     sections: {
@@ -66,6 +70,7 @@ export type Bill = {
       net: string;
       lines: { charge: string; net: string; correction: boolean }[];
     }[];
+    vat_groups: { category: string; rate: string; base: string; tax: string }[];
     net_total: string;
     vat_total: string;
     gross_total: string;
@@ -116,6 +121,12 @@ export type Settings = {
   direct_debit_offered: boolean;
   mandate_text: string;
 };
+
+/** Whether the document states charges not subject to VAT only: then it is no invoice but a
+ * statement of those charges. */
+export function outOfScope(bill: Bill): boolean {
+  return bill.request.charges.every((c) => c.vat.category === "out_of_scope");
+}
 
 /** `R-2027-000001`, as konto prints a bill number. */
 export function billNumber(bill: Bill): string {

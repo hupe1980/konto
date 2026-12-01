@@ -205,6 +205,9 @@ pub fn html(bill: &Bill, change: Option<&Variance>) -> String {
         r#"<h1>{heading}</h1><p class="meta">{}</p>"#,
         escape(&v.meta)
     );
+    for corrects in &v.corrects {
+        let _ = write!(out, r#"<p class="meta">{}</p>"#, escape(corrects));
+    }
     out.push_str(&due_block(&v));
     if let Some(change) = &v.change {
         let _ = write!(
@@ -217,7 +220,7 @@ pub fn html(bill: &Bill, change: Option<&Variance>) -> String {
     out.push_str(&totals_html(&v));
     let _ = write!(
         out,
-        "<footer><p><strong>Nachrechnen:</strong> Diese Rechnung lässt sich aus ihren Positionen auf den Cent nachrechnen. Prüfsumme <code>{}</code> (SHA-256).</p><p>{}</p><p>{}</p></footer></main></body></html>",
+        "<footer><p><strong>Nachrechnen:</strong> Dieser Beleg lässt sich aus ihren Positionen auf den Cent nachrechnen. Prüfsumme <code>{}</code> (SHA-256).</p><p>{}</p><p>{}</p></footer></main></body></html>",
         escape(&v.digest),
         escape(&v.contact),
         escape(&v.legal)

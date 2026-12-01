@@ -41,6 +41,7 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::ForeignOrigin
         | RefusalKind::ReauthRequired => StatusCode::FORBIDDEN,
         RefusalKind::NotSignedIn
+        | RefusalKind::EventSignature
         | RefusalKind::SigninFailed
         | RefusalKind::SigninCancelled
         | RefusalKind::SigninUnlinked => StatusCode::UNAUTHORIZED,
@@ -49,7 +50,12 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::ReviewAlreadyUsed
         | RefusalKind::NumberNotNext
         | RefusalKind::DuplicateId
-        | RefusalKind::DeliverySettled => StatusCode::CONFLICT,
+        | RefusalKind::DeliverySettled
+        | RefusalKind::EventConflict
+        | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
+        RefusalKind::IdempotencyKeyInvalid | RefusalKind::IdempotencyKeyMismatch => {
+            StatusCode::BAD_REQUEST
+        }
         RefusalKind::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         RefusalKind::IntegrityFailure | RefusalKind::SigninUnavailable => {
             StatusCode::SERVICE_UNAVAILABLE

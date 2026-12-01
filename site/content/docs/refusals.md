@@ -35,7 +35,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `empty_section` | 422 | A section was supplied without a charge. | Den Abschnitt ohne Position weglassen. |
 | `charge_outside_period` | 422 | A regular charge lies outside the bill period. | Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen. |
 | `due_before_issue` | 422 | The due date lies before the issue date. | Das Fälligkeitsdatum auf oder nach das Rechnungsdatum legen. |
-| `out_of_scope_on_invoice` | 422 | A claim outside the scope of VAT belongs on a fee notice, not an invoice. | Nicht umsatzsteuerbare Gebühren auf einen eigenen Gebührenbescheid setzen. |
+| `out_of_scope_mixed` | 422 | A charge not subject to VAT shares a document with taxed charges. | Nicht umsatzsteuerbare Positionen auf einer eigenen Aufstellung abrechnen. |
 | `invalid_amount` | 422 | A VAT treatment or an amount is not valid for an invoice. | Betrag oder Umsatzsteuer beim Erzeuger prüfen lassen und neu bewerten. |
 | `too_large` | 413 | A document exceeds the per-document limits. | Die Rechnung auf mehrere Rechnungen oder Zeiträume aufteilen. |
 | `overflow` | 422 | An amount left the range exact arithmetic can hold. | Die Beträge beim Erzeuger prüfen lassen: Sie sind unplausibel groß. |
@@ -72,6 +72,19 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `consent_missing` | 422 | An agreement the change needs, to the mandate text or to bills by e-mail, was not given. | Die Zustimmung erteilen, um fortzufahren. |
 | `direct_debit_unavailable` | 422 | Direct debit needs the creditor's Gläubiger-ID, which is not configured. | Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens. |
 | `creditor_required` | 422 | A session with accounts at several creditors names none on an account or bill route. | Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie. |
+| `correction_unknown` | 422 | A correction names a charge konto never received for this account. | Die Korrektur muss eine gelieferte Position desselben Vertragskontos nennen. |
+| `correction_vat_changed` | 422 | A correction has another VAT category or rate than the charge it corrects. | Die Korrektur mit Steuerkategorie und Steuersatz der korrigierten Position liefern. |
+| `event_signature` | 401 | An event without a valid webhook signature of a configured sender. | Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen. |
+| `event_invalid` | 422 | An event whose envelope or data the profile does not allow. | Das Ereignis nach dem Profil im dataschema korrigieren. |
+| `event_conflict` | 409 | An event id seen before from the same sender and source, with other content. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
+| `profile_not_consumed` | 422 | An event of a profile konto does not consume. | Dieses Profil nicht an konto senden; konto liest es nicht. |
+| `terms_missing` | 422 | No collection terms are stored for the contract. | Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben. |
+| `product_not_eligible` | 422 | A product that is not active, not at the account, or of another engine. | Nur aktive Produkte dieses Vertragskontos und Erzeugers zur Sperrung nennen. |
+| `products_required` | 422 | An approved suspension names no product. | Bei der Freigabe die zu sperrenden Standorte (Produkte) nennen. |
+| `idempotency_key_invalid` | 400 | An `Idempotency-Key` that is empty, too long or not printable ASCII. | Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden. |
+| `idempotency_key_mismatch` | 400 | An `Idempotency-Key` that differs from the body's own reference. | Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen. |
+| `idempotency_key_reused` | 422 | An `Idempotency-Key` used before for another request. | Für eine andere Anfrage einen neuen Idempotency-Key verwenden. |
+| `idempotency_key_in_flight` | 409 | An `Idempotency-Key` whose first request is still running. | Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch. |
 
 kontod also answers without a refusal code in four cases: `400 bad_request` for a body
 that is not JSON, `422 unprocessable_body` for an unknown or invalid field (named in the

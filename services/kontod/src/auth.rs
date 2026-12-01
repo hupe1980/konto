@@ -9,19 +9,26 @@ use axum::http::request::Parts;
 use konto_core::{AccountId, CreditorId, Digest, Refusal, RefusalKind};
 
 use crate::config::Role;
-
+use crate::policy::{Action, Policy, Resource};
 use crate::problem::Problem;
 use crate::state::AppState;
 
-/// Who is calling: the tenant and the actor, from the token only.
+/// Who is calling: the tenant and the actor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caller {
-    /// The creditor whose books the caller may use.
+    /// The creditor the request acts for: the one it names with `?creditor=`, else the
+    /// caller's own. The policy decides whether the caller may act there; every handler
+    /// reads and writes this creditor's data only.
     pub creditor: CreditorId,
+    /// The creditor the credential belongs to: the token's, or the creditor of a session's
+    /// current grants.
+    pub home: CreditorId,
     /// Who acts, recorded with every confirmed review.
     pub actor: String,
     /// What the caller may do.
     pub role: Role,
+    /// The engine a producer token speaks for.
+    pub engine: Option<String>,
     /// A signed-in customer's scope; `None` for a token, which reaches every account.
     pub customer: Option<Customer>,
 }
@@ -69,26 +76,55 @@ pub struct Access {
 pub const SESSION_COOKIE: &str = "__Host-konto";
 
 impl Caller {
-    /// Whether the caller may read `account`: any account for a token, a granted one for
-    /// a customer.
+    /// Whether the policy lets the caller read `account`.
     #[must_use]
-    pub fn reads(&self, account: &AccountId) -> bool {
-        self.customer
-            .as_ref()
-            .is_none_or(|c| c.grants.iter().any(|g| &g.account == account))
+    pub fn reads(&self, policy: &Policy, account: &AccountId) -> bool {
+        policy.allows(
+            self,
+            Action::AccountRead,
+            Resource::Account {
+                creditor: self.creditor.as_str(),
+                id: account.as_str(),
+            },
+        )
     }
 
-    /// Refuse an account the caller may not read exactly as an unknown one.
+    /// Refuse an account the caller may not read: a customer gets the answer for an unknown
+    /// account, so it learns nothing about others' accounts.
     ///
     /// # Errors
     ///
-    /// [`Problem::NotFound`] outside the caller's scope.
-    pub fn scope(&self, account: &AccountId) -> Result<(), Problem> {
+    /// [`Problem::NotFound`] outside a customer's scope, `role_forbidden` for a token.
+    pub fn scope(&self, policy: &Policy, account: &AccountId) -> Result<(), Problem> {
         self.chosen()?;
-        if self.reads(account) {
+        if self.reads(policy, account) {
+            Ok(())
+        } else if self.customer.is_some() {
+            Err(unknown_account(account))
+        } else {
+            Err(self.forbidden())
+        }
+    }
+
+    /// Refuse unless the policy lets the caller manage `account`'s payment and delivery: a
+    /// clerk, or the account's holder. A delegate reads the account but not its settings.
+    ///
+    /// # Errors
+    ///
+    /// As [`Caller::scope`]; `role_forbidden` for a delegate.
+    pub fn manages(&self, policy: &Policy, account: &AccountId) -> Result<(), Problem> {
+        self.scope(policy, account)?;
+        let resource = Resource::Account {
+            creditor: self.creditor.as_str(),
+            id: account.as_str(),
+        };
+        if policy.allows(self, Action::AccountManage, resource) {
             Ok(())
         } else {
-            Err(unknown_account(account))
+            Err(Problem::Refused(Refusal::new(
+                RefusalKind::RoleForbidden,
+                "Zahlung und Rechnungsversand ändert nur der Kontoinhaber.",
+            )))
         }
     }
 
@@ -107,35 +143,53 @@ impl Caller {
         Ok(())
     }
 
-    /// Refuse unless the caller is a clerk.
+    /// Refuse unless the policy lets the caller do `action` at the creditor it addresses.
     ///
     /// # Errors
     ///
-    /// [`RefusalKind::RoleForbidden`] for a producer or courier.
-    pub fn clerk(&self) -> Result<(), Problem> {
-        self.one_of(&[Role::Clerk])
+    /// For another creditor than the caller's own, the answer for one that does not exist;
+    /// else [`RefusalKind::RoleForbidden`], naming what the caller's role may do.
+    pub fn may(&self, policy: &Policy, action: Action) -> Result<(), Problem> {
+        if policy.allows(self, action, Resource::Creditor(self.creditor.as_str())) {
+            Ok(())
+        } else if self.creditor == self.home {
+            Err(self.forbidden())
+        } else {
+            Err(Problem::NotFound("Kein solcher Gläubiger.".into()))
+        }
     }
 
-    /// Refuse unless the caller has one of `roles`.
+    /// Refuse unless the policy lets the caller pull `engine`'s orders.
     ///
     /// # Errors
     ///
-    /// [`RefusalKind::RoleForbidden`], naming what the caller's role may do.
-    pub fn one_of(&self, roles: &[Role]) -> Result<(), Problem> {
-        if roles.contains(&self.role) {
-            return Ok(());
+    /// [`RefusalKind::RoleForbidden`].
+    pub fn pulls(&self, policy: &Policy, engine: &str) -> Result<(), Problem> {
+        let resource = Resource::Engine {
+            creditor: self.creditor.as_str(),
+            name: engine,
+        };
+        if policy.allows(self, Action::OrderPull, resource) {
+            Ok(())
+        } else {
+            Err(self.forbidden())
         }
+    }
+
+    /// The refusal for a step the caller's role may not take.
+    #[must_use]
+    pub fn forbidden(&self) -> Problem {
         let may = match self.role {
             Role::Clerk => "alles",
-            Role::Producer => "nur Positionen und Abschnitte liefern",
+            Role::Producer => "nur Positionen, Abschnitte und die Aufträge seines Erzeugers",
             Role::Courier => "nur Rechnungen zustellen",
             Role::Portal => "nur lesen",
             Role::Customer => "nur die eigenen Konten lesen und teilen",
         };
-        Err(Problem::Refused(Refusal::new(
+        Problem::Refused(Refusal::new(
             RefusalKind::RoleForbidden,
             format!("Der Zugang {} darf {may}.", self.actor),
-        )))
+        ))
     }
 }
 
@@ -158,8 +212,10 @@ impl AppState {
             if equal(hash, &presented) && found.is_none() {
                 found = Some(Caller {
                     creditor: entry.creditor.clone(),
+                    home: entry.creditor.clone(),
                     actor: entry.actor.clone(),
                     role: entry.role,
+                    engine: entry.engine.clone(),
                     customer: None,
                 });
             }
@@ -245,10 +301,12 @@ impl Caller {
         let named = presented.creditor;
         match presented.credential {
             Credential::Token(token) => {
-                let caller = state.caller(&token).ok_or(Problem::Unauthorized)?;
-                // A token acts for its creditor only; naming another reaches nothing.
-                if named.is_some_and(|n| n != caller.creditor.as_str()) {
-                    return Err(Problem::NotFound("Kein solcher Gläubiger.".into()));
+                let mut caller = state.caller(&token).ok_or(Problem::Unauthorized)?;
+                // The named creditor is what the request addresses; the policy's tenant rule
+                // refuses it unless it is the token's own.
+                if let Some(named) = named {
+                    caller.creditor = CreditorId::new(named)
+                        .map_err(|_| Problem::NotFound("Kein solcher Gläubiger.".into()))?;
                 }
                 Ok(caller)
             }
@@ -285,10 +343,10 @@ impl FromRequestParts<AppState> for Caller {
     }
 }
 
-/// A caller extracted with its role checked before the body is read, so a caller learns
-/// nothing about the body rules of a route its role may not use.
-macro_rules! role_extractor {
-    ($(#[$doc:meta])* $name:ident: $($role:ident),+) => {
+/// A caller extracted with the policy asked before the body is read, so a caller learns
+/// nothing about the body rules of a route it may not use.
+macro_rules! action_extractor {
+    ($(#[$doc:meta])* $name:ident: $action:ident) => {
         $(#[$doc])*
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub struct $name(pub Caller);
@@ -300,10 +358,11 @@ macro_rules! role_extractor {
                 parts: &mut Parts,
                 state: &AppState,
             ) -> impl Future<Output = Result<Self, Problem>> + Send {
+                let state = state.clone();
                 let caller = Caller::from_presented(presented(parts), state.clone());
                 async move {
                     let caller = caller.await?;
-                    caller.one_of(&[$(Role::$role),+])?;
+                    caller.may(&state.policy, Action::$action)?;
                     Ok(Self(caller))
                 }
             }
@@ -311,31 +370,43 @@ macro_rules! role_extractor {
     };
 }
 
-role_extractor!(
-    /// A clerk: everything for its creditor.
-    Clerk: Clerk
+action_extractor!(
+    /// Delivers charges, sections and erasure confirmations, and previews a bill request.
+    Producer: ChargeDeliver
 );
-role_extractor!(
-    /// Delivers charges and sections: a producer, or a clerk.
-    Producer: Producer, Clerk
+action_extractor!(
+    /// Assembles, reviews and seals an account's bill.
+    Sealer: BillSeal
 );
-role_extractor!(
-    /// Sends bills: a courier, or a clerk.
-    Courier: Courier, Clerk
+action_extractor!(
+    /// Books: payments, allocations, holders, requeued deliveries.
+    Ledger: LedgerWrite
 );
-role_extractor!(
-    /// Reads an account and its bills: the portal, a clerk, or a customer in scope.
-    Reader: Portal, Clerk, Customer
+action_extractor!(
+    /// Collections: assessments, proposals and decisions on suspensions.
+    Collector: CollectionsDecide
 );
-role_extractor!(
-    /// Fetches a bill's documents: a clerk, a courier, the portal, or a customer in scope.
-    Documents: Clerk, Courier, Portal, Customer
+action_extractor!(
+    /// Customer access: invitations, grants, passkeys, logins, erasure.
+    Steward: AccessManage
 );
-role_extractor!(
+action_extractor!(
+    /// Sends bills: lists deliveries and reports them.
+    Courier: DeliverySend
+);
+action_extractor!(
+    /// Reads accounts and bills; an account route also asks [`Caller::scope`].
+    Reader: AccountsRead
+);
+action_extractor!(
+    /// Fetches a bill's PDF or e-invoice.
+    Documents: DocumentRead
+);
+action_extractor!(
     /// A signed-in customer, about their own access.
-    Person: Customer
+    Person: MeUse
 );
-role_extractor!(
-    /// Payment and delivery settings: a clerk, or a customer (who must hold the account).
-    Settings: Clerk, Customer
+action_extractor!(
+    /// Payment and delivery settings; the route also asks [`Caller::manages`].
+    Settings: SettingsUse
 );

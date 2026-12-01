@@ -57,6 +57,11 @@ ignore = [
   { id = "RUSTSEC-2024-0436", reason = "paste is a proc-macro via biblatex; compile time only" },
   { id = "RUSTSEC-2026-0206", reason = "rustybuzz via krilla; shapes the bundled fonts only" },
   { id = "RUSTSEC-2026-0192", reason = "ttf-parser via krilla; parses the bundled fonts only" },
+  # cedar-policy 4.15 enables cedar-policy-core's default features, so chrono comes along
+  # even without cedar-policy's own defaults. Unmaintained, no vulnerability; konto's
+  # schema declares no datetime extension, so no policy reaches it. Looked at again on
+  # 2027-03-01 or with the next cedar-policy release.
+  { id = "RUSTSEC-2026-0543", reason = "chrono via cedar-policy-core's default features; konto's policies use no datetime" },
 ]
 
 [sources]

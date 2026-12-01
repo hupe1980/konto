@@ -38,6 +38,108 @@ pub struct TokenEntry {
     /// What the token may do; `clerk` when absent.
     #[serde(default)]
     pub role: Role,
+    /// The engine a producer token speaks for (`mako`); it pulls that engine's orders.
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+/// One configured event sender: an engine's webhook, its tenant and its signing keys.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SenderEntry {
+    /// The sender's name in konto's records.
+    pub name: String,
+    /// The creditor whose data its events are.
+    pub creditor: CreditorId,
+    /// The engine it is (`mako`): the producer named in its terms and its products' engine.
+    pub engine: String,
+    /// The prefix every event `source` starts with, naming the tenant:
+    /// `https://estate.example/tenants/swm/mako`.
+    pub source: String,
+    /// One or two Standard Webhooks keys (`whsec_` and base64), two while rotating.
+    pub keys: Vec<String>,
+}
+
+/// A sender with its keys decoded.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Sender {
+    /// The name.
+    pub name: String,
+    /// The creditor.
+    pub creditor: CreditorId,
+    /// The engine.
+    pub engine: String,
+    /// The source prefix.
+    pub source: String,
+    /// The decoded keys, 24 to 64 bytes each.
+    pub keys: Vec<Vec<u8>>,
+}
+
+impl fmt::Debug for Sender {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sender")
+            .field("name", &self.name)
+            .field("creditor", &self.creditor)
+            .field("engine", &self.engine)
+            .field("source", &self.source)
+            .field("keys", &format_args!("<{} redacted>", self.keys.len()))
+            .finish()
+    }
+}
+
+/// A lower-case name: `[a-z][a-z0-9-]*`, at most 64 characters.
+fn plain_name(name: &str) -> bool {
+    name.len() <= 64
+        && name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+impl Sender {
+    fn checked(entry: SenderEntry) -> Result<Self, ConfigError> {
+        let wrong = |why: String| ConfigError(format!("KONTO_SENDERS, {}: {why}", entry.name));
+        if !plain_name(&entry.name) || !plain_name(&entry.engine) {
+            return Err(wrong(
+                "Name und Erzeuger sind kleingeschrieben: a-z, 0-9 und Bindestrich.".into(),
+            ));
+        }
+        let url = webauthn_rs::prelude::Url::parse(&entry.source)
+            .map_err(|_| wrong("source ist keine URL.".into()))?;
+        if !secure_url(&url) || url.query().is_some() || url.fragment().is_some() {
+            return Err(wrong(
+                "source ist eine https-Adresse (http nur für diesen Rechner) ohne Abfrage.".into(),
+            ));
+        }
+        if entry.keys.is_empty() || entry.keys.len() > 2 {
+            return Err(wrong("ein oder zwei Schlüssel (zwei beim Wechsel).".into()));
+        }
+        let keys = entry
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                use base64::Engine as _;
+                k.strip_prefix("whsec_")
+                    .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+                    .filter(|bytes| (24..=64).contains(&bytes.len()))
+                    // The key itself is never printed.
+                    .ok_or_else(|| {
+                        wrong(format!(
+                            "Schlüssel {} ist kein whsec_-Schlüssel von 24 bis 64 Byte.",
+                            i + 1
+                        ))
+                    })
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            name: entry.name,
+            creditor: entry.creditor,
+            engine: entry.engine,
+            source: entry.source,
+            keys,
+        })
+    }
 }
 
 /// The service's configuration.
@@ -61,6 +163,8 @@ pub struct Config {
     /// `KONTO_PUBLIC_URL`: where the contract engines reach kontod, such as
     /// `https://konto.example`; erasures then name where engines confirm.
     pub public_url: Option<String>,
+    /// `KONTO_SENDERS`: the engines whose signed events the inbox accepts.
+    pub senders: Vec<Sender>,
 }
 
 /// Where customers sign in: the page origin their passkeys are bound to.
@@ -251,6 +355,7 @@ impl fmt::Debug for Config {
             .field("sellers", &self.sellers.len())
             .field("signin", &self.signin.as_ref().map(|s| s.origin.as_str()))
             .field("oidc", &self.signin.as_ref().and_then(|s| s.oidc.as_ref()))
+            .field("senders", &self.senders)
             .finish_non_exhaustive()
     }
 }
@@ -346,6 +451,16 @@ impl Config {
                 missing.creditor
             )));
         }
+        if let Some((_, t)) = tokens
+            .iter()
+            .find(|(_, t)| t.engine.as_deref().is_some_and(|e| !plain_name(e)))
+        {
+            return Err(ConfigError(format!(
+                "Der Zugang {} nennt keinen gültigen Erzeuger (a-z, 0-9, Bindestrich).",
+                t.actor
+            )));
+        }
+        let senders = Self::senders(get("KONTO_SENDERS"), &sellers)?;
         Ok(Self {
             database_url,
             bind,
@@ -355,7 +470,43 @@ impl Config {
             sellers,
             signin,
             public_url: get("KONTO_PUBLIC_URL").map(|u| u.trim().trim_end_matches('/').to_owned()),
+            senders,
         })
+    }
+
+    fn senders(
+        text: Option<&str>,
+        sellers: &BTreeMap<CreditorId, Seller>,
+    ) -> Result<Vec<Sender>, ConfigError> {
+        let Some(text) = text else {
+            return Ok(Vec::new());
+        };
+        // serde's message names the field, never the value: a key does not reach the log.
+        let entries: Vec<SenderEntry> = serde_json::from_str(text).map_err(|e| {
+            ConfigError(format!(
+                "KONTO_SENDERS ist ungültig (Zeile {}, Spalte {}).",
+                e.line(),
+                e.column()
+            ))
+        })?;
+        let mut senders: Vec<Sender> = Vec::with_capacity(entries.len());
+        for entry in entries {
+            if !sellers.contains_key(&entry.creditor) {
+                return Err(ConfigError(format!(
+                    "KONTO_SENDERS, {}: Für {} fehlt das Rechnungssteller-Profil in KONTO_CREDITORS.",
+                    entry.name, entry.creditor
+                )));
+            }
+            let sender = Sender::checked(entry)?;
+            if senders.iter().any(|s| s.name == sender.name) {
+                return Err(ConfigError(format!(
+                    "KONTO_SENDERS nennt {} zweimal.",
+                    sender.name
+                )));
+            }
+            senders.push(sender);
+        }
+        Ok(senders)
     }
 
     fn sellers(text: Option<&str>) -> Result<BTreeMap<CreditorId, Seller>, ConfigError> {
@@ -415,6 +566,39 @@ mod tests {
     const SELLERS: &str = r#"{"sw":{"name":"Stadtwerke","address":{"lines":["Werkstraße 1"],"post_code":"12345","city":"Musterstadt","country":"DE"},"tax_number":"123/456/78901","contact":{"name":"Service","phone":"+49 30 1","email":"s@sw.de"},"electronic_address":"r@sw.de","iban":"DE89370400440532013000","creditor_id":"DE98ZZZ09999999999"}}"#;
 
     const TOKENS: &str = r#"[{"sha256":"0000000000000000000000000000000000000000000000000000000000000000","creditor":"sw","actor":"clerk:anna"}]"#;
+
+    #[test]
+    fn senders_are_checked_and_their_keys_never_printed() {
+        let key = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+        let mut v = vars(&"ab".repeat(32), TOKENS);
+        let sender = |source: &str, key: &str| {
+            format!(
+                r#"[{{"name":"mako","creditor":"sw","engine":"mako","source":"{source}","keys":["{key}"]}}]"#
+            )
+        };
+        v.insert(
+            "KONTO_SENDERS".into(),
+            sender("https://estate.example/tenants/sw/mako", key),
+        );
+        let config = Config::from_vars(&v).unwrap();
+        assert_eq!(config.senders[0].keys[0].len(), 24);
+        assert!(!format!("{config:?}").contains("MfKQ9r8"));
+        for (source, bad) in [
+            ("http://estate.example/x", key),
+            ("https://estate.example/x", "whsec_c2hvcnQ="),
+            (
+                "https://estate.example/x",
+                "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+            ),
+        ] {
+            v.insert("KONTO_SENDERS".into(), sender(source, bad));
+            let refused = Config::from_vars(&v).unwrap_err().to_string();
+            assert!(
+                !refused.contains("MfKQ9r8") && !refused.contains("c2hvcnQ"),
+                "{refused}"
+            );
+        }
+    }
 
     #[test]
     fn a_short_key_or_no_token_does_not_start() {

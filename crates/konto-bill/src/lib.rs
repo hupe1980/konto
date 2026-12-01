@@ -44,6 +44,9 @@ pub use charge::{Charge, ChargeAmount, Exemption, Fact, PaymentReceived, Section
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
 pub use konto_core::TextBlock;
 pub use party::{Address, Buyer, Contact, Seller};
-pub use request::{BillRequest, MAX_CHARGES, MAX_PAYMENTS, MAX_SECTIONS, MAX_TEXT};
+pub use request::{
+    BillRequest, MAX_CHARGES, MAX_PAYMENTS, MAX_PRECEDING, MAX_SECTIONS, MAX_TEXT,
+    PrecedingInvoice, Scope,
+};
 pub use variance::{Effect, EffectKind, SectionVariance, Variance, variance};
 pub use verify::{Difference, Verdict, recompute};

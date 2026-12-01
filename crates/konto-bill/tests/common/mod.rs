@@ -112,6 +112,7 @@ pub fn request(
         sections,
         charges,
         payments,
+        preceding: vec![],
     }
 }
 

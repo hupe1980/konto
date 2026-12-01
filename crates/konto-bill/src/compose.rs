@@ -40,7 +40,7 @@ pub struct SectionTotal {
 /// One VAT group (EN 16931 BG-23).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VatGroupTotal {
-    /// The UNTDID 5305 category code (`S`, `Z`, `E`, `AE`).
+    /// The UNTDID 5305 category code (`S`, `Z`, `E`, `AE`, `O`).
     pub category: String,
     /// The rate in percent.
     #[serde(with = "rust_decimal::serde::str")]
@@ -127,12 +127,8 @@ fn vat(charge: &Charge) -> Result<Vat, Refusal> {
         VatTreatment::ReverseCharge { exemption } => {
             Vat::exempt(TaxCategory::ReverseCharge, billing_exemption(exemption))
         }
-        VatTreatment::OutOfScope { .. } => {
-            return Err(Refusal::new(
-                RefusalKind::OutOfScopeOnInvoice,
-                "Nicht umsatzsteuerbare Gebühren gehören auf einen Gebührenbescheid.",
-            )
-            .about(charge.id.as_str()));
+        VatTreatment::OutOfScope { exemption } => {
+            Vat::exempt(TaxCategory::OutOfScope, billing_exemption(exemption))
         }
     };
     result.map_err(|e| refuse(&e, Some(&charge.id)))

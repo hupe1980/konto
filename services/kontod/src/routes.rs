@@ -8,8 +8,9 @@ use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use konto_bill::{
-    Bill, BillRequest, Buyer, Charge, InvoiceNumber, MAX_SECTIONS, PaymentReceived, Section,
-    Verdict, assemble, confirm_seal, preview, recompute, review_seal,
+    Bill, BillRequest, Buyer, Charge, InvoiceNumber, MAX_SECTIONS, PaymentReceived,
+    PrecedingInvoice, Scope, Section, Verdict, assemble, confirm_seal, preview, recompute,
+    review_seal,
 };
 use konto_collect::{AccountCase, ClaimState, ContractCase, Letters, assess};
 use konto_core::{
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::Date;
 
-use crate::auth::{Caller, Clerk, Courier, Documents, Producer, Reader};
+use crate::auth::{Caller, Collector, Courier, Documents, Ledger, Producer, Reader, Sealer};
 use crate::problem::Problem;
 use crate::state::{AppState, Command, Tenant};
 use konto_stack::Context;
@@ -32,7 +33,7 @@ use konto_stack::terms::TermsDocument;
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 50] = [
+pub const ROUTES: [(&str, &str); 55] = [
     ("GET", "/health"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
@@ -83,10 +84,17 @@ pub const ROUTES: [(&str, &str); 50] = [
     ("GET", "/v1/me/delegations"),
     ("POST", "/v1/me/delegations"),
     ("DELETE", "/v1/me/delegations/{id}"),
+    ("POST", "/v1/events"),
+    ("GET", "/v1/accounts/{account}/suspensions"),
+    ("POST", "/v1/accounts/{account}/suspensions/proposal"),
+    ("POST", "/v1/accounts/{account}/suspensions/decision"),
+    ("GET", "/v1/orders"),
 ];
 
-/// The routes that take no credential: a sign-in is how a customer gets one.
-pub const PUBLIC: [&str; 6] = [
+/// The routes that take no bearer token or session: a sign-in is how a customer gets one,
+/// and an event is signed by its sender's webhook key instead.
+pub const PUBLIC: [&str; 7] = [
+    "/v1/events",
     "/v1/signin",
     "/v1/signin/oidc",
     "/v1/signin/oidc/callback",
@@ -209,7 +217,7 @@ async fn bill_document(state: &AppState, caller: &Caller, bill: &Bill) -> Result
 /// `POST /v1/payments`.
 pub(crate) async fn payment(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Ledger(caller): Ledger,
     Body(payment): Body<PaymentReceived>,
 ) -> Result<Json<Value>, Problem> {
     foreign(&caller, &payment.creditor)?;
@@ -261,7 +269,7 @@ fn allocation_json(allocation: &Allocation) -> Value {
 /// `POST /v1/accounts/{account}/allocations/review`.
 pub(crate) async fn allocation_review(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Ledger(caller): Ledger,
     Path(account): Path<AccountId>,
     Body(body): Body<AllocationBody>,
 ) -> Result<Json<Value>, Problem> {
@@ -297,7 +305,7 @@ pub(crate) async fn allocation_review(
 /// `POST /v1/accounts/{account}/allocations/confirm`.
 pub(crate) async fn allocation_confirm(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Ledger(caller): Ledger,
     Path(account): Path<AccountId>,
     Body(body): Body<AllocationBody>,
 ) -> Result<Json<Value>, Problem> {
@@ -387,7 +395,7 @@ pub(crate) async fn items(
     Reader(caller): Reader,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
-    caller.scope(&account)?;
+    caller.scope(&state.policy, &account)?;
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
     let items: Vec<ItemView> = tenant
@@ -405,7 +413,7 @@ pub(crate) async fn statement(
     Reader(caller): Reader,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
-    caller.scope(&account)?;
+    caller.scope(&state.policy, &account)?;
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
     let statement = tenant.books.statement(&account)?;
@@ -453,7 +461,7 @@ pub(crate) async fn overview(
     Reader(caller): Reader,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
-    caller.scope(&account)?;
+    caller.scope(&state.policy, &account)?;
     let (open, statement) = open_on(&state, &caller.creditor, &account).await?;
     let bills = parse::<Bill>(
         &state
@@ -470,6 +478,7 @@ pub(crate) async fn overview(
             .map(|v| v.summary_de());
         json!({
             "number": bill.number().map(ToString::to_string),
+            "title_de": if bill.out_of_scope() { "Aufstellung nicht steuerbarer Beträge" } else { "Rechnung" },
             "issue_date": day::format(bill.request.issue_date),
             "due_date": day::format(bill.request.due_date),
             "period": bill.request.period,
@@ -501,11 +510,15 @@ pub(crate) struct AssessBody {
     disputes: BTreeMap<String, ClaimState>,
 }
 
-/// One contract to assess: the engine's `collection-terms@1` and what konto records.
+/// One contract to assess: the engine's `collection-terms@1`, or the contract whose stored
+/// terms apply, and what konto records.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ContractInput {
-    terms: TermsDocument,
+    #[serde(default)]
+    terms: Option<TermsDocument>,
+    #[serde(default)]
+    contract: Option<konto_core::ContractRef>,
     #[serde(default)]
     letters: Letters,
     #[serde(default, with = "rust_decimal::serde::str_option")]
@@ -517,25 +530,35 @@ pub(crate) struct ContractInput {
 /// `POST /v1/accounts/{account}/collections/assess`.
 pub(crate) async fn collections(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Collector(caller): Collector,
     Path(account): Path<AccountId>,
     Body(body): Body<AssessBody>,
 ) -> Result<Json<Value>, Problem> {
+    let mut contracts = Vec::with_capacity(body.contracts.len());
+    for c in body.contracts {
+        let terms = match (c.terms, c.contract) {
+            (Some(document), _) => document.to_terms()?,
+            (None, Some(contract)) => {
+                crate::suspension::stored_terms(&state, caller.creditor.as_str(), &contract).await?
+            }
+            (None, None) => {
+                return Err(Problem::Rejected(
+                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                    "Jeder Vertrag nennt seine Bedingungen (terms) oder den Vertrag (contract)."
+                        .into(),
+                ));
+            }
+        };
+        contracts.push(ContractCase {
+            terms,
+            letters: c.letters,
+            monthly_instalment: c.monthly_instalment,
+            expected_annual: c.expected_annual,
+        });
+    }
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
     let claims = tenant.books.claims(&account, &body.disputes)?;
-    let contracts = body
-        .contracts
-        .into_iter()
-        .map(|c| {
-            Ok(ContractCase {
-                terms: c.terms.to_terms()?,
-                letters: c.letters,
-                monthly_instalment: c.monthly_instalment,
-                expected_annual: c.expected_annual,
-            })
-        })
-        .collect::<Result<Vec<_>, Refusal>>()?;
     let case = AccountCase {
         account,
         creditor: caller.creditor.clone(),
@@ -574,10 +597,28 @@ pub(crate) async fn deliver_charges(
             format!("Eine Lieferung darf höchstens {MAX_CHARGES} Positionen enthalten."),
         )));
     }
-    let mut rows = Vec::with_capacity(body.charges.len());
-    for rated in &body.charges {
-        let Rated { charge, zone } =
-            rated.to_charge(body.account.as_ref(), caller.creditor.clone())?;
+    let (received, replayed) = store_charges(
+        &state,
+        &caller.creditor,
+        body.account.as_ref(),
+        &body.charges,
+    )
+    .await?;
+    Ok(Json(json!({ "received": received, "replayed": replayed })))
+}
+
+/// Map, check and store delivered `rated-charge@1` documents, all or none: the REST route's
+/// and the event inbox's one way in. Answers `(received, replayed)`.
+pub(crate) async fn store_charges(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    account: Option<&AccountId>,
+    delivered: &[RatedCharge],
+) -> Result<(usize, usize), Problem> {
+    let mut rows = Vec::with_capacity(delivered.len());
+    let mut charges = Vec::with_capacity(delivered.len());
+    for rated in delivered {
+        let Rated { charge, zone } = rated.to_charge(account, creditor.clone())?;
         charge.validate()?;
         rows.push(ChargeRow {
             reference: charge.id.to_string(),
@@ -585,9 +626,11 @@ pub(crate) async fn deliver_charges(
             body: serde_json::to_string(&charge).map_err(|_| Problem::Internal)?,
             zone,
         });
+        charges.push(charge);
     }
-    match state.store.put_charges(caller.creditor.as_str(), &rows).await {
-        Ok((received, replayed)) => Ok(Json(json!({ "received": received, "replayed": replayed }))),
+    check_corrections(state, creditor, &charges).await?;
+    match state.store.put_charges(creditor.as_str(), &rows).await {
+        Ok(counts) => Ok(counts),
         Err(ChargeError::Changed(reference)) => Err(Problem::Refused(
             Refusal::new(
                 RefusalKind::DuplicateId,
@@ -597,6 +640,59 @@ pub(crate) async fn deliver_charges(
         )),
         Err(ChargeError::Database(e)) => Err(db(&e)),
     }
+}
+
+/// A correction names a charge konto received for the same creditor and account, in the
+/// store or in the same delivery, and keeps its VAT category and rate.
+async fn check_corrections(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    charges: &[Charge],
+) -> Result<(), Problem> {
+    for charge in charges {
+        let Some(corrects) = &charge.corrects else {
+            continue;
+        };
+        let corrected = match charges.iter().find(|c| &c.id == corrects) {
+            Some(c) => Some(c.clone()),
+            None => match state
+                .store
+                .charge(creditor.as_str(), corrects.as_str())
+                .await
+                .map_err(|e| db(&e))?
+            {
+                Some((_, body, _)) => {
+                    Some(serde_json::from_str::<Charge>(&body).map_err(|_| Problem::Internal)?)
+                }
+                None => None,
+            },
+        };
+        let Some(corrected) = corrected.filter(|c| c.account == charge.account) else {
+            return Err(Problem::Refused(
+                Refusal::new(
+                    RefusalKind::CorrectionUnknown,
+                    format!(
+                        "Die Korrektur {} nennt die Position {corrects}, die für {} nicht geliefert wurde.",
+                        charge.id, charge.account
+                    ),
+                )
+                .about(charge.id.as_str()),
+            ));
+        };
+        if corrected.vat != charge.vat {
+            return Err(Problem::Refused(
+                Refusal::new(
+                    RefusalKind::CorrectionVatChanged,
+                    format!(
+                        "Die Korrektur {} hat eine andere Umsatzsteuer als die Position {corrects}.",
+                        charge.id
+                    ),
+                )
+                .about(charge.id.as_str()),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The body of a section delivery.
@@ -642,7 +738,7 @@ pub(crate) async fn sections(
 /// `GET /v1/accounts/{account}/charges`: the inbox, charges not yet billed.
 pub(crate) async fn inbox(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Sealer(caller): Sealer,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
     let rows = state
@@ -682,6 +778,24 @@ pub(crate) struct BillPeriod {
     due_date: Date,
     #[serde(default)]
     review: Option<Review>,
+    /// Which charges: `taxed` or `out_of_scope`; by default the taxed ones while any are open.
+    #[serde(default)]
+    scope: Option<Scope>,
+}
+
+/// Charges of the other scope that wait in the period for their own document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct Waiting {
+    scope: Scope,
+    count: usize,
+}
+
+/// What a bill is assembled from, and what waits for another document.
+struct Assembled {
+    request: BillRequest,
+    channel: Channel,
+    context: Context,
+    waiting: Option<Waiting>,
 }
 
 /// The account's bill request for a period, from the inbox, the sections and the payments
@@ -692,22 +806,45 @@ async fn assembled(
     tenant: &Tenant,
     account: &AccountId,
     body: &BillPeriod,
-) -> Result<(BillRequest, Channel, Context), Problem> {
+) -> Result<Assembled, Problem> {
     let creditor = caller.creditor.as_str();
     let rows = state
         .store
         .open_charges(creditor, account.as_str())
         .await
         .map_err(|e| db(&e))?;
-    let mut charges = Vec::with_capacity(rows.len());
-    let mut zones = BTreeSet::new();
+    let mut all = Vec::with_capacity(rows.len());
     for (body_json, zone) in rows {
         let charge: Charge = serde_json::from_str(&body_json).map_err(|_| Problem::Internal)?;
-        if body.period.contains(&charge.period) {
-            zones.insert(zone);
-        }
-        charges.push(charge);
+        all.push((charge, zone));
     }
+    let in_period = |scope: Scope| {
+        all.iter()
+            .filter(move |(c, _)| c.billable_in(body.period) && Scope::of(&c.vat) == scope)
+    };
+    let scope = body
+        .scope
+        .unwrap_or(if in_period(Scope::Taxed).next().is_some() {
+            Scope::Taxed
+        } else {
+            Scope::OutOfScope
+        });
+    let other = match scope {
+        Scope::Taxed => Scope::OutOfScope,
+        Scope::OutOfScope => Scope::Taxed,
+    };
+    let waiting = Some(Waiting {
+        scope: other,
+        count: in_period(other).count(),
+    })
+    .filter(|w| w.count > 0);
+    let zones: BTreeSet<String> = in_period(scope).map(|(_, z)| z.clone()).collect();
+    let charges: Vec<Charge> = all
+        .iter()
+        .filter(|(c, _)| Scope::of(&c.vat) == scope)
+        .map(|(c, _)| c.clone())
+        .collect();
+    let preceding = preceding(state, creditor, &charges, body.period).await?;
     let (sections, section_digests) = sections_for(state, creditor, &charges, body.period).await?;
     let zone = match zones.len() {
         0 | 1 => zones.into_iter().next().unwrap_or_default(),
@@ -742,6 +879,37 @@ async fn assembled(
         .sellers
         .get(&caller.creditor)
         .ok_or(Problem::Internal)?;
+    let (buyer, channel) = buyer_of(state, creditor, account).await?;
+    let request = assemble(
+        account,
+        &caller.creditor,
+        body.period,
+        body.issue_date,
+        body.due_date,
+        (seller, &buyer),
+        &charges,
+        &sections,
+        &payments,
+        (scope, &preceding),
+    )?;
+    Ok(Assembled {
+        request,
+        channel,
+        context: Context {
+            zone,
+            section_digests,
+        },
+        waiting,
+    })
+}
+
+/// The account's holder as the bill's buyer, with the mandate current at sealing, and how
+/// bills reach them.
+async fn buyer_of(
+    state: &AppState,
+    creditor: &str,
+    account: &AccountId,
+) -> Result<(Buyer, Channel), Problem> {
     let (holder, channel) = state
         .store
         .holder(creditor, account.as_str())
@@ -763,25 +931,48 @@ async fn assembled(
         .map_err(|e| db(&e))?;
     buyer.mandate = mandate.as_ref().map(|m| m.reference.clone());
     buyer.iban = mandate.map(|m| m.iban);
-    let request = assemble(
-        account,
-        &caller.creditor,
-        body.period,
-        body.issue_date,
-        body.due_date,
-        (seller, &buyer),
-        &charges,
-        &sections,
-        &payments,
-    )?;
-    Ok((
-        request,
-        channel,
-        Context {
-            zone,
-            section_digests,
-        },
-    ))
+    Ok((buyer, channel))
+}
+
+/// The earlier bills that the period's corrections correct, each once, in the order first
+/// named, with their issue dates (EN 16931 BG-3). A correction whose charge is still open
+/// is billed with it and names no bill.
+async fn preceding(
+    state: &AppState,
+    creditor: &str,
+    charges: &[Charge],
+    period: Period,
+) -> Result<Vec<PrecedingInvoice>, Problem> {
+    let mut out: Vec<PrecedingInvoice> = Vec::new();
+    for corrects in charges
+        .iter()
+        .filter(|c| c.billable_in(period))
+        .filter_map(|c| c.corrects.as_ref())
+    {
+        let Some((_, _, Some(number))) = state
+            .store
+            .charge(creditor, corrects.as_str())
+            .await
+            .map_err(|e| db(&e))?
+        else {
+            continue;
+        };
+        if out.iter().any(|p| p.number == number) {
+            continue;
+        }
+        let body = state
+            .store
+            .bill(creditor, &number)
+            .await
+            .map_err(|e| db(&e))?
+            .ok_or(Problem::Internal)?;
+        let bill: Bill = serde_json::from_str(&body).map_err(|_| Problem::Internal)?;
+        out.push(PrecedingInvoice {
+            number,
+            issue_date: bill.request.issue_date,
+        });
+    }
+    Ok(out)
 }
 
 /// The sections the charges of the period name, each from the contract its charges came
@@ -794,7 +985,7 @@ async fn sections_for(
     period: Period,
 ) -> Result<(Vec<Section>, BTreeMap<String, String>), Problem> {
     let mut wanted: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for charge in charges.iter().filter(|c| period.contains(&c.period)) {
+    for charge in charges.iter().filter(|c| c.billable_in(period)) {
         wanted
             .entry(charge.section.as_str())
             .or_default()
@@ -840,30 +1031,35 @@ fn series(body: &BillPeriod) -> Result<&str, Problem> {
     })
 }
 
-/// `POST /v1/accounts/{account}/bills/preview`: the next bill for a period, from the inbox.
+/// `POST /v1/accounts/{account}/bills/preview`: the next document for a period, from the
+/// inbox, and what waits for another.
 pub(crate) async fn account_preview(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Sealer(caller): Sealer,
     Path(account): Path<AccountId>,
     Body(body): Body<BillPeriod>,
-) -> Result<Json<Bill>, Problem> {
+) -> Result<Json<Value>, Problem> {
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
-    let (request, _, _) = assembled(&state, &caller, &tenant, &account, &body).await?;
-    Ok(Json(preview(&request)?))
+    let a = assembled(&state, &caller, &tenant, &account, &body).await?;
+    Ok(Json(
+        json!({ "bill": preview(&a.request)?, "waiting": a.waiting }),
+    ))
 }
 
 /// `POST /v1/accounts/{account}/bills/review`: the next number and the bill the inbox makes.
 pub(crate) async fn account_review(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Sealer(caller): Sealer,
     Path(account): Path<AccountId>,
     Body(body): Body<BillPeriod>,
 ) -> Result<Json<Value>, Problem> {
     let series = series(&body)?;
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
-    let (request, _, _) = assembled(&state, &caller, &tenant, &account, &body).await?;
+    let Assembled {
+        request, waiting, ..
+    } = assembled(&state, &caller, &tenant, &account, &body).await?;
     let last = state
         .store
         .last_number(caller.creditor.as_str(), series)
@@ -892,7 +1088,7 @@ pub(crate) async fn account_review(
         previous.as_ref(),
     )?;
     Ok(Json(
-        json!({ "number": number, "review": review, "bill": bill }),
+        json!({ "number": number, "review": review, "bill": bill, "waiting": waiting }),
     ))
 }
 
@@ -900,7 +1096,7 @@ pub(crate) async fn account_review(
 /// charges from the inbox, in one transaction.
 pub(crate) async fn account_confirm(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Sealer(caller): Sealer,
     Path(account): Path<AccountId>,
     Body(body): Body<BillPeriod>,
 ) -> Result<Json<Bill>, Problem> {
@@ -940,16 +1136,20 @@ pub(crate) async fn account_confirm(
         series: series.clone(),
         sequence: last,
     });
-    let (request, channel, context) =
-        match assembled(&state, &caller, &tenant, &account, &body).await {
-            Ok(assembled) => assembled,
-            Err(Problem::Refused(r)) if r.kind == RefusalKind::EmptySection => {
-                return Err(refuse_stale(
-                    "Die Positionen der Prüfung sind nicht mehr offen.".into(),
-                ));
-            }
-            Err(other) => return Err(other),
-        };
+    let Assembled {
+        request,
+        channel,
+        context,
+        ..
+    } = match assembled(&state, &caller, &tenant, &account, &body).await {
+        Ok(assembled) => assembled,
+        Err(Problem::Refused(r)) if r.kind == RefusalKind::EmptySection => {
+            return Err(refuse_stale(
+                "Die Positionen der Prüfung sind nicht mehr offen.".into(),
+            ));
+        }
+        Err(other) => return Err(other),
+    };
     let bill = match confirm_seal(
         &state.key,
         &review,
@@ -1029,7 +1229,7 @@ pub(crate) struct Holder {
 /// `…/delivery`; the mandate through `…/payment`. Bills already sealed keep the holder they were sealed with.
 pub(crate) async fn holder(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Ledger(caller): Ledger,
     Path(account): Path<AccountId>,
     Body(holder): Body<Holder>,
 ) -> Result<Json<Value>, Problem> {
@@ -1125,8 +1325,9 @@ async fn sealed_bill(state: &AppState, caller: &Caller, number: &str) -> Result<
         .map_err(|e| db(&e))?
         .ok_or_else(|| Problem::NotFound(format!("Keine Rechnung {number}.")))?;
     let bill: Bill = serde_json::from_str(&body).map_err(|_| Problem::Internal)?;
-    // A bill outside a customer's grants answers exactly like a number that does not exist.
-    if !caller.reads(&bill.request.account) {
+    // A bill outside a customer's grants answers exactly like a number that does not exist;
+    // a token's route was decided by its action at the creditor.
+    if caller.customer.is_some() && !caller.reads(&state.policy, &bill.request.account) {
         return Err(Problem::NotFound(format!("Keine Rechnung {number}.")));
     }
     Ok(bill)
@@ -1375,7 +1576,7 @@ pub(crate) async fn delivery_failed(
 /// when asked.
 pub(crate) async fn delivery_requeue(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Ledger(caller): Ledger,
     Path(number): Path<String>,
     Body(body): Body<Requeue>,
 ) -> Result<Json<Delivery>, Problem> {

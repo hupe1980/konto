@@ -29,7 +29,7 @@ async fn the_household_money_path_over_the_inbox() {
     .await;
     assert_eq!(statement["statement"]["closing_de"], "Guthaben 2,29 €");
 
-    // every January charge is billed, none is left open, none twice
+    // every January charge is billed, none twice; December's line waits for December
     assert_eq!(
         ok(
             &app,
@@ -37,8 +37,13 @@ async fn the_household_money_path_over_the_inbox() {
             &format!("/v1/accounts/{ACCOUNT}/charges"),
             None
         )
-        .await["charges"],
-        json!([])
+        .await["charges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].clone())
+            .collect::<Vec<_>>(),
+        [json!("strom-2026-12-arbeit")]
     );
     assert_eq!(store.billed(A, "R-2027-000001").await.unwrap().len(), 5);
     let (status, problem, _) = call(
@@ -125,10 +130,10 @@ async fn delivery_is_immutable_and_checked() {
     as_(&app, TOKEN_P, "POST", "/v1/charges", Some(&body)).await;
     assert_eq!(
         as_(&app, TOKEN_P, "POST", "/v1/charges", Some(&body)).await,
-        json!({ "received": 0, "replayed": 5 })
+        json!({ "received": 0, "replayed": 6 })
     );
 
-    let mut changed = rated();
+    let mut changed = january_charges();
     changed[1]["net_amount"]["value"] = json!("13.50");
     let (status, problem, _) = call(
         &app,
@@ -147,7 +152,7 @@ async fn delivery_is_immutable_and_checked() {
         )
     );
 
-    let mut exempt = rated()[0].clone();
+    let mut exempt = january_charges()[0].clone();
     exempt["client_reference"] = json!("exempt-1");
     exempt["tax_category"] = json!("E");
     exempt["tax_rate"] = json!("0");
@@ -175,11 +180,11 @@ async fn delivery_is_immutable_and_checked() {
     .await;
     assert_eq!(
         inbox["charges"].as_array().unwrap().len(),
-        5,
+        6,
         "nothing changed, nothing unbillable stored"
     );
 
-    let too_many = json!({ "account": ACCOUNT, "charges": (0..1_001).map(|_| rated()[0].clone()).collect::<Vec<_>>() });
+    let too_many = json!({ "account": ACCOUNT, "charges": (0..1_001).map(|_| january_charges()[0].clone()).collect::<Vec<_>>() });
     let (status, _, _) = call(&app, "POST", "/v1/charges", Some(TOKEN_P), Some(&too_many)).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }
@@ -274,6 +279,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/sections",
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
+                "/v1/orders",
             ][..],
         ),
         (
@@ -361,7 +367,7 @@ async fn a_charge_or_section_changed_after_the_review_makes_the_confirm_stale() 
     )
     .await;
 
-    let mut late = rated()[3].clone();
+    let mut late = january_charges()[3].clone();
     late["client_reference"] = json!("glasfaser-2027-01-extra");
     as_(
         &app,
@@ -481,6 +487,10 @@ async fn a_missing_section_is_named() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one probe: every way a caller could reach another creditor"
+)]
 async fn no_caller_crosses_creditors() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
@@ -492,18 +502,25 @@ async fn no_caller_crosses_creditors() {
         TOKEN_B,
         "POST",
         "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": [rated()[0]] })),
+        Some(&json!({ "account": ACCOUNT, "charges": [january_charges()[0]] })),
     )
     .await;
+    let a_inbox = ok(
+        &app,
+        "GET",
+        &format!("/v1/accounts/{ACCOUNT}/charges"),
+        None,
+    )
+    .await;
+    // Only A's own December line waits there; B's delivery is not in it.
     assert_eq!(
-        ok(
-            &app,
-            "GET",
-            &format!("/v1/accounts/{ACCOUNT}/charges"),
-            None
-        )
-        .await["charges"],
-        json!([])
+        a_inbox["charges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["strom-2026-12-arbeit"]
     );
     let payment = json!({ "id": "x", "account": ACCOUNT, "creditor": A, "date": "2027-03-01", "description": "x", "amount": "5.00" });
     let (status, problem, _) =
@@ -613,7 +630,7 @@ async fn a_restart_changes_nothing() {
     let (app, _) = service(&url).await;
     let confirm = money_path(&app).await;
     let february = with(
-        &rated()[0],
+        &january_charges()[0],
         &json!({ "client_reference": "strom-2027-02", "service_period": { "from": "2027-02-01", "to": "2027-02-28", "zone": "Europe/Berlin" } }),
     );
     as_(
@@ -646,8 +663,8 @@ async fn a_restart_changes_nothing() {
     let before = read(app.clone()).await;
     assert_eq!(
         before.2["charges"].as_array().unwrap().len(),
-        1,
-        "February waits for its bill"
+        2,
+        "February, and the December line the correction names, wait for their bills"
     );
     drop(app);
     let (restarted, _) = service(&url).await;
@@ -870,7 +887,7 @@ async fn a_thousand_charges_are_delivered_and_sealed_quickly() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
     holder(&app).await;
-    let template = rated()[1].clone();
+    let template = january_charges()[1].clone();
     let charges: Vec<Value> = (0..1_000)
         .map(|i| with(&template, &json!({ "client_reference": format!("c{i}") })))
         .collect();
@@ -926,6 +943,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
                 "/v1/sections",
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
+                "/v1/orders",
             ]
             .contains(p)
     }) {

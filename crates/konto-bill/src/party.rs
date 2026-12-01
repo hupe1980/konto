@@ -56,6 +56,11 @@ pub struct Seller {
     /// The SEPA creditor identifier (Gläubiger-ID), for direct debits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creditor_id: Option<String>,
+    /// The register entry, such as `HRB 12345, Amtsgericht Musterstadt` (EN 16931 BT-30). A
+    /// statement of charges not subject to VAT names the seller by it, since it may not carry
+    /// the VAT ID (BR-O-02, BR-CO-26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register: Option<String>,
 }
 
 /// The account holder as invoiced.
@@ -179,7 +184,8 @@ impl Seller {
             &self.electronic_address,
         )?;
         filled("Die IBAN des Rechnungsstellers", &self.iban)?;
-        optional("Die Gläubiger-ID", self.creditor_id.as_ref())
+        optional("Die Gläubiger-ID", self.creditor_id.as_ref())?;
+        optional("Der Registereintrag", self.register.as_ref())
     }
 
     pub(crate) fn encode(&self, c: &mut Canon) {
@@ -192,6 +198,7 @@ impl Seller {
             .text(&self.contact.email);
         c.text(&self.electronic_address).text(&self.iban);
         encode_option(c, self.creditor_id.as_ref());
+        encode_option(c, self.register.as_ref());
     }
 }
 

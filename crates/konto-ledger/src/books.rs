@@ -256,8 +256,14 @@ impl Books {
             .map_err(|e| value(&e, "Die Rechnungsnummer"))?
             .dated(request.issue_date)
             .with_sha256(*bill.digest.as_bytes());
+        // A statement of charges not subject to VAT is booked like a bill and named apart.
+        let kind = if bill.out_of_scope() {
+            "statement"
+        } else {
+            "bill"
+        };
         let mut entry = Entry::new(key, request.issue_date)
-            .kind("bill")
+            .kind(kind)
             .document(document);
         let due = day::format(request.due_date);
         let mut debit_postings = Vec::new();

@@ -6,16 +6,17 @@ use time::Date;
 
 use crate::charge::{Charge, PaymentReceived, Section};
 use crate::party::{Buyer, Seller};
-use crate::request::BillRequest;
+use crate::request::{BillRequest, PrecedingInvoice, Scope};
 
-/// The bill request of `account` for `period`.
+/// The bill request of `account` for `period`, of one [`Scope`].
 ///
-/// - Charges: those of the account whose service period lies within `period`; the others
-///   wait for a later bill.
+/// - Charges: those of the account and scope that a bill for `period` takes
+///   ([`Charge::billable_in`]); the others wait for a later document.
 /// - Sections: those the taken charges name, as the producers last delivered them.
 /// - Payments: those of the account dated before the period's end, each with the amount
 ///   still open (the caller passes them with that amount).
 /// - Parties: the creditor's seller profile and the account holder, copied in.
+/// - Preceding: the earlier bills the taken corrections correct, as the caller resolved them.
 ///
 /// # Errors
 ///
@@ -35,10 +36,16 @@ pub fn assemble(
     charges: &[Charge],
     sections: &[Section],
     payments: &[PaymentReceived],
+    (scope, preceding): (Scope, &[PrecedingInvoice]),
 ) -> Result<BillRequest, Refusal> {
     let mut taken: Vec<Charge> = charges
         .iter()
-        .filter(|c| &c.account == account && &c.creditor == creditor && period.contains(&c.period))
+        .filter(|c| {
+            &c.account == account
+                && &c.creditor == creditor
+                && c.billable_in(period)
+                && Scope::of(&c.vat) == scope
+        })
         .cloned()
         .collect();
     if taken.is_empty() {
@@ -90,5 +97,6 @@ pub fn assemble(
         sections: used,
         charges: taken,
         payments: prepaid,
+        preceding: preceding.to_vec(),
     })
 }

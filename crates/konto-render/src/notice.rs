@@ -9,7 +9,7 @@ use crate::view::view;
 /// Subject and text of the message that carries the bill.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {
-    /// „Ihre Rechnung R-2027-000001“.
+    /// „Ihre Rechnung R-2027-000001“, or the title of a statement.
     pub subject: String,
     /// The body, plain text.
     pub text: String,
@@ -26,8 +26,9 @@ pub fn notice(bill: &Bill) -> Notice {
         None => v.due.label.clone(),
     };
     let text = format!(
-        "Guten Tag {},\n\nanbei erhalten Sie Ihre Rechnung {} vom {} für den Zeitraum {} bis {}.\n\n{due}\n{}\n\nDie Rechnung im Anhang enthält die E-Rechnung (XRechnung) zum automatischen Einlesen und lässt sich auf den Cent nachrechnen.\n\n{}\n\nFreundliche Grüße\n{}\n",
+        "Guten Tag {},\n\nanbei erhalten Sie Ihre {} {} vom {} für den Zeitraum {} bis {}.\n\n{due}\n{}\n\nDas PDF im Anhang enthält die elektronische Fassung zum automatischen Einlesen und lässt sich auf den Cent nachrechnen.\n\n{}\n\nFreundliche Grüße\n{}\n",
         r.buyer.name,
+        v.title,
         v.number,
         format_date_de(r.issue_date),
         format_date_de(r.period.start()),
@@ -37,7 +38,7 @@ pub fn notice(bill: &Bill) -> Notice {
         r.seller.name,
     );
     Notice {
-        subject: format!("Ihre Rechnung {}", v.number),
+        subject: format!("Ihre {} {}", v.title, v.number),
         text,
     }
 }

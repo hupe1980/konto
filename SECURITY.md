@@ -19,7 +19,16 @@ id or bill.
 | First assessment (accepted or not, severity, affected versions) | 14 days |
 | Fix released and advisory published, coordinated with the reporter | 90 days |
 
+## Operating konto
+
+Who may do what is one Cedar policy, `services/kontod/policy/konto.cedar`; the
+[security guide](https://hupe1980.github.io/konto/docs/security/) says how konto protects
+tenants, money and events, and the limits it states openly. The NIS2 duties of risk
+management, reporting and registration fall on the operating entity and its management,
+not on konto [BSIG § 30 Abs. 1, § 32 Abs. 1, § 33 Abs. 1]; konto supports the entity's
+supply-chain measures [BSIG § 30 Abs. 2 Satz 2 Nr. 4].
+
 ## Supported versions
 
-Fixes go into the latest 0.1.x release. While konto is 0.x, a minor version may break
+Fixes go into the latest 0.x release. While konto is 0.x, a minor version may break
 the API; [CHANGELOG.md](CHANGELOG.md) says what changed.

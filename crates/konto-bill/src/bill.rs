@@ -75,6 +75,16 @@ impl Bill {
             BillStatus::Preview => None,
         }
     }
+
+    /// Whether it states charges not subject to VAT only: then it is no invoice of a supply
+    /// but a statement of those charges, without VAT identifiers.
+    #[must_use]
+    pub fn out_of_scope(&self) -> bool {
+        self.request
+            .charges
+            .iter()
+            .all(|c| matches!(c.vat, crate::VatTreatment::OutOfScope { .. }))
+    }
 }
 
 fn encode_request(c: &mut Canon, request: &BillRequest) {
@@ -103,6 +113,10 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
     c.len(payments.len());
     for payment in payments {
         payment.encode(c);
+    }
+    c.len(request.preceding.len());
+    for p in &request.preceding {
+        c.text(&p.number).date(p.issue_date);
     }
 }
 

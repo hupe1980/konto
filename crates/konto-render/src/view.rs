@@ -134,8 +134,13 @@ pub struct Row {
 pub struct View {
     /// `R-2027-000001`, or `Vorschau`.
     pub number: String,
-    /// `Rechnung R-2027-000001` or `Rechnungsvorschau`.
+    /// What the document is: `Rechnung`, or for charges not subject to VAT only
+    /// `Aufstellung nicht steuerbarer Beträge`.
+    pub title: String,
+    /// `Rechnung R-2027-000001`, or `Rechnungsvorschau`.
     pub heading: String,
+    /// „Korrigiert Rechnung R-2026-000012 vom 31.12.2026.“, one per earlier bill.
+    pub corrects: Vec<String>,
     /// The seller.
     pub seller: Party,
     /// The buyer.
@@ -285,6 +290,48 @@ fn sections(bill: &Bill) -> Vec<Section> {
     out
 }
 
+/// One row per VAT group.
+fn vat_rows(bill: &Bill) -> Vec<Row> {
+    bill.computed
+        .vat_groups
+        .iter()
+        .map(|g| Row {
+            label: match g.category.as_str() {
+                "S" => format!("Umsatzsteuer {} % auf {}", decimal_de(g.rate), eur(g.base)),
+                "O" => format!("Nicht umsatzsteuerbar: {}", not_subject_reason(bill)),
+                other => format!("Steuerfrei ({other}) auf {}", eur(g.base)),
+            },
+            amount: eur(g.tax),
+        })
+        .collect()
+}
+
+/// Net, VAT, gross and prepaid; a statement of charges not subject to VAT has no VAT rows.
+fn total_rows(bill: &Bill, out_of_scope: bool) -> Vec<Row> {
+    let c = &bill.computed;
+    let totals: &[(&str, Decimal)] = if out_of_scope {
+        &[
+            ("Gesamtbetrag", c.gross_total),
+            ("Bereits gezahlt", -c.prepaid),
+        ]
+    } else {
+        &[
+            ("Nettobetrag", c.net_total),
+            ("Umsatzsteuer", c.vat_total),
+            ("Rechnungsbetrag", c.gross_total),
+            ("Bereits gezahlt (Abschläge)", -c.prepaid),
+        ]
+    };
+    totals
+        .iter()
+        .copied()
+        .map(|(label, amount)| Row {
+            label: label.to_owned(),
+            amount: eur(amount),
+        })
+        .collect()
+}
+
 /// The view of a bill, with the variance against the previous bill when given.
 #[must_use]
 pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
@@ -293,35 +340,31 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
     let s = &r.seller;
     let b = &r.buyer;
     let number = number(bill);
+    let out_of_scope = bill.out_of_scope();
+    let title = if out_of_scope {
+        "Aufstellung nicht steuerbarer Beträge"
+    } else {
+        "Rechnung"
+    };
     let heading = match &bill.status {
-        BillStatus::Sealed { .. } => format!("Rechnung {number}"),
+        BillStatus::Sealed { .. } => format!("{title} {number}"),
+        BillStatus::Preview if out_of_scope => format!("{title} (Vorschau)"),
         BillStatus::Preview => "Rechnungsvorschau".to_owned(),
     };
-    let last = r.period.end().previous_day().unwrap_or(r.period.end());
-    let vat = c
-        .vat_groups
+    let corrects = r
+        .preceding
         .iter()
-        .map(|g| Row {
-            label: if g.category == "S" {
-                format!("Umsatzsteuer {} % auf {}", decimal_de(g.rate), eur(g.base))
-            } else {
-                format!("Steuerfrei ({}) auf {}", g.category, eur(g.base))
-            },
-            amount: eur(g.tax),
+        .map(|p| {
+            format!(
+                "Korrigiert Rechnung {} vom {}.",
+                p.number,
+                format_date_de(p.issue_date)
+            )
         })
         .collect();
-    let totals = [
-        ("Nettobetrag", c.net_total),
-        ("Umsatzsteuer", c.vat_total),
-        ("Rechnungsbetrag", c.gross_total),
-        ("Bereits gezahlt (Abschläge)", -c.prepaid),
-    ]
-    .into_iter()
-    .map(|(label, amount)| Row {
-        label: label.to_owned(),
-        amount: eur(amount),
-    })
-    .collect();
+    let last = r.period.end().previous_day().unwrap_or(r.period.end());
+    let vat = vat_rows(bill);
+    let totals = total_rows(bill, out_of_scope);
     let total = if c.payable < Decimal::ZERO {
         Row {
             label: "Ihr Guthaben".to_owned(),
@@ -334,8 +377,12 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
         }
     };
     let mut legal = vec![s.name.clone()];
+    legal.extend(s.register.clone());
     legal.extend(s.tax_number.as_ref().map(|t| format!("Steuernummer {t}")));
-    legal.extend(s.vat_id.as_ref().map(|v| format!("USt-IdNr. {v}")));
+    // A statement of charges not subject to VAT names no VAT identifier [EN 16931 BR-O-02].
+    if !out_of_scope {
+        legal.extend(s.vat_id.as_ref().map(|v| format!("USt-IdNr. {v}")));
+    }
     legal.push(format!("IBAN {}", iban_grouped(&s.iban)));
     View {
         heading,
@@ -352,7 +399,12 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
             &b.address.city,
         ),
         meta: format!(
-            "Rechnungsdatum {} · Zeitraum {} bis {} · Vertragskonto {}",
+            "{} {} · Zeitraum {} bis {} · Vertragskonto {}",
+            if out_of_scope {
+                "Datum"
+            } else {
+                "Rechnungsdatum"
+            },
             format_date_de(r.issue_date),
             format_date_de(r.period.start()),
             format_date_de(last),
@@ -371,7 +423,23 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
         ),
         legal: legal.join(" · "),
         number,
+        title: title.to_owned(),
+        corrects,
     }
+}
+
+/// Why the charges are not subject to VAT, as the first of them says.
+fn not_subject_reason(bill: &Bill) -> String {
+    bill.request
+        .charges
+        .iter()
+        .find_map(|c| match &c.vat {
+            konto_bill::VatTreatment::OutOfScope { exemption } => {
+                exemption.text.clone().or_else(|| exemption.code.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

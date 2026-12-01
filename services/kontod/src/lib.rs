@@ -31,12 +31,16 @@ pub mod access;
 pub mod auth;
 pub mod config;
 pub mod erasure;
+pub mod events;
+pub mod idempotency;
 pub mod oidc;
+pub mod policy;
 pub mod problem;
 pub mod routes;
 pub mod settings;
 pub mod state;
 pub mod store;
+pub mod suspension;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -133,6 +137,21 @@ pub fn app(state: AppState) -> Router {
             get(access::delegations).post(access::share),
         )
         .route("/v1/me/delegations/{id}", delete(access::unshare))
+        .route("/v1/events", post(events::receive))
+        .route("/v1/accounts/{account}/suspensions", get(suspension::list))
+        .route(
+            "/v1/accounts/{account}/suspensions/proposal",
+            post(suspension::proposal),
+        )
+        .route(
+            "/v1/accounts/{account}/suspensions/decision",
+            post(suspension::decision),
+        )
+        .route("/v1/orders", get(suspension::orders))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            idempotency::layer,
+        ))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(state)
 }

@@ -19,7 +19,7 @@ something is missing or invalid.
 |---|---|
 | `KONTO_DATABASE_URL` | `sqlite://konto.db?mode=rwc` for development, `postgres://…` in production |
 | `KONTO_REVIEW_KEY` | 32 bytes as 64 hex characters; signs every review |
-| `KONTO_TOKENS` | JSON list of `{sha256, creditor, actor, role?}`; only the SHA-256 of each token is configured |
+| `KONTO_TOKENS` | JSON list of `{sha256, creditor, actor, role?, engine?}`; only the SHA-256 of each token is configured; a producer's `engine` (`mako`) lets it pull that engine's orders |
 | `KONTO_CREDITORS` | JSON map from creditor to its invoicing profile, as invoices show it |
 | `KONTO_BIND` | listen address, default `127.0.0.1:8080` |
 | `KONTO_YEARS` | the years new books cover, default `2026-2030` |
@@ -30,6 +30,7 @@ something is missing or invalid.
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | konto's confidential client at the provider; required with the issuer |
 | `KONTO_SIGNIN_OIDC_NAME` | what the portal calls the login, default „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | where the contract engines reach kontod, such as `https://konto.example`; an erasure then tells the engines where to confirm |
+| `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `keys` one or two `whsec_` keys of 24 to 64 bytes |
 
 ```sh
 export KONTO_DATABASE_URL='sqlite://konto.db?mode=rwc'
@@ -38,20 +39,20 @@ TOKEN="$(openssl rand -hex 24)"
 hash() { printf %s "$1" | shasum -a 256 | cut -d' ' -f1; }
 export KONTO_TOKENS="[{\"sha256\":\"$(hash "$TOKEN")\",\"creditor\":\"stadtwerke-musterstadt\",\"actor\":\"clerk:anna\"}]"
 V=crates/konto-bill/tests/fixtures/household.json
-export KONTO_CREDITORS="{\"stadtwerke-musterstadt\":$(jq -c .seller $V)}"
+export KONTO_CREDITORS="{\"stadtwerke-musterstadt\":$(jq -c .request.seller $V)}"
 cargo run -p kontod
 ```
 
 ## Tokens and roles
 
-A bearer token names exactly one creditor, one actor and one role. The role is checked
-before the request body is read, so a caller learns nothing about the rules of a route it
-may not use.
+A bearer token names exactly one creditor, one actor and one role. The
+[authorization policy](@/docs/security.md#who-may-do-what) decides every request before
+its body is read, so a caller learns nothing about the rules of a route it may not use.
 
 | Role | May |
 |---|---|
 | `clerk` (default) | everything for its creditor |
-| `producer` | deliver charges and sections, preview an explicit bill request |
+| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders |
 | `courier` | list deliveries, fetch a bill's PDF and XRechnung, report sent or failed |
 | `portal` | read the overview, statement, items and a bill's JSON, HTML, PDF and XRechnung |
 
@@ -59,20 +60,25 @@ A customer who [signs in with a passkey](@/docs/sign-in.md) gets a session inste
 token, with the role `customer`: the same reads, limited to the accounts of their current
 grants, and their own sharing. No token can have this role.
 
-The [HTTP API](@/docs/api.md) lists the roles of every route.
+The [HTTP API](@/docs/api.md) lists the roles of every route. An engine may also send its
+documents as [signed events](@/docs/events.md) instead of calling these routes.
 
 ## The invoicing profile
 
 `KONTO_CREDITORS` holds, per creditor, what its invoices state: name, address, tax number
-or VAT ID, contact, electronic address, IBAN and SEPA creditor identifier. The IBAN and
+or VAT ID, contact, electronic address, IBAN, SEPA creditor identifier and the register
+entry (`register`, such as `HRB 12345, Amtsgericht Musterstadt`). A statement of charges
+not subject to VAT carries no VAT ID, so it names the seller by the register entry; it is
+refused without one. The IBAN and
 creditor identifier are checked when the service starts, and every token's creditor needs
 a profile. No route can change it, so a stolen token cannot redirect payments.
 
 ## Tenancy
 
-Each creditor is a tenant with its own books, series, inbox and deliveries. The token
-decides the tenant; no route takes a creditor from the caller. An account of another
-creditor answers exactly like one that does not exist.
+Each creditor is a tenant with its own books, series, inbox and deliveries. A request may
+name the creditor it addresses with `?creditor=`; the policy's tenant rule refuses every
+creditor but the caller's own, and the handlers read and write only the creditor the policy
+allowed. An account of another creditor answers exactly like one that does not exist.
 
 ## Persistence
 
@@ -94,14 +100,11 @@ instance whose books are behind gets a conflict, rebuilds and can retry.
 
 ## Upgrades
 
-The schema is versioned. At start kontod applies every migration the database lacks, in
-order, each in one transaction with the record of its version in `schema_migrations`, so a
-migration is applied whole or not at all. Instances starting together are safe: one
-applies a migration, the others find it recorded. A database that a newer kontod has
-migrated is refused at start, untouched; there is no downgrade.
-
-Back up the database before you start a new kontod, and roll out the new version to every
-instance before an old one restarts.
+At start kontod brings the database to its schema, each migration in one transaction with
+its record in `schema_migrations`; instances starting together are safe. A database whose
+schema this kontod does not continue (one from before the current baseline, or one a newer
+kontod has migrated) is refused untouched, with a German message; there is no downgrade.
+Back up the database before you start a new kontod.
 
 ## Erasure
 

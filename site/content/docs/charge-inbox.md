@@ -37,8 +37,12 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 
 - **Immutable by reference.** A charge is identified by its `client_reference` per
   creditor. Sending the same document again is a replay; sending other content under the
-  same reference is refused (`409 duplicate_id`). A correction is a new charge that names
-  the one it corrects in `corrects`.
+  same reference is refused (`409 duplicate_id`).
+- **A correction names a charge konto has.** A correction is a new charge that names the
+  one it corrects in `corrects`: a charge of the same account delivered before or in the
+  same delivery (else `correction_unknown`), with the same VAT category and rate (else
+  `correction_vat_changed`). It goes on the next bill, whatever its service period, and
+  that bill names the earlier bill which carried the corrected charge.
 - **Checked before it is stored.** Quantity times unit price must give the net amount. A
   line in category `E`, `AE` or `O` needs its `tax_exemption` (text, VATEX code or both),
   which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown
@@ -48,6 +52,7 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   whose charges were rated in different zones is refused.
 - **Your extensions stay yours.** Sector `extensions` in the document are accepted and
   never read.
+- **Or as events.** The same documents can arrive as [signed events](@/docs/events.md).
 
 ## Send sections
 
@@ -74,8 +79,17 @@ goes last. Two contracts on one bill need two keys.
 ## Preview, review, confirm
 
 A bill takes the account's open charges whose service period lies within the bill
-period, the sections they name, and the payments with an open amount dated on or before
-the period's end. Charges for a later period wait.
+period, and the corrections of earlier periods; the sections they name; and the payments
+with an open amount dated on or before the period's end. Charges for a later period wait.
+
+**Charges not subject to VAT go on their own document.** A charge in category `O`, such as
+a dunning fee or default interest, may not share a document with taxed charges [EN 16931
+BR-O-11 … BR-O-14]. The inbox therefore makes two documents of such a month: the bill, and
+an „Aufstellung nicht steuerbarer Beträge“ with the next number of the series. Name the
+document with `"scope": "taxed"` or `"out_of_scope"`; without it the taxed bill comes
+first while any taxed charge of the period is open. Preview and review answer
+`"waiting": {"scope": "out_of_scope", "count": 1}` while the other document waits, so
+review and confirm once more for it.
 
 ```sh
 C=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')   # a clerk's token

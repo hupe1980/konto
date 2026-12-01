@@ -10,14 +10,23 @@ topic = "Reference"
 konto handles money and personal data for several legal entities at once. This page says
 how it protects them, and where its protection ends.
 
-## Tenants and roles
+## Who may do what
 
-- **One tenant per creditor.** A bearer token names the creditor, the actor and the role.
-  No route takes a creditor from the caller; another creditor's account or bill answers
-  like one that does not exist.
+kontod decides every request with [Cedar](https://www.cedarpolicy.com/) policies, one file
+an auditor reads: `services/kontod/policy/konto.cedar`, checked at start against its schema
+`konto.cedarschema`. Each route asks the policy with the caller (role, creditor, a
+producer's engine, a customer's accounts), the route's action and what it addresses (the
+creditor, an account, an engine's orders). What the policies do not permit is denied.
+
+- **One tenant per creditor.** The policy's `forbid` refuses every action on another
+  creditor's data, whatever the role; the handlers use only the creditor it allowed, and
+  another creditor's account or bill answers like one that does not exist. A test removes
+  that one rule and sees a token read another creditor's account, so the rule is proven to
+  be what keeps tenants apart.
 - **Least privilege.** `producer`, `courier`, `portal` and a customer's session reach only
-  their routes, and the role is checked before the body is read. Tests call every route
-  with every role and with a customer's session.
+  their routes, decided before the body is read; a producer pulls only its own engine's
+  orders, a delegate reads but does not change an account. Tests call every route with
+  every role and with a customer's session.
 - **Only hashes are configured.** kontod stores the SHA-256 of each token and compares
   every configured hash in constant time.
 
@@ -54,8 +63,26 @@ how it protects them, and where its protection ends.
 - **The IBAN comes from configuration only.** No route can change the seller's IBAN or
   creditor identifier, so a stolen token cannot redirect payments. Both are checked at
   start.
-- **A suspension is a person's decision.** Only an approval with a reason creates a
-  suspension order; no other code path can construct one.
+- **A suspension is a person's decision.** Only an approval with a reason, naming active
+  sites of the account at the contract's engine, creates a suspension order; no other code
+  path can construct one. The reason stays in konto; the engine gets the reviewer, the
+  decision date and the evidence digest.
+- **Writes are idempotent on request.** An `Idempotency-Key` belongs to the token or session
+  that sent it; a retry gets the first answer, a concurrent one `409`, so a payment is never
+  booked twice.
+
+## Events
+
+- **Signed by the sender's key.** The event inbox accepts only Standard Webhooks
+  signatures (`v1`, HMAC-SHA-256 over id, timestamp and the exact body) by a key the
+  operator configured for that sender, compared in constant time before the body is
+  parsed, with a timestamp at most 5 minutes from kontod's clock. Two keys per sender allow
+  a rotation without downtime. The keys come from the environment and are never logged.
+- **In the sender's lane.** An event acts only for its sender's creditor and engine: a
+  `source` outside the sender's prefix is refused, terms and sections must name the
+  sender's engine, and an order outcome changes only an order konto handed to that engine.
+- **Once.** Each event is applied once per sender, source and id; the same id with other
+  content is refused `409`.
 
 ## Documents
 
@@ -72,6 +99,15 @@ Every dependency is locked, and `cargo deny` checks advisories, licences and sou
 every change. An advisory is ignored only with its exposure stated and a date for the
 next review. The Kundenportal pins every npm package to an exact version in a lockfile,
 installs with `npm ci`, and ships nothing at run time beyond React.
+
+## Operators and NIS2
+
+Whether an operator is a besonders wichtige or wichtige Einrichtung, with its risk
+management, reporting and registration duties, is the operator's question: the BSI-Gesetz
+addresses those duties to the Einrichtung and its management, and a supplier enters them
+through the Einrichtung's supply-chain measures [BSIG § 30 Abs. 1, Abs. 2 Satz 2 Nr. 4].
+konto supplies what such measures ask of software: locked dependencies with advisories
+checked, a stated security policy, the limits below.
 
 ## Known limits
 

@@ -20,7 +20,7 @@ use webauthn_rs::prelude::{
     RegisterPublicKeyCredential, Uuid,
 };
 
-use crate::auth::{Access, Caller, Clerk, Customer, Person, SESSION_COOKIE, unknown_account};
+use crate::auth::{Access, Caller, Customer, Person, SESSION_COOKIE, Steward, unknown_account};
 use crate::config::Role;
 use crate::problem::Problem;
 use crate::routes::Body;
@@ -401,9 +401,11 @@ impl AppState {
             .cloned()
             .collect();
         Ok(Caller {
+            home: creditor.clone(),
             creditor,
             actor: format!("person:{}", session.person),
             role: Role::Customer,
+            engine: None,
             customer: Some(Customer {
                 person: session.person,
                 name,
@@ -501,7 +503,7 @@ pub(crate) struct HolderInvitation {
 /// `POST /v1/accounts/{account}/invitations`: a holder invitation, shown once.
 pub(crate) async fn invite_holder(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path(account): Path<AccountId>,
     Body(body): Body<HolderInvitation>,
 ) -> Result<(StatusCode, Json<Value>), Problem> {
@@ -870,7 +872,7 @@ pub(crate) async fn share(
     Person(caller): Person,
     Body(body): Body<Share>,
 ) -> Result<(StatusCode, Json<Value>), Problem> {
-    caller.scope(&body.account)?;
+    caller.scope(&state.policy, &body.account)?;
     if !held(&caller).any(|a| *a == body.account) {
         return Err(refused(
             RefusalKind::RoleForbidden,
@@ -949,7 +951,7 @@ pub(crate) async fn unshare(
 /// `GET /v1/accounts/{account}/access`: who may read the account, with which passkeys.
 pub(crate) async fn access(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
     let creditor = caller.creditor.as_str();
@@ -1025,7 +1027,7 @@ pub(crate) async fn access(
 /// `DELETE /v1/accounts/{account}/access/{id}`: revoke a grant or end a pending invitation.
 pub(crate) async fn revoke(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path((account, id)): Path<(AccountId, String)>,
 ) -> Result<StatusCode, Problem> {
     let creditor = caller.creditor.as_str();
@@ -1050,7 +1052,7 @@ pub(crate) async fn revoke(
 /// `DELETE /v1/passkeys/{id}`: remove a passkey (a lost device) and end its sessions.
 pub(crate) async fn remove_passkey(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path(id): Path<String>,
 ) -> Result<StatusCode, Problem> {
     if state
@@ -1069,7 +1071,7 @@ pub(crate) async fn remove_passkey(
 /// signs in only with a new invitation.
 pub(crate) async fn remove_identity(
     State(state): State<AppState>,
-    Clerk(caller): Clerk,
+    Steward(caller): Steward,
     Path(id): Path<String>,
 ) -> Result<StatusCode, Problem> {
     if state

@@ -52,7 +52,7 @@ fn structural_refusals() {
             code: None,
         },
     };
-    assert_eq!(kind(&r), RefusalKind::OutOfScopeOnInvoice);
+    assert_eq!(kind(&r), RefusalKind::OutOfScopeMixed);
 
     let mut r = household();
     r.currency = "CHF".into();

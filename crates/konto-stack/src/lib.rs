@@ -7,8 +7,12 @@
 #![forbid(unsafe_code)]
 
 pub mod bill;
+mod common;
 pub mod erasure;
+pub mod event;
 pub mod jcs;
+pub mod order;
+pub mod product;
 pub mod rated;
 pub mod section;
 pub mod terms;

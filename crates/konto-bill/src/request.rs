@@ -18,6 +18,41 @@ pub const MAX_SECTIONS: usize = 200;
 pub const MAX_PAYMENTS: usize = 1_000;
 /// At most this many bytes in any one text.
 pub const MAX_TEXT: usize = 4_096;
+/// At most this many earlier bills one bill names as corrected.
+pub const MAX_PRECEDING: usize = 100;
+
+/// An earlier bill this one corrects lines of (EN 16931 BG-3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrecedingInvoice {
+    /// Its number as printed (BT-25).
+    pub number: String,
+    /// Its issue date (BT-26).
+    #[serde(with = "day")]
+    pub issue_date: Date,
+}
+
+/// Which charges a document takes: VAT may not be mixed with charges outside its scope on one
+/// document [EN 16931 BR-O-11 … BR-O-14].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// Charges in the scope of VAT (`S`, `Z`, `E`, `AE`): the bill.
+    Taxed,
+    /// Charges not subject to VAT (`O`): their own statement.
+    OutOfScope,
+}
+
+impl Scope {
+    /// The scope of a VAT treatment.
+    #[must_use]
+    pub const fn of(vat: &VatTreatment) -> Self {
+        match vat {
+            VatTreatment::OutOfScope { .. } => Self::OutOfScope,
+            _ => Self::Taxed,
+        }
+    }
+}
 
 /// Everything one bill of one contract account and creditor is composed from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +83,9 @@ pub struct BillRequest {
     /// Payments already received.
     #[serde(default)]
     pub payments: Vec<PaymentReceived>,
+    /// The earlier bills whose charges this one corrects, in the order first named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preceding: Vec<PrecedingInvoice>,
 }
 
 fn text(what: &str, value: &str) -> Result<(), Refusal> {
@@ -95,6 +133,9 @@ impl BillRequest {
         if self.payments.len() > MAX_PAYMENTS {
             return Err(too_large("Zahlungen", MAX_PAYMENTS));
         }
+        if self.preceding.len() > MAX_PRECEDING {
+            return Err(too_large("korrigierte Rechnungen", MAX_PRECEDING));
+        }
         euro(&self.currency)?;
         self.seller.validate()?;
         self.buyer.validate()?;
@@ -136,6 +177,8 @@ impl BillRequest {
                 return Err(duplicate("Abschnitt", section.key.as_str()));
             }
         }
+
+        self.check_document()?;
 
         let mut ids = BTreeSet::new();
         let mut used = BTreeSet::new();
@@ -184,6 +227,84 @@ impl BillRequest {
         Ok(())
     }
 
+    /// The rules of the document as a whole: the earlier bills it names, one VAT scope, a
+    /// seller identifiable without its VAT ID on a statement, corrections keeping their VAT.
+    fn check_document(&self) -> Result<(), Refusal> {
+        let mut named = BTreeSet::new();
+        for p in &self.preceding {
+            if p.number.is_empty() || p.number.len() > 64 {
+                return Err(Refusal::new(
+                    RefusalKind::InvalidId,
+                    "Die Nummer einer korrigierten Rechnung hat 1 bis 64 Zeichen.",
+                ));
+            }
+            text("Rechnungsnummer", &p.number)?;
+            if !named.insert(&p.number) {
+                return Err(duplicate("Korrigierte Rechnung", &p.number));
+            }
+            if p.issue_date > self.issue_date {
+                return Err(Refusal::new(
+                    RefusalKind::InvalidPeriod,
+                    format!(
+                        "Die korrigierte Rechnung {} ist jünger als diese Rechnung.",
+                        p.number
+                    ),
+                )
+                .about(p.number.clone()));
+            }
+        }
+        // One document holds charges of one scope: VAT and not subject to VAT never mix.
+        if let Some(first) = self.charges.first() {
+            let scope = Scope::of(&first.vat);
+            if let Some(other) = self.charges.iter().find(|c| Scope::of(&c.vat) != scope) {
+                let out = if scope == Scope::OutOfScope {
+                    first
+                } else {
+                    other
+                };
+                return Err(Refusal::new(
+                    RefusalKind::OutOfScopeMixed,
+                    format!(
+                        "Die Position {} ist nicht umsatzsteuerbar und steht nicht mit umsatzsteuerpflichtigen Positionen auf einem Beleg.",
+                        out.id
+                    ),
+                )
+                .about(out.id.as_str()));
+            }
+        }
+        if self
+            .charges
+            .iter()
+            .all(|c| Scope::of(&c.vat) == Scope::OutOfScope)
+            && self.seller.register.is_none()
+        {
+            return Err(Refusal::new(
+                RefusalKind::InvalidText,
+                "Eine Aufstellung nicht steuerbarer Beträge nennt keine USt-IdNr. (EN 16931 BR-O-02); der Rechnungssteller braucht dafür seinen Registereintrag (register, BT-30).",
+            ));
+        }
+        // A correction billed together with the charge it corrects keeps its VAT.
+        for charge in &self.charges {
+            if let Some(corrected) = charge
+                .corrects
+                .as_ref()
+                .and_then(|id| self.charges.iter().find(|c| &c.id == id))
+                && corrected.vat != charge.vat
+            {
+                return Err(Refusal::new(
+                    RefusalKind::CorrectionVatChanged,
+                    format!(
+                        "Die Korrektur {} hat eine andere Umsatzsteuer als die Position {}.",
+                        charge.id, corrected.id
+                    ),
+                )
+                .about(charge.id.as_str()));
+            }
+        }
+
+        Ok(())
+    }
+
     fn check_charge(&self, charge: &Charge) -> Result<(), Refusal> {
         let about = || charge.id.as_str().to_owned();
         if charge.account != self.account || charge.creditor != self.creditor {
@@ -215,8 +336,8 @@ impl BillRequest {
 
 impl Charge {
     /// The rules a charge meets on its own, before it is placed on any bill: euro, texts
-    /// within limits, a non-negative unit price, no self-correction, VAT that an invoice can
-    /// carry.
+    /// within limits, a non-negative unit price, no self-correction, and an exemption reason
+    /// for every treatment without VAT [EN 16931 BR-E-10, BR-AE-10, BR-O-10].
     ///
     /// # Errors
     ///
@@ -257,15 +378,9 @@ impl Charge {
             }
         }
         match &charge.vat {
-            VatTreatment::OutOfScope { .. } => Err(Refusal::new(
-                RefusalKind::OutOfScopeOnInvoice,
-                format!(
-                    "Die Position {} ist nicht umsatzsteuerbar und gehört auf einen Gebührenbescheid.",
-                    charge.id
-                ),
-            )
-            .about(about())),
-            VatTreatment::Exempt { exemption } | VatTreatment::ReverseCharge { exemption } => {
+            VatTreatment::Exempt { exemption }
+            | VatTreatment::ReverseCharge { exemption }
+            | VatTreatment::OutOfScope { exemption } => {
                 exemption_ok(exemption).map_err(|r| r.about(about()))
             }
             VatTreatment::Standard { .. } | VatTreatment::ZeroRated => Ok(()),

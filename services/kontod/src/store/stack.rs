@@ -1,0 +1,559 @@
+//! What the stack's events bring and the orders konto hands out: received events, collection
+//! terms, products, suspension decisions and orders; and the `Idempotency-Key` records.
+
+use serde::Serialize;
+use sqlx::Row;
+
+use super::{Store, int};
+
+/// A product as kept from `product-lifecycle@1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProductRow {
+    /// The engine that holds it.
+    pub engine: String,
+    /// Its id at the engine.
+    pub product: String,
+    /// konto's account, where the engine named it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Its TMF637 state.
+    pub state: String,
+    /// Its sector.
+    pub sector: String,
+    /// The number a customer sees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    /// The zone of its business dates.
+    #[serde(skip)]
+    pub zone: String,
+    /// The `energy` extension as JSON, unread.
+    #[serde(skip)]
+    pub energy: Option<String>,
+}
+
+/// One suspension decision, with its order when approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuspensionRow {
+    /// konto's id of the decision.
+    pub id: String,
+    /// The contract account.
+    pub account: String,
+    /// The contract.
+    pub contract: String,
+    /// The engine.
+    pub engine: String,
+    /// `approved` or `declined`.
+    pub decision: String,
+    /// Who decided.
+    pub reviewer: String,
+    /// Why; kept in konto, never sent.
+    pub reason: Option<String>,
+    /// The day of the decision.
+    pub decided_on: String,
+    /// The evidence digest the decision stood on.
+    pub evidence: String,
+    /// The first day the engine may suspend.
+    pub earliest: Option<String>,
+    /// The order's reference, when approved.
+    pub client_reference: Option<String>,
+}
+
+/// An order konto handed out, and what the engine reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderRow {
+    /// The hand-over's reference.
+    pub client_reference: String,
+    /// The account.
+    pub account: String,
+    /// The engine it is addressed to.
+    pub engine: String,
+    /// The `order@1` request as JSON.
+    pub body: String,
+    /// `issued` until the first outcome, then the profile's state.
+    pub state: String,
+    /// Whether the state is final.
+    pub finished: bool,
+    /// The order's reason code, where reported.
+    pub reason_code: Option<String>,
+    /// The items' outcomes as JSON.
+    pub items: String,
+    /// The event that last changed it.
+    pub last_event: Option<String>,
+}
+
+/// What claiming an `Idempotency-Key` found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Claim {
+    /// The key is new: the request runs.
+    New,
+    /// The same request ran: its stored answer `(status, content type, body)`.
+    Done(u16, Option<String>, Option<String>),
+    /// The same request is running now.
+    Running,
+    /// The key was used for another request.
+    Other,
+}
+
+fn order(r: &sqlx::any::AnyRow) -> OrderRow {
+    OrderRow {
+        client_reference: r.get(0),
+        account: r.get(1),
+        engine: r.get(2),
+        body: r.get(3),
+        state: r.get(4),
+        finished: r.get::<i64, _>(5) != 0,
+        reason_code: r.get(6),
+        items: r.get(7),
+        last_event: r.get(8),
+    }
+}
+
+const ORDER_COLUMNS: &str =
+    "client_reference, account, engine, body, state, finished, reason_code, items, last_event";
+
+impl Store {
+    /// A received event's `(digest, outcome)`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn event(
+        &self,
+        sender: &str,
+        source: &str,
+        id: &str,
+    ) -> Result<Option<(String, String)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT digest, outcome FROM events WHERE sender = $1 AND source = $2 AND id = $3",
+        )
+        .bind(sender)
+        .bind(source)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Record a received event: `(sender, source, id, creditor, type, dataschema, digest,
+    /// outcome)`. `false` when another delivery recorded the same triple first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn record_event(&self, e: [&str; 8], received: i64) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query("INSERT INTO events (sender, source, id, creditor, type, dataschema, digest, outcome, received) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
+            .bind(e[0])
+            .bind(e[1])
+            .bind(e[2])
+            .bind(e[3])
+            .bind(e[4])
+            .bind(e[5])
+            .bind(e[6])
+            .bind(e[7])
+            .bind(received)
+            .execute(&self.pool)
+            .await;
+        match done {
+            Ok(_) => Ok(true),
+            Err(sqlx::Error::Database(d)) if d.is_unique_violation() => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Store a contract's collection terms, replacing earlier ones.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_terms(
+        &self,
+        creditor: &str,
+        contract: &str,
+        (producer, body, digest): (&str, &str, &str),
+        received: i64,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM collection_terms WHERE creditor = $1 AND contract = $2")
+            .bind(creditor)
+            .bind(contract)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO collection_terms (creditor, contract, producer, body, digest, received) VALUES ($1, $2, $3, $4, $5, $6)")
+            .bind(creditor)
+            .bind(contract)
+            .bind(producer)
+            .bind(body)
+            .bind(digest)
+            .bind(received)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    /// A contract's stored terms: `(producer, body)`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn terms(
+        &self,
+        creditor: &str,
+        contract: &str,
+    ) -> Result<Option<(String, String)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT producer, body FROM collection_terms WHERE creditor = $1 AND contract = $2",
+        )
+        .bind(creditor)
+        .bind(contract)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Keep a product as of `updated` (an RFC 3339 instant, compared as text, which orders
+    /// the stack's UTC instants). `false` when a newer state is already kept.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_product(
+        &self,
+        creditor: &str,
+        p: &ProductRow,
+        (updated, client_reference): (&str, Option<&str>),
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let stored: Option<String> = sqlx::query(
+            "SELECT updated FROM products WHERE creditor = $1 AND engine = $2 AND product = $3",
+        )
+        .bind(creditor)
+        .bind(&p.engine)
+        .bind(&p.product)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(|r| r.get(0));
+        if stored.as_deref().is_some_and(|s| s > updated) {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM products WHERE creditor = $1 AND engine = $2 AND product = $3")
+            .bind(creditor)
+            .bind(&p.engine)
+            .bind(&p.product)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO products (creditor, engine, product, account, state, sector, number, zone, energy, updated, client_reference) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
+            .bind(creditor)
+            .bind(&p.engine)
+            .bind(&p.product)
+            .bind(&p.account)
+            .bind(&p.state)
+            .bind(&p.sector)
+            .bind(&p.number)
+            .bind(&p.zone)
+            .bind(&p.energy)
+            .bind(updated)
+            .bind(client_reference)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// An account's products.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn products_of(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<ProductRow>, sqlx::Error> {
+        let rows = sqlx::query("SELECT engine, product, account, state, sector, number, zone, energy FROM products WHERE creditor = $1 AND account = $2 ORDER BY engine, product")
+            .bind(creditor)
+            .bind(account)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| ProductRow {
+                engine: r.get(0),
+                product: r.get(1),
+                account: r.get(2),
+                state: r.get(3),
+                sector: r.get(4),
+                number: r.get(5),
+                zone: r.get(6),
+                energy: r.get(7),
+            })
+            .collect())
+    }
+
+    /// How many suspensions of `account` were decided on `day`, for the next reference.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn suspensions_on(
+        &self,
+        creditor: &str,
+        account: &str,
+        day: &str,
+    ) -> Result<i64, sqlx::Error> {
+        let row = sqlx::query("SELECT COUNT(*) FROM suspensions WHERE creditor = $1 AND account = $2 AND decided_on = $3")
+            .bind(creditor)
+            .bind(account)
+            .bind(day)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.get(0))
+    }
+
+    /// Record a decision and, when approved, its order, in one transaction. `false` when the
+    /// id is taken (a concurrent decision): nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn decide(
+        &self,
+        creditor: &str,
+        s: &SuspensionRow,
+        order: Option<&OrderRow>,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO suspensions (creditor, id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference, created) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)")
+            .bind(creditor)
+            .bind(&s.id)
+            .bind(&s.account)
+            .bind(&s.contract)
+            .bind(&s.engine)
+            .bind(&s.decision)
+            .bind(&s.reviewer)
+            .bind(&s.reason)
+            .bind(&s.decided_on)
+            .bind(&s.evidence)
+            .bind(&s.earliest)
+            .bind(&s.client_reference)
+            .bind(now)
+            .execute(&mut *tx)
+            .await;
+        match inserted {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(d)) if d.is_unique_violation() => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        if let Some(o) = order {
+            sqlx::query("INSERT INTO orders (creditor, client_reference, account, engine, body, state, finished, reason_code, items, created, updated, last_event) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)")
+                .bind(creditor)
+                .bind(&o.client_reference)
+                .bind(&o.account)
+                .bind(&o.engine)
+                .bind(&o.body)
+                .bind(&o.state)
+                .bind(i64::from(o.finished))
+                .bind(&o.reason_code)
+                .bind(&o.items)
+                .bind(now)
+                .bind(&o.last_event)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// An account's suspension decisions, newest first, each with its order.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn suspensions_of(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<(SuspensionRow, Option<OrderRow>)>, sqlx::Error> {
+        let rows = sqlx::query("SELECT id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference FROM suspensions WHERE creditor = $1 AND account = $2 ORDER BY created DESC, id DESC")
+            .bind(creditor)
+            .bind(account)
+            .fetch_all(&self.pool)
+            .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let s = SuspensionRow {
+                id: r.get(0),
+                account: r.get(1),
+                contract: r.get(2),
+                engine: r.get(3),
+                decision: r.get(4),
+                reviewer: r.get(5),
+                reason: r.get(6),
+                decided_on: r.get(7),
+                evidence: r.get(8),
+                earliest: r.get(9),
+                client_reference: r.get(10),
+            };
+            let o = match &s.client_reference {
+                Some(reference) => self.order(creditor, reference).await?,
+                None => None,
+            };
+            out.push((s, o));
+        }
+        Ok(out)
+    }
+
+    /// One order.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn order(
+        &self,
+        creditor: &str,
+        client_reference: &str,
+    ) -> Result<Option<OrderRow>, sqlx::Error> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {ORDER_COLUMNS} FROM orders WHERE creditor = $1 AND client_reference = $2"
+        )))
+        .bind(creditor)
+        .bind(client_reference)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(order))
+    }
+
+    /// An engine's orders without an outcome yet, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn open_orders(
+        &self,
+        creditor: &str,
+        engine: &str,
+        limit: u64,
+    ) -> Result<Vec<OrderRow>, sqlx::Error> {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {ORDER_COLUMNS} FROM orders WHERE creditor = $1 AND engine = $2 AND state = 'issued' ORDER BY created, client_reference LIMIT $3"
+        )))
+        .bind(creditor)
+        .bind(engine)
+        .bind(int(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(order).collect())
+    }
+
+    /// Record an order's reported state, unless it is already finished.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn report_order(
+        &self,
+        creditor: &str,
+        o: &OrderRow,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query("UPDATE orders SET state = $1, finished = $2, reason_code = $3, items = $4, updated = $5, last_event = $6 WHERE creditor = $7 AND client_reference = $8 AND finished = 0")
+            .bind(&o.state)
+            .bind(i64::from(o.finished))
+            .bind(&o.reason_code)
+            .bind(&o.items)
+            .bind(now)
+            .bind(&o.last_event)
+            .bind(creditor)
+            .bind(&o.client_reference)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Claim `(scope, key)` for a request with `fingerprint`; records older than `expired`
+    /// are forgotten first, and so is a claim left running since `stale`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn claim(
+        &self,
+        (scope, key, fingerprint): (&str, &str, &str),
+        now: i64,
+        (expired, stale): (i64, i64),
+    ) -> Result<Claim, sqlx::Error> {
+        sqlx::query(
+            "DELETE FROM idempotency WHERE created < $1 OR (state = 'running' AND created < $2)",
+        )
+        .bind(expired)
+        .bind(stale)
+        .execute(&self.pool)
+        .await?;
+        let inserted = sqlx::query("INSERT INTO idempotency (scope, key, fingerprint, state, created) VALUES ($1, $2, $3, 'running', $4)")
+            .bind(scope)
+            .bind(key)
+            .bind(fingerprint)
+            .bind(now)
+            .execute(&self.pool)
+            .await;
+        match inserted {
+            Ok(_) => return Ok(Claim::New),
+            Err(sqlx::Error::Database(d)) if d.is_unique_violation() => {}
+            Err(e) => return Err(e),
+        }
+        let Some(row) = sqlx::query("SELECT fingerprint, state, status, content_type, body FROM idempotency WHERE scope = $1 AND key = $2")
+            .bind(scope)
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?
+        else {
+            // Released between the two statements: the caller may try again.
+            return Ok(Claim::Running);
+        };
+        if row.get::<String, _>(0) != fingerprint {
+            return Ok(Claim::Other);
+        }
+        if row.get::<String, _>(1) == "running" {
+            return Ok(Claim::Running);
+        }
+        let status = u16::try_from(row.get::<i64, _>(2)).unwrap_or(500);
+        Ok(Claim::Done(status, row.get(3), row.get(4)))
+    }
+
+    /// Keep the answer of a claimed request.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn keep_answer(
+        &self,
+        (scope, key): (&str, &str),
+        status: u16,
+        content_type: Option<&str>,
+        body: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE idempotency SET state = 'done', status = $1, content_type = $2, body = $3 WHERE scope = $4 AND key = $5")
+            .bind(i64::from(status))
+            .bind(content_type)
+            .bind(body)
+            .bind(scope)
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Release a claim whose request failed on the server's side, so it may be sent again.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn release(&self, scope: &str, key: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM idempotency WHERE scope = $1 AND key = $2")
+            .bind(scope)
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}

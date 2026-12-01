@@ -90,7 +90,7 @@
     </article>
     <article>
       <h3>Collections by the engine's terms</h3>
-      <p>Reminders, threats and payment plans follow each sector's own terms. A suspension is a person's decision and the engine's act, never konto's.</p>
+      <p>Reminders, threats and payment plans follow each sector's own terms. A suspension is a person's decision, site by site, and the engine's act, never konto's.</p>
       <a href="{{ get_url(path='@/docs/collections.md') | safe }}">Collections</a>
     </article>
     <article>
@@ -104,7 +104,7 @@
 <section class="flow wrap" aria-labelledby="flow-title">
   <h2 id="flow-title">Where konto sits</h2>
   <ol class="flow-steps">
-    <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections.</span></li>
+    <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections, as signed events or over REST.</span></li>
     <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
     <li><strong>The bill goes out</strong><span>PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
     <li><strong>Money comes in</strong><span>Payments are allocated, the Kontoauszug updates, and overdue claims follow the engine's collection terms.</span></li>
