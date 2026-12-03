@@ -52,6 +52,7 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::DuplicateId
         | RefusalKind::DeliverySettled
         | RefusalKind::EventConflict
+        | RefusalKind::SiteBound
         | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
         RefusalKind::IdempotencyKeyInvalid | RefusalKind::IdempotencyKeyMismatch => {
             StatusCode::BAD_REQUEST

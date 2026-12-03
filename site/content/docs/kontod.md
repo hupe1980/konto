@@ -30,7 +30,7 @@ something is missing or invalid.
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | konto's confidential client at the provider; required with the issuer |
 | `KONTO_SIGNIN_OIDC_NAME` | what the portal calls the login, default „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | where the contract engines reach kontod, such as `https://konto.example`; an erasure then tells the engines where to confirm |
-| `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `keys` one or two `whsec_` keys of 24 to 64 bytes |
+| `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `source` an https URL or a URN, `keys` one or two `whsec_` keys of 24 to 64 bytes |
 
 ```sh
 export KONTO_DATABASE_URL='sqlite://konto.db?mode=rwc'
@@ -43,6 +43,12 @@ export KONTO_CREDITORS="{\"stadtwerke-musterstadt\":$(jq -c .request.seller $V)}
 cargo run -p kontod
 ```
 
+## Probes
+
+`GET /livez` answers while the process runs; `GET /readyz` answers 200 while the database
+answers and 503 otherwise, with no detail (the reason goes to the log). `GET /health`
+answers like `/livez`.
+
 ## Tokens and roles
 
 A bearer token names exactly one creditor, one actor and one role. The
@@ -52,9 +58,10 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 | Role | May |
 |---|---|
 | `clerk` (default) | everything for its creditor |
-| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders |
+| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders and read its sites' bindings |
 | `courier` | list deliveries, fetch a bill's PDF and XRechnung, report sent or failed |
 | `portal` | read the overview, statement, items and a bill's JSON, HTML, PDF and XRechnung |
+| `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |
 
 A customer who [signs in with a passkey](@/docs/sign-in.md) gets a session instead of a
 token, with the role `customer`: the same reads, limited to the accounts of their current

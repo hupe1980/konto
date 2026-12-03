@@ -3,6 +3,28 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.5.0
+
+konto is the authority for which account a site belongs to, and lifts a suspension once
+the customer has paid.
+
+- **Sites:** an `adapter` token (or a clerk) binds a site of an engine's contract to an
+  account (`POST /v1/sites`), revokes it (`DELETE /v1/sites/{id}`), and engines look their
+  sites up (`GET /v1/sites`). A bound site is refused to another account until revoked.
+- **Suspensions name bound sites**: the order's item carries the binding under
+  `extensions["de.konto"]`. A payment or allocation that clears the contract's due claims
+  lifts the suspension with a `resume` order per site, once; revoking a site lifts it.
+- **Profiles at umbrella `4bf91e8`:** `bill@1` names its `kind` and the bills it corrects
+  (`preceding`), with no rate on `O`; an `O` `rated-charge@1` needs no rate;
+  `product-lifecycle@1.contract` is kept; every profile is read tolerantly.
+- Senders may be named by a URN; `/livez` and `/readyz`; doubleentry 0.11.
+- **Breaking:** `ProductId` is `SiteId`, `Decision::Approve` names `sites`;
+  `product_not_eligible` and `products_required` are `site_not_eligible` and
+  `sites_required`, new `site_bound`; `PrecedingInvoice.number` is an `InvoiceNumber`.
+  Proposals answer `sites`, decisions take `sites`, the suspension view lists `orders`.
+  The schema baseline changed: a 0.4 database is recreated. `just boundary` fails when a
+  published crate names the stack.
+
 ## 0.4.0
 
 konto is the stack's account system: it takes the engines' signed events and hands them

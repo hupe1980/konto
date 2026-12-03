@@ -157,7 +157,7 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
     // its writer keeps the first; UBL and the documents a person reads carry all.
     for p in &r.preceding {
         invoice.preceding_invoices.push(PrecedingInvoice {
-            reference: DocumentReference::new(p.number.clone()),
+            reference: DocumentReference::new(p.number.to_string()),
             issue_date: Some(date(p.issue_date)?),
         });
     }

@@ -4,8 +4,8 @@
 use konto_collect::{
     AccountCase, ContractCase, Decision, Letters, Outcome as Decided, decide, propose,
 };
-use konto_core::{ContractRef, ProductId, ReviewerId, day};
-use konto_stack::order::{Site, finished, outcome, request};
+use konto_core::{ContractRef, ReviewerId, SiteId, day};
+use konto_stack::order::{Site, finished, outcome, request, resume};
 use konto_stack::product::{State, receive};
 use konto_stack::terms::TermsDocument;
 use serde_json::Value;
@@ -14,12 +14,24 @@ fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
-/// Every invalid case: the example with the case's fields set over it.
+/// Every invalid case: the example with the case's fields set over it. A case that only adds a
+/// field the profile does not have is left out: konto reads role contracts as a tolerant
+/// reader, and ignores such a field.
 fn cases(example: &Value, invalid: &str) -> Vec<(String, Value)> {
     json(invalid)
         .as_array()
         .unwrap()
         .iter()
+        .filter(|case| {
+            !case["set"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .any(|(k, _)| example.get(k).is_none() && k != "reason" && k != "items")
+                || case["why"]
+                    .as_str()
+                    .is_some_and(|w| w.contains("previous state"))
+        })
         .map(|case| {
             let mut doc = example.clone();
             for (k, v) in case["set"].as_object().into_iter().flatten() {
@@ -109,14 +121,14 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
     let on = day::parse("2027-03-29").unwrap();
     let assessment = konto_collect::assess(&case, on).unwrap();
     let proposal = propose(&assessment, &ContractRef::new(contract.as_str()).unwrap()).unwrap();
-    let site = ProductId::new("4f6d0e2a-6c1b-4f0e-9d8a-2b7c1d9e3a10").unwrap();
+    let site = SiteId::new("4f6d0e2a-6c1b-4f0e-9d8a-2b7c1d9e3a10").unwrap();
     let Decided::Approved { order } = decide(
         &case,
         &proposal,
         Decision::Approve {
             reviewer: ReviewerId::new("staff-12").unwrap(),
             reason: "Kein Härtefall bekannt.".into(),
-            products: vec![site.clone()],
+            sites: vec![site.clone()],
         },
         on,
         &[site],
@@ -128,8 +140,11 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
         &order,
         "konto:suspend/acc-77/2027-03-29/1",
         &[Site {
+            binding: "b-1".into(),
             product: "4f6d0e2a-6c1b-4f0e-9d8a-2b7c1d9e3a10".into(),
-            energy: Some(r#"{"marktlokation":"51238696781"}"#.into()),
+            component: "V-77/1".into(),
+            contract: "mako:vertrag/V-77".into(),
+            extensions: Some(r#"{"energy":{"marktlokation":"51238696781"}}"#.into()),
         }],
         "Europe/Berlin",
     )
@@ -150,8 +165,28 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
         doc["items"][0]["extensions"]["energy"]["marktlokation"],
         "51238696781"
     );
+    assert_eq!(
+        doc["items"][0]["extensions"]["de.konto"]["component"],
+        "V-77/1"
+    );
     assert!(
         !doc.to_string().contains("Härtefall"),
         "the reason stays in konto"
     );
+    let lift = resume(&doc, "konto:resume/x", None).unwrap();
+    assert_eq!(lift["items"][0]["action"], "resume");
+    assert_eq!(lift["items"][0]["product"], doc["items"][0]["product"]);
+    assert!(lift["items"][0].get("suspension").is_none());
+}
+
+#[test]
+fn readers_ignore_fields_they_do_not_know() {
+    let mut product = json(include_str!("fixtures/product-lifecycle@1.example.json"));
+    product["added_in_a_minor_version"] = serde_json::json!({ "x": 1 });
+    product["contract"] = serde_json::json!("mako:vertrag/V-77");
+    let read = receive(&product).unwrap();
+    assert_eq!(read.contract.unwrap().as_str(), "mako:vertrag/V-77");
+    let mut order = json(include_str!("fixtures/order@1.example.json"));
+    order["added_in_a_minor_version"] = serde_json::json!(true);
+    assert!(outcome(&order).is_ok());
 }

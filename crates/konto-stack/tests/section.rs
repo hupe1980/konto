@@ -22,10 +22,10 @@ fn the_example_becomes_a_section_with_its_digest() {
 }
 
 #[test]
-fn another_profile_or_field_is_refused() {
+fn another_profile_is_refused_an_unknown_field_ignored() {
     let mut doc: Value = serde_json::from_str(EXAMPLE).unwrap();
-    doc["surprise"] = 1.into();
-    assert!(receive(&doc).is_err());
+    doc["added_in_a_minor_version"] = 1.into();
+    assert!(receive(&doc).is_ok());
     let mut doc: Value = serde_json::from_str(EXAMPLE).unwrap();
     doc["profile"] = "bill-section@2".into();
     assert!(receive(&doc).is_err());

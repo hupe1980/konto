@@ -106,6 +106,7 @@ pub(crate) async fn erase(
         .erase(creditor, &erasure)
         .await
         .map_err(|e| db(&e))?;
+    crate::sites::revoke_all(&state, &caller, &account).await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "id": id, "document": doc })),

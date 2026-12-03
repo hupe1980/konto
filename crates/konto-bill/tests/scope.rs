@@ -151,7 +151,10 @@ fn preceding_bills_are_sealed_and_checked() {
     );
     let plain = preview(&r).unwrap();
     r.preceding = vec![PrecedingInvoice {
-        number: "R-2026-000001".into(),
+        number: konto_bill::InvoiceNumber {
+            series: "R-2026".into(),
+            sequence: 1,
+        },
         issue_date: day::parse("2026-12-31").unwrap(),
     }];
     let named = preview(&r).unwrap();

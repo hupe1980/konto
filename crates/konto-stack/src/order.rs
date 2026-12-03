@@ -14,13 +14,35 @@ use crate::common::{Reason, ZonedDate, client_reference, extensions, id, invalid
 /// The profile name.
 pub const ORDER: &str = "order@1";
 
-/// One site of a suspension: the product and its `energy` extension as the engine wrote it.
+/// One bound site of a suspension, as konto's binding records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Site {
-    /// The engine's product id.
+    /// konto's binding id.
+    pub binding: String,
+    /// The engine's product the order names.
     pub product: String,
-    /// The `energy` extension as JSON, echoed unread.
-    pub energy: Option<String>,
+    /// The engine's id of the site within the contract.
+    pub component: String,
+    /// The contract, `<producer>:<kind>/<id>`.
+    pub contract: String,
+    /// The binding's sector extensions as JSON (an object of namespaces), echoed unread.
+    pub extensions: Option<String>,
+}
+
+impl Site {
+    /// The item's extensions: the binding's own, and konto's naming the binding.
+    fn extensions(&self) -> Result<Value, Refusal> {
+        let mut extensions = match &self.extensions {
+            Some(text) => serde_json::from_str::<Map<String, Value>>(text)
+                .map_err(|_| invalid("Die gespeicherten Erweiterungen sind unlesbar."))?,
+            None => Map::new(),
+        };
+        extensions.insert(
+            "de.konto".into(),
+            json!({ "site": self.binding, "component": self.component, "contract": self.contract }),
+        );
+        Ok(Value::Object(extensions))
+    }
 }
 
 /// The `order@1` request for an approved suspension: one `suspend` item per site, the
@@ -29,7 +51,7 @@ pub struct Site {
 ///
 /// # Errors
 ///
-/// A refusal for a stored extension that is no longer JSON.
+/// A refusal for stored extensions that are no longer JSON.
 pub fn request(
     order: &SuspendOrder,
     client_reference: &str,
@@ -38,7 +60,7 @@ pub fn request(
 ) -> Result<Value, Refusal> {
     let mut items = Vec::with_capacity(sites.len());
     for (n, site) in (1..).zip(sites) {
-        let mut item = json!({
+        items.push(json!({
             "id": n.to_string(),
             "action": "suspend",
             "product": { "id": site.product },
@@ -48,19 +70,58 @@ pub fn request(
                 "decided_on": day::format(order.decided_on()),
                 "evidence_digest": format!("sha256:{}", order.evidence()),
             },
-        });
-        if let Some(energy) = &site.energy {
-            let energy: Value = serde_json::from_str(energy)
-                .map_err(|_| invalid("Die gespeicherte Erweiterung energy ist unlesbar."))?;
-            item["extensions"] = json!({ "energy": energy });
-        }
-        items.push(item);
+            "extensions": site.extensions()?,
+        }));
     }
     Ok(json!({
         "profile": ORDER,
         "client_reference": client_reference,
         "account": order.account().as_str(),
         "creditor": order.creditor().as_str(),
+        "items": items,
+    }))
+}
+
+/// The `order@1` request lifting a suspension: a `resume` item for each `suspend` item of
+/// `suspend` whose site is in `sites` (all of them when `None`), with the same product and
+/// extensions. Before the interruption the engine withdraws the suspension, after it
+/// restores the supply.
+///
+/// # Errors
+///
+/// A refusal for a stored order that is not konto's request.
+pub fn resume(
+    suspend: &Value,
+    client_reference: &str,
+    sites: Option<&[String]>,
+) -> Result<Value, Refusal> {
+    let broken = || invalid("Der gespeicherte Sperrauftrag ist unlesbar.");
+    let items: Vec<Value> = suspend["items"]
+        .as_array()
+        .ok_or_else(broken)?
+        .iter()
+        .filter(|item| {
+            sites.is_none_or(|sites| {
+                item["extensions"]["de.konto"]["site"]
+                    .as_str()
+                    .is_some_and(|s| sites.iter().any(|w| w == s))
+            })
+        })
+        .zip(1..)
+        .map(|(item, n)| {
+            json!({
+                "id": n.to_string(),
+                "action": "resume",
+                "product": item["product"],
+                "extensions": item["extensions"],
+            })
+        })
+        .collect();
+    Ok(json!({
+        "profile": ORDER,
+        "client_reference": client_reference,
+        "account": suspend["account"],
+        "creditor": suspend["creditor"],
         "items": items,
     }))
 }
@@ -152,19 +213,16 @@ pub fn state_de(state: &str) -> &'static str {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct OrderId {
     id: String,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ProductRef {
     id: String,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Suspension {
     earliest: ZonedDate,
     reviewer: String,
@@ -173,7 +231,6 @@ struct Suspension {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Item {
     id: String,
     action: String,
@@ -189,7 +246,6 @@ struct Item {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Document {
     profile: String,
     client_reference: String,

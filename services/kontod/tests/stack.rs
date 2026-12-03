@@ -185,7 +185,7 @@ async fn a_correction_names_the_bill_it_corrects_on(url: &str) {
     let read = ok(&app, "GET", "/v1/bills/R-2027-000001", None).await;
     assert_eq!(
         read["bill"]["request"]["preceding"],
-        json!([{ "number": "R-2026-000001", "issue_date": "2027-01-04" }])
+        json!([{ "number": { "series": "R-2026", "sequence": 1 }, "issue_date": "2027-01-04" }])
     );
     let (_, _, _) = call(
         &app,
@@ -294,6 +294,18 @@ fn terms() -> Value {
     let mut terms = contracts()[0]["terms"].clone();
     terms["minimum"] = json!({ "at_least": { "currency": "EUR", "value": "1", "scale": 0 } });
     terms
+}
+
+/// Bind a site of `contract` to the household's account as the adapter; answers its id.
+async fn bind(app: &axum::Router, component: &str, contract: &str, malo: &str) -> String {
+    let body = json!({
+        "account": ACCOUNT, "engine": "mako", "contract": contract, "component": component,
+        "product": "p-77", "extensions": { "energy": { "marktlokation": malo } }
+    });
+    as_(app, TOKEN_ADAPTER, "POST", "/v1/sites", Some(&body)).await["site"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 fn product(id: &str, state: &str, malo: &str) -> Value {
@@ -504,42 +516,37 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
     let (app, _) = service(url).await;
     holder(&app).await;
     seal_january(&app).await;
+    // mako's contract V-77 is one product with two supply points; a field konto does not know
+    // rides along and must leave no trace (SR-007 of 015).
+    let mut contract = product("p-77", "active", "unused");
+    contract["contract"] = json!("mako:vertrag/V-77");
+    contract["added_in_a_minor_version"] = json!("smuggled");
     let (status, answer) = send(
         &app,
         MAKO_KEY,
         &[
             cloud("t-1", MAKO_SOURCE, "collection-terms", &terms()),
-            cloud(
-                "p-1",
-                MAKO_SOURCE,
-                "product-lifecycle",
-                &product("malo-a", "active", "51238696781"),
-            ),
-            cloud(
-                "p-2",
-                MAKO_SOURCE,
-                "product-lifecycle",
-                &product("malo-b", "active", "51238696799"),
-            ),
-            cloud(
-                "p-3",
-                MAKO_SOURCE,
-                "product-lifecycle",
-                &product("malo-c", "suspended", "51238696800"),
-            ),
+            cloud("p-1", MAKO_SOURCE, "product-lifecycle", &contract),
         ],
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    send(
+    let site_a = bind(&app, "V-77/1", "mako:vertrag/V-77", "51238696781").await;
+    let site_b = bind(
         &app,
-        TELCO_KEY,
-        &[cloud(
-            "p-9",
-            TELCO_SOURCE,
-            "product-lifecycle",
-            &product("line-1", "active", "x"),
-        )],
+        "V-77/2",
+        "mako:vertrag/V-77",
+        "<script>51238696799</script>",
+    )
+    .await;
+    let other = bind(&app, "V-99/1", "mako:vertrag/V-99", "51238696800").await;
+    let revoked = bind(&app, "V-77/3", "mako:vertrag/V-77", "51238696801").await;
+    as_(
+        &app,
+        TOKEN_ADAPTER,
+        "DELETE",
+        &format!("/v1/sites/{revoked}"),
+        None,
     )
     .await;
 
@@ -551,37 +558,42 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
         Some(&with(&facts, &json!({ "contract": "mako:vertrag/V-77" }))),
     )
     .await;
-    let offered: Vec<&str> = proposal["products"]
+    let mut offered: Vec<&str> = proposal["sites"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["id"].as_str().unwrap())
+        .map(|s| s["component"].as_str().unwrap())
         .collect();
+    offered.sort_unstable();
     assert_eq!(
         offered,
-        ["malo-a", "malo-b"],
-        "active products of mako only"
+        ["V-77/1", "V-77/2"],
+        "the active sites bound for this contract only"
     );
 
-    let decide = |decision: &str, reason: Option<&str>, products: Value| {
+    let decide = |decision: &str, reason: Option<&str>, sites: Value| {
         with(
             &facts,
-            &json!({ "proposal": proposal["proposal"], "decision": decision, "reason": reason, "products": products }),
+            &json!({ "proposal": proposal["proposal"], "decision": decision, "reason": reason, "sites": sites }),
         )
     };
     for (body, expected) in [
-        (decide("approve", None, json!(["malo-a"])), "reason_missing"),
+        (decide("approve", None, json!([site_a])), "reason_missing"),
         (
             decide("approve", Some("Kein Härtefall."), json!([])),
-            "products_required",
+            "sites_required",
         ),
         (
-            decide("approve", Some("Kein Härtefall."), json!(["line-1"])),
-            "product_not_eligible",
+            decide("approve", Some("Kein Härtefall."), json!([other])),
+            "site_not_eligible",
         ),
         (
-            decide("approve", Some("Kein Härtefall."), json!(["malo-c"])),
-            "product_not_eligible",
+            decide("approve", Some("Kein Härtefall."), json!([revoked])),
+            "site_not_eligible",
+        ),
+        (
+            decide("approve", Some("Kein Härtefall."), json!(["unbound"])),
+            "site_not_eligible",
         ),
     ] {
         let (status, problem, _) = call(
@@ -604,7 +616,7 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
         Some(&decide(
             "approve",
             Some("Kein Härtefall bekannt, Ratenplan abgelehnt."),
-            json!(["malo-a", "malo-b"]),
+            json!([site_a, site_b]),
         )),
     )
     .await;
@@ -619,11 +631,20 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
     assert_eq!(orders.len(), 1);
     let items = orders[0]["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["product"]["id"], "p-77");
+    assert_eq!(items[1]["extensions"]["de.konto"]["component"], "V-77/2");
     assert_eq!(
-        items[1]["extensions"]["energy"]["marktlokation"],
-        "51238696799"
+        items[1]["extensions"]["energy"]["marktlokation"], "<script>51238696799</script>",
+        "the site's detail comes back as the same JSON text, never interpreted"
     );
     assert_eq!(items[0]["suspension"]["reviewer"], "clerk:anna");
+    assert!(
+        !pulled.to_string().contains("smuggled"),
+        "an unknown field of a profile leaves no trace"
+    );
+    // mako checks the binding before it acts on the order.
+    let site = as_(&app, TOKEN_P, "GET", "/v1/sites?component=V-77/2", None).await;
+    assert_eq!(site["site"]["account"], ACCOUNT);
     assert!(
         !pulled.to_string().contains("Härtefall"),
         "the reason stays in konto"

@@ -72,31 +72,59 @@ and only claims from bills, so the profile's `not_yet_due` and `advance_payment`
 exclusions always hold; an exclusion or a currency konto does not evaluate is refused
 (`unknown_terms`).
 
+## Sites
+
+A suspension cuts a site, not a contract, and konto is the authority for which account a
+site belongs to. The operator's integration (a token with the role `adapter`) or a clerk
+binds each site of an engine's contract to its account:
+
+```sh
+curl -s -H "Authorization: Bearer $ADAPTER" -H 'Content-Type: application/json' \
+  -d '{"account":"VK-1000123","engine":"mako","contract":"mako:vertrag/V-77",
+       "component":"V-77/1","product":"p-77","extensions":{"energy":{"marktlokation":"51238696781"}}}' \
+  localhost:8080/v1/sites
+# {"site":{"id":"9f…","account":"VK-1000123",…,"active":true},"replayed":false}
+```
+
+A site (engine and `component`) has one active binding at a time. The same binding again
+is a replay; any other content while it is bound is refused `409 site_bound`, so a site
+moves by `DELETE /v1/sites/{id}` first, then a new binding. Revoked bindings stay on record
+with who revoked them and when; an account's erasure revokes its bindings. The engine reads
+`GET /v1/sites?component=V-77/1` with its producer token before it acts on an order, and
+sees only its own sites.
+
 ## A suspension, from proposal to the engine's outcome
 
-The engine sends its terms and its products (`collection-terms@1`, `product-lifecycle@1`)
+The engine sends its terms (`collection-terms@1`) and its products (`product-lifecycle@1`)
 as [events](@/docs/events.md). A clerk then asks for a proposal on the stored terms:
 
 ```sh
 curl -s "${C[@]}" -d '{"contract":"mako:vertrag/V-77","on":"2027-04-01",
   "letters":{"reminder":"2027-02-20","threat":"2027-03-01"}}' \
   localhost:8080/v1/accounts/VK-1000123/suspensions/proposal
-# {"proposal":{…},"engine":"mako","products":[{"id":"malo-a","sector":"electricity","energy":{"marktlokation":"…"}},…],"summary_de":"…"}
+# {"proposal":{…},"engine":"mako","sites":[{"id":"9f…","component":"V-77/1",…},…],"summary_de":"…"}
 ```
 
-The answer lists the account's active products at the contract's engine: the sites a
-suspension may cover. konto does not infer them from the contract; the person deciding
-names them. `POST …/suspensions/decision` with the proposal, `"decision": "approve"`, the
-reason and the `products` re-assesses the case and, when nothing changed, hands the engine
-one `order@1` with one `suspend` item per site, each echoing the site's `energy` extension
-as the engine wrote it. The reviewer is the caller; the reason stays in konto. An approval
-without reason, without a site, or naming a site that is not an active product of this
-account and engine is refused.
+The answer lists the sites a suspension may cover: those bound to the account at the
+contract's engine and contract whose product, where konto knows its state, is active. A
+contract without a bound site cannot be suspended. The person deciding names the sites:
+`POST …/suspensions/decision` with the proposal, `"decision": "approve"`, the reason and the
+`sites` re-assesses the case and, when nothing changed, hands the engine one `order@1` with
+one `suspend` item per site: the product, the site's `extensions` as bound, and the binding
+under `extensions["de.konto"]`. The reviewer is the caller; the reason stays in konto.
 
 The engine pulls its open orders with its producer token, `GET /v1/orders`, and answers
 with `order@1` events. konto correlates them on `data.client_reference`, keeps an order
 open while it is `acknowledged`, `inProgress`, `held` or `pending`, and finishes it only in
 `completed`, `partial`, `failed`, `rejected` or `cancelled`. An item is done only when the
 engine says `completed`: for energy, when the disconnection was carried out.
-`GET …/suspensions` shows each decision and its order's state per site, in German, with
-the German text of the profile's reason code; an engine's own words are not shown.
+
+## Lifting
+
+When a booked payment or a confirmed allocation leaves no due claim of the suspended
+contract open, konto lifts the suspension: one `order@1` with a `resume` item for each of
+its sites, once. The engine withdraws a suspension it has not carried out yet and restores
+the supply where it has. Revoking a site of an open suspension lifts that site the same
+way. `GET …/suspensions` shows each decision with its orders (`suspend`, `resume`) and their
+state per site, in German, with the German text of the profile's reason code; an engine's
+own words are not shown.

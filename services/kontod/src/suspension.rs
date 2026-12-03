@@ -1,9 +1,13 @@
 //! A suspension: proposed on the engine's stored terms, decided by a person naming the
 //! sites, handed to the engine as `order@1`, and followed by its outcome events.
 //!
-//! konto never infers a contract's sites: the reviewer picks active products of the account
-//! at the terms' engine. The reviewer's reason stays in konto; the order carries the
-//! reviewer, the decision date and the evidence digest only.
+//! konto never infers a contract's sites: the reviewer picks among the sites bound to the
+//! account at the terms' engine and contract. The reviewer's reason stays in konto; the order
+//! carries the reviewer, the decision date and the evidence digest only.
+//!
+//! Once a payment or an allocation leaves no due claim of the contract open, konto lifts the
+//! suspension with a `resume` order for each of its sites: the engine withdraws a suspension
+//! it has not carried out, and restores the supply where it has. Revoking a site lifts it.
 
 use std::collections::BTreeMap;
 
@@ -14,10 +18,12 @@ use konto_collect::{
     assess, decide, propose,
 };
 use konto_core::{
-    AccountId, ContractRef, Digest, ProductId, Refusal, RefusalKind, ReviewerId, day, day_list,
+    AccountId, ContractRef, Digest, Refusal, RefusalKind, ReviewerId, SiteId, day, day_list,
 };
 use konto_stack::event::Event;
-use konto_stack::order::{ItemOutcome, Site, finished, outcome, reason_de, request, state_de};
+use konto_stack::order::{
+    ItemOutcome, Site, finished, outcome, reason_de, request, resume, state_de,
+};
 use konto_stack::terms::TermsDocument;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,7 +34,7 @@ use crate::config::Sender;
 use crate::problem::Problem;
 use crate::routes::Body;
 use crate::state::AppState;
-use crate::store::{OrderRow, ProductRow, SuspensionRow};
+use crate::store::{BindingRow, OrderRow, SuspensionRow};
 
 /// At most this many orders per pull; the engine asks again after taking them.
 const ORDER_PAGE: u64 = 500;
@@ -80,7 +86,7 @@ pub(crate) struct SuspensionBody {
     #[serde(default)]
     reason: Option<String>,
     #[serde(default)]
-    products: Vec<ProductId>,
+    sites: Vec<SiteId>,
     #[serde(with = "day")]
     on: Date,
     #[serde(default)]
@@ -135,31 +141,36 @@ async fn case(
     })
 }
 
-/// The account's active products at `engine`: the sites a suspension may name.
+/// The sites a suspension may name: active bindings of the account at the terms' engine
+/// and contract whose product, where konto knows its state, is active.
 async fn eligible(
     state: &AppState,
     caller: &Caller,
     account: &AccountId,
-    engine: &str,
-) -> Result<Vec<ProductRow>, Problem> {
+    terms: &CollectionTerms,
+) -> Result<Vec<BindingRow>, Problem> {
+    let creditor = caller.creditor.as_str();
+    let products = state
+        .store
+        .products_of(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
     Ok(state
         .store
-        .products_of(caller.creditor.as_str(), account.as_str())
+        .bindings_of(creditor, account.as_str())
         .await
         .map_err(|e| db(&e))?
         .into_iter()
-        .filter(|p| p.engine == engine && p.state == "active")
+        .filter(|b| {
+            b.revoked_at.is_none()
+                && b.engine == terms.producer
+                && b.contract == terms.contract.as_str()
+                && products
+                    .iter()
+                    .find(|p| p.engine == b.engine && p.product == b.product)
+                    .is_none_or(|p| p.state == "active")
+        })
         .collect())
-}
-
-fn product_json(p: &ProductRow) -> Value {
-    json!({
-        "id": p.product,
-        "number": p.number,
-        "sector": p.sector,
-        "state": p.state,
-        "energy": p.energy.as_deref().and_then(|e| serde_json::from_str::<Value>(e).ok()),
-    })
 }
 
 /// `POST /v1/accounts/{account}/suspensions/proposal`.
@@ -178,11 +189,11 @@ pub(crate) async fn proposal(
         .map(|a| a.summary_de.clone())
         .unwrap_or_default();
     let proposal = propose(&assessment, &contract)?;
-    let products = eligible(&state, &caller, &account, &engine).await?;
+    let sites = eligible(&state, &caller, &account, &case.contracts[0].terms).await?;
     Ok(Json(json!({
         "proposal": proposal,
         "engine": engine,
-        "products": products.iter().map(product_json).collect::<Vec<_>>(),
+        "sites": sites.iter().map(crate::sites::view).collect::<Vec<_>>(),
         "summary_de": summary,
     })))
 }
@@ -221,17 +232,17 @@ pub(crate) async fn decision(
     let contract = proposal.contract.clone();
     let case = case(&state, &caller, &account, &contract, &body).await?;
     let engine = case.contracts[0].terms.producer.clone();
-    let products = eligible(&state, &caller, &account, &engine).await?;
-    let ids: Vec<ProductId> = products
+    let sites = eligible(&state, &caller, &account, &case.contracts[0].terms).await?;
+    let ids: Vec<SiteId> = sites
         .iter()
-        .filter_map(|p| ProductId::new(p.product.as_str()).ok())
+        .filter_map(|b| SiteId::new(b.id.as_str()).ok())
         .collect();
     let reviewer = ReviewerId::new(caller.actor.as_str())?;
     let decision = match choice {
         Choice::Approve => Decision::Approve {
             reviewer,
             reason: body.reason.clone().unwrap_or_default(),
-            products: body.products.clone(),
+            sites: body.sites.clone(),
         },
         Choice::Decline => Decision::Decline {
             reviewer,
@@ -262,6 +273,7 @@ pub(crate) async fn decision(
         evidence: proposal.evidence.to_string(),
         earliest: None,
         client_reference: None,
+        lifted: None,
     };
     let order = match decided {
         Outcome::Declined(_) => {
@@ -269,8 +281,9 @@ pub(crate) async fn decision(
             None
         }
         Outcome::Approved { order } => {
+            let zone = zone_of(&state, &caller, &account).await?;
             let (order_row, client_reference) =
-                order_row(&order, &id, &products, &account, &engine)?;
+                order_row(&order, &id, &sites, (&account, &engine), &zone)?;
             "approved".clone_into(&mut row.decision);
             row.earliest = Some(day::format(order.earliest()));
             row.client_reference = Some(client_reference);
@@ -294,86 +307,265 @@ pub(crate) async fn decision(
         )));
     }
     Ok(Json(json!({
-        "suspension": view(&row, order.as_ref()),
+        "suspension": view(&row, order.as_slice()),
         "order": order.as_ref().and_then(|o| serde_json::from_str::<Value>(&o.body).ok()),
     })))
 }
 
-/// The order an approval hands the engine: one `suspend` item per approved product, each
-/// with its stored extension, and the items' first state.
-fn order_row(
-    order: &konto_collect::SuspendOrder,
-    id: &str,
-    products: &[ProductRow],
+/// The zone the account's business dates are in, from its products; the German default
+/// where konto knows none.
+async fn zone_of(
+    state: &AppState,
+    caller: &Caller,
     account: &AccountId,
-    engine: &str,
-) -> Result<(OrderRow, String), Problem> {
-    let client_reference = format!("konto:suspend/{id}");
-    let sites: Vec<&ProductRow> = order
-        .products()
-        .iter()
-        .filter_map(|id| products.iter().find(|p| p.product == id.as_str()))
-        .collect();
-    let zone = sites.first().map_or("Europe/Berlin", |p| p.zone.as_str());
-    let document = request(
-        order,
-        &client_reference,
-        &sites
-            .iter()
-            .map(|p| Site {
-                product: p.product.clone(),
-                energy: p.energy.clone(),
-            })
-            .collect::<Vec<_>>(),
-        zone,
-    )?;
-    let items: Vec<ItemOutcome> = sites
-        .iter()
-        .enumerate()
-        .map(|(i, p)| ItemOutcome {
-            id: (i + 1).to_string(),
+) -> Result<String, Problem> {
+    Ok(state
+        .store
+        .products_of(caller.creditor.as_str(), account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+        .into_iter()
+        .next()
+        .map_or_else(|| "Europe/Berlin".to_owned(), |p| p.zone))
+}
+
+fn site(b: &BindingRow) -> Site {
+    Site {
+        binding: b.id.clone(),
+        product: b.product.clone(),
+        component: b.component.clone(),
+        contract: b.contract.clone(),
+        extensions: b.extensions.clone(),
+    }
+}
+
+/// The items' first state: one per item of `document`, `issued`.
+fn first_items(document: &Value) -> Result<String, Problem> {
+    let items: Vec<ItemOutcome> = document["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| ItemOutcome {
+            id: item["id"].as_str().unwrap_or_default().to_owned(),
             state: "issued".to_owned(),
-            product: Some(p.product.clone()),
+            product: item["product"]["id"].as_str().map(str::to_owned),
             reason_code: None,
         })
         .collect();
+    serde_json::to_string(&items).map_err(|_| Problem::Internal)
+}
+
+/// The order an approval hands the engine: one `suspend` item per approved site.
+fn order_row(
+    order: &konto_collect::SuspendOrder,
+    id: &str,
+    sites: &[BindingRow],
+    (account, engine): (&AccountId, &str),
+    zone: &str,
+) -> Result<(OrderRow, String), Problem> {
+    let client_reference = format!("konto:suspend/{id}");
+    let named: Vec<Site> = order
+        .sites()
+        .iter()
+        .filter_map(|s| sites.iter().find(|b| b.id == s.as_str()))
+        .map(site)
+        .collect();
+    let document = request(order, &client_reference, &named, zone)?;
     Ok((
         OrderRow {
             client_reference: client_reference.clone(),
+            suspension: id.to_owned(),
             account: account.to_string(),
             engine: engine.to_owned(),
+            items: first_items(&document)?,
             body: document.to_string(),
             state: "issued".to_owned(),
             finished: false,
             reason_code: None,
-            items: serde_json::to_string(&items).map_err(|_| Problem::Internal)?,
             last_event: None,
         },
         client_reference,
     ))
 }
 
-fn view(s: &SuspensionRow, order: Option<&OrderRow>) -> Value {
-    let order = order.map(|o| {
-        let items: Vec<ItemOutcome> = serde_json::from_str(&o.items).unwrap_or_default();
-        json!({
-            "client_reference": o.client_reference,
-            "state": o.state,
-            "state_de": state_de(&o.state),
-            "finished": o.finished,
-            "reason_code": o.reason_code,
-            "reason_de": o.reason_code.as_deref().map(reason_de),
-            "last_event": o.last_event,
-            "items": items.iter().map(|i| json!({
-                "id": i.id,
-                "product": i.product,
-                "state": i.state,
-                "state_de": state_de(&i.state),
-                "reason_code": i.reason_code,
-                "reason_de": i.reason_code.as_deref().map(reason_de),
-            })).collect::<Vec<_>>(),
-        })
-    });
+/// A resume order for `suspension` built from its suspend order, for the sites in `only` (all
+/// when `None`).
+fn resume_row(
+    s: &SuspensionRow,
+    suspend: &OrderRow,
+    client_reference: &str,
+    only: Option<&[String]>,
+) -> Result<OrderRow, Problem> {
+    let body: Value = serde_json::from_str(&suspend.body).map_err(|_| Problem::Internal)?;
+    let document = resume(&body, client_reference, only)?;
+    Ok(OrderRow {
+        client_reference: client_reference.to_owned(),
+        suspension: s.id.clone(),
+        account: s.account.clone(),
+        engine: s.engine.clone(),
+        items: first_items(&document)?,
+        body: document.to_string(),
+        state: "issued".to_owned(),
+        finished: false,
+        reason_code: None,
+        last_event: None,
+    })
+}
+
+/// The suspend order of a suspension, unless the engine refused it: then nothing is
+/// suspended and nothing needs lifting.
+async fn liftable(
+    state: &AppState,
+    creditor: &str,
+    s: &SuspensionRow,
+) -> Result<Option<OrderRow>, Problem> {
+    let Some(reference) = &s.client_reference else {
+        return Ok(None);
+    };
+    let suspend = state
+        .store
+        .order(creditor, reference)
+        .await
+        .map_err(|e| db(&e))?;
+    Ok(suspend.filter(|o| !matches!(o.state.as_str(), "rejected" | "failed" | "cancelled")))
+}
+
+/// Lift every open suspension of `account` whose contract has no due claim open on `on`.
+/// Called after a payment is booked and after an allocation is confirmed.
+///
+/// # Errors
+///
+/// The books' or the database's error.
+pub(crate) async fn lift(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    account: &AccountId,
+    on: Date,
+) -> Result<(), Problem> {
+    let open = state
+        .store
+        .open_suspensions(creditor.as_str(), account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    if open.is_empty() {
+        return Ok(());
+    }
+    let items = {
+        let tenant = state.tenant(creditor).await?;
+        let tenant = tenant.lock().await;
+        tenant.books.items(account)?
+    };
+    for s in open {
+        let due_open = items.iter().any(|i| {
+            i.side == konto_ledger::Side::Debit
+                && i.open > rust_decimal::Decimal::ZERO
+                && i.due <= on
+                && i.contract
+                    .as_ref()
+                    .is_some_and(|c| c.as_str() == s.contract)
+        });
+        if due_open {
+            continue;
+        }
+        let Some(suspend) = liftable(state, creditor.as_str(), &s).await? else {
+            continue;
+        };
+        let order = resume_row(&s, &suspend, &format!("konto:resume/{}", s.id), None)?;
+        // Marked lifted in the same transaction, so a second payment lifts nothing.
+        state
+            .store
+            .add_order(
+                creditor.as_str(),
+                &order,
+                true,
+                state.now().unix_timestamp(),
+            )
+            .await
+            .map_err(|e| db(&e))?;
+    }
+    Ok(())
+}
+
+/// Lift one revoked site of every open suspension that names it.
+///
+/// # Errors
+///
+/// The database's error.
+pub(crate) async fn lift_site(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    binding: &BindingRow,
+) -> Result<(), Problem> {
+    for s in state
+        .store
+        .open_suspensions(creditor.as_str(), &binding.account)
+        .await
+        .map_err(|e| db(&e))?
+    {
+        let Some(suspend) = liftable(state, creditor.as_str(), &s).await? else {
+            continue;
+        };
+        let reference = format!("konto:resume/{}/{}", s.id, binding.id);
+        let names_it = suspend
+            .body
+            .contains(&format!("\"site\":\"{}\"", binding.id));
+        let known = state
+            .store
+            .order(creditor.as_str(), &reference)
+            .await
+            .map_err(|e| db(&e))?
+            .is_some();
+        if !names_it || known {
+            continue;
+        }
+        let order = resume_row(
+            &s,
+            &suspend,
+            &reference,
+            Some(std::slice::from_ref(&binding.id)),
+        )?;
+        state
+            .store
+            .add_order(
+                creditor.as_str(),
+                &order,
+                false,
+                state.now().unix_timestamp(),
+            )
+            .await
+            .map_err(|e| db(&e))?;
+    }
+    Ok(())
+}
+
+fn order_view(o: &OrderRow) -> Value {
+    let items: Vec<ItemOutcome> = serde_json::from_str(&o.items).unwrap_or_default();
+    let action = if o.client_reference.starts_with("konto:resume/") {
+        "resume"
+    } else {
+        "suspend"
+    };
+    json!({
+        "client_reference": o.client_reference,
+        "action": action,
+        "state": o.state,
+        "state_de": state_de(&o.state),
+        "finished": o.finished,
+        "reason_code": o.reason_code,
+        "reason_de": o.reason_code.as_deref().map(reason_de),
+        "last_event": o.last_event,
+        "items": items.iter().map(|i| json!({
+            "id": i.id,
+            "product": i.product,
+            "state": i.state,
+            "state_de": state_de(&i.state),
+            "reason_code": i.reason_code,
+            "reason_de": i.reason_code.as_deref().map(reason_de),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn view(s: &SuspensionRow, orders: &[OrderRow]) -> Value {
     json!({
         "id": s.id,
         "contract": s.contract,
@@ -384,7 +576,9 @@ fn view(s: &SuspensionRow, order: Option<&OrderRow>) -> Value {
         "decided_on": s.decided_on,
         "earliest": s.earliest,
         "evidence": s.evidence,
-        "order": order,
+        "lifted": s.lifted,
+        "order": orders.iter().find(|o| s.client_reference.as_ref() == Some(&o.client_reference)).map(order_view),
+        "orders": orders.iter().map(order_view).collect::<Vec<_>>(),
     })
 }
 
@@ -401,7 +595,7 @@ pub(crate) async fn list(
         .await
         .map_err(|e| db(&e))?;
     Ok(Json(json!({
-        "suspensions": rows.iter().map(|(s, o)| view(s, o.as_ref())).collect::<Vec<_>>(),
+        "suspensions": rows.iter().map(|(s, o)| view(s, o)).collect::<Vec<_>>(),
     })))
 }
 

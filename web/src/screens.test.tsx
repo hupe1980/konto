@@ -126,7 +126,9 @@ describe("the bill", () => {
 
   it("names the bills a correction corrects", () => {
     const corrected = answer("Stadtwerke", "Korrektur Dezember");
-    corrected.bill.request.preceding = [{ number: "R-2026-000012", issue_date: "2026-12-31" }];
+    corrected.bill.request.preceding = [
+      { number: { series: "R-2026", sequence: 12 }, issue_date: "2026-12-31" },
+    ];
     const { container } = render(
       <BillView answer={corrected} sources={{ pdf: "p", xml: "x", wasm: "w" }} />,
     );

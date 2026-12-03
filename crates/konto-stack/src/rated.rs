@@ -3,7 +3,8 @@
 //! The document carries the line before invoice rounding: a net amount, a quantity and unit
 //! price where it has them, a tax category with a fractional rate and, for a line without
 //! VAT, the exemption; an inclusive service period with its zone; the engine's evidence
-//! digest. Sector detail stays in `extensions`, which konto accepts and never reads.
+//! digest. Sector detail stays in `extensions`, which konto accepts and never reads; fields
+//! konto does not know are ignored, so a minor addition to the profile breaks nothing.
 
 use konto_bill::{Charge, ChargeAmount, Exemption, VatTreatment};
 use konto_core::{
@@ -19,7 +20,6 @@ pub const RATED_CHARGE: &str = "rated-charge@1";
 
 /// A `rated-charge@1` document.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct RatedCharge {
     /// Always `rated-charge@1`.
     pub profile: String,
@@ -49,9 +49,10 @@ pub struct RatedCharge {
     pub unit_price: Option<Money>,
     /// UNTDID 5305: `S`, `Z`, `AE`, `E` or `O`.
     pub tax_category: String,
-    /// The VAT rate as a fraction (`0.19`).
-    #[serde(with = "rust_decimal::serde::str")]
-    pub tax_rate: Decimal,
+    /// The VAT rate as a fraction (`0.19`); absent on an `O` line, where `0` means "not
+    /// stated".
+    #[serde(default, with = "rust_decimal::serde::str_option")]
+    pub tax_rate: Option<Decimal>,
     /// Why no VAT is charged; required for `E`, `AE` and `O`.
     #[serde(default)]
     pub tax_exemption: Option<Exemption>,
@@ -59,7 +60,7 @@ pub struct RatedCharge {
     pub description: String,
     /// `sha256:` and 64 hex characters.
     pub rating_evidence_digest: String,
-    /// Sector detail: accepted so the profile stays closed, and never read.
+    /// Sector detail: accepted, and never read.
     #[serde(default)]
     #[expect(
         dead_code,
@@ -70,7 +71,6 @@ pub struct RatedCharge {
 
 /// Business dates, both ends inclusive, with their zone.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct DatePeriod {
     /// The first day.
     pub from: String,
@@ -82,7 +82,6 @@ pub struct DatePeriod {
 
 /// An amount with its currency and scale.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Money {
     /// ISO 4217.
     pub currency: String,
@@ -95,7 +94,6 @@ pub struct Money {
 
 /// A quantity in a UN/ECE Recommendation 20 unit.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Quantity {
     /// The exact value.
     #[serde(with = "rust_decimal::serde::str")]
@@ -229,6 +227,12 @@ impl RatedCharge {
             "S" => Ok(VatTreatment::Standard {
                 rate: self
                     .tax_rate
+                    .ok_or_else(|| {
+                        invalid(
+                            reference,
+                            "Eine Position der Kategorie S nennt ihren Steuersatz.",
+                        )
+                    })?
                     .checked_mul(Decimal::ONE_HUNDRED)
                     .ok_or_else(Refusal::overflow)?
                     .normalize(),

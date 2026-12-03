@@ -176,6 +176,24 @@ impl Caller {
         }
     }
 
+    /// Refuse unless the policy lets the caller read `engine`'s site bindings; an empty
+    /// `engine` asks for every engine's.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::RoleForbidden`].
+    pub fn reads_sites(&self, policy: &Policy, engine: &str) -> Result<(), Problem> {
+        let resource = Resource::Engine {
+            creditor: self.creditor.as_str(),
+            name: engine,
+        };
+        if policy.allows(self, Action::SiteRead, resource) {
+            Ok(())
+        } else {
+            Err(self.forbidden())
+        }
+    }
+
     /// The refusal for a step the caller's role may not take.
     #[must_use]
     pub fn forbidden(&self) -> Problem {
@@ -184,6 +202,7 @@ impl Caller {
             Role::Producer => "nur Positionen, Abschnitte und die Aufträge seines Erzeugers",
             Role::Courier => "nur Rechnungen zustellen",
             Role::Portal => "nur lesen",
+            Role::Adapter => "nur Lieferstellen Vertragskonten zuordnen",
             Role::Customer => "nur die eigenen Konten lesen und teilen",
         };
         Problem::Refused(Refusal::new(
@@ -409,4 +428,8 @@ action_extractor!(
 action_extractor!(
     /// Payment and delivery settings; the route also asks [`Caller::manages`].
     Settings: SettingsUse
+);
+action_extractor!(
+    /// Binds sites to accounts and revokes them: the adapter, or a clerk.
+    Binder: SiteBind
 );

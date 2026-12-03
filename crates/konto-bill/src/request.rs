@@ -25,8 +25,8 @@ pub const MAX_PRECEDING: usize = 100;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrecedingInvoice {
-    /// Its number as printed (BT-25).
-    pub number: String,
+    /// Its number (BT-25).
+    pub number: crate::InvoiceNumber,
     /// Its issue date (BT-26).
     #[serde(with = "day")]
     pub issue_date: Date,
@@ -232,15 +232,9 @@ impl BillRequest {
     fn check_document(&self) -> Result<(), Refusal> {
         let mut named = BTreeSet::new();
         for p in &self.preceding {
-            if p.number.is_empty() || p.number.len() > 64 {
-                return Err(Refusal::new(
-                    RefusalKind::InvalidId,
-                    "Die Nummer einer korrigierten Rechnung hat 1 bis 64 Zeichen.",
-                ));
-            }
-            text("Rechnungsnummer", &p.number)?;
+            text("Rechnungsnummer", &p.number.series)?;
             if !named.insert(&p.number) {
-                return Err(duplicate("Korrigierte Rechnung", &p.number));
+                return Err(duplicate("Korrigierte Rechnung", &p.number.to_string()));
             }
             if p.issue_date > self.issue_date {
                 return Err(Refusal::new(
@@ -250,7 +244,7 @@ impl BillRequest {
                         p.number
                     ),
                 )
-                .about(p.number.clone()));
+                .about(p.number.to_string()));
             }
         }
         // One document holds charges of one scope: VAT and not subject to VAT never mix.

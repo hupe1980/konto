@@ -108,7 +108,6 @@ pub fn document(e: &Erased<'_>) -> Result<Value, Refusal> {
 
 /// An engine's confirmation of an erasure (`erasure@1#/$defs/Confirmation`).
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Confirmation {
     /// Always `erasure@1`.
     pub profile: String,

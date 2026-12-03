@@ -19,6 +19,8 @@ it, and this page, equal to the router.
 |---|---|---|
 | `GET /health` | none | liveness |
 | `GET /openapi.json` | none | the OpenAPI document |
+| `GET /livez` | none | liveness |
+| `GET /readyz` | none | readiness: 503 while the database does not answer |
 | `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT |
 | `POST /v1/events` | a configured sender (signature) | the stack's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
@@ -47,10 +49,13 @@ it, and this page, equal to the router.
 | `POST /v1/accounts/{account}/allocations/review` | clerk | review a payment's allocation |
 | `POST /v1/accounts/{account}/allocations/confirm` | clerk | confirm it |
 | `POST /v1/accounts/{account}/collections/assess` | clerk | assess the account's claims against the contracts' terms, sent or stored |
-| `POST /v1/accounts/{account}/suspensions/proposal` | clerk | propose suspending a contract, with the sites a decision may name |
+| `POST /v1/accounts/{account}/suspensions/proposal` | clerk | propose suspending a contract, with the bound sites a decision may name |
 | `POST /v1/accounts/{account}/suspensions/decision` | clerk | decide it; an approval hands the engine an `order@1` |
-| `GET /v1/accounts/{account}/suspensions` | clerk | the decisions and their orders' state per site |
+| `GET /v1/accounts/{account}/suspensions` | clerk | the decisions and their orders (suspend, resume) per site |
 | `GET /v1/orders` | producer (its engine), clerk | the open `order@1` requests an engine pulls |
+| `POST /v1/sites` | adapter, clerk | bind a site of an engine's contract to an account |
+| `GET /v1/sites` | producer (its engine), adapter, clerk | a site's binding (`?component=`) or an account's (`?account=`) |
+| `DELETE /v1/sites/{id}` | adapter, clerk | revoke a binding; lifts the site of an open suspension |
 | `POST /v1/accounts/{account}/invitations` | clerk | invite the account's holder; the code is shown once |
 | `GET /v1/accounts/{account}/access` | clerk | who may read the account, with their passkeys, provider logins and pending invitations |
 | `DELETE /v1/accounts/{account}/access/{id}` | clerk | revoke a grant or end a pending invitation |

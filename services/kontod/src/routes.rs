@@ -33,8 +33,10 @@ use konto_stack::terms::TermsDocument;
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 55] = [
+pub const ROUTES: [(&str, &str); 60] = [
     ("GET", "/health"),
+    ("GET", "/livez"),
+    ("GET", "/readyz"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
     ("POST", "/v1/sections"),
@@ -89,6 +91,9 @@ pub const ROUTES: [(&str, &str); 55] = [
     ("POST", "/v1/accounts/{account}/suspensions/proposal"),
     ("POST", "/v1/accounts/{account}/suspensions/decision"),
     ("GET", "/v1/orders"),
+    ("POST", "/v1/sites"),
+    ("GET", "/v1/sites"),
+    ("DELETE", "/v1/sites/{id}"),
 ];
 
 /// The routes that take no bearer token or session: a sign-in is how a customer gets one,
@@ -154,6 +159,26 @@ fn db(error: &sqlx::Error) -> Problem {
 /// `GET /health`.
 pub(crate) async fn health() -> Json<Value> {
     Json(json!({ "status": "ok" }))
+}
+
+/// `GET /livez`: the process answers.
+pub(crate) async fn livez() -> Json<Value> {
+    Json(json!({ "status": "ok" }))
+}
+
+/// `GET /readyz`: the database answers. Why it does not stays in the server's log.
+pub(crate) async fn readyz(State(state): State<AppState>) -> Response {
+    match state.store.ping().await {
+        Ok(()) => Json(json!({ "status": "ok" })).into_response(),
+        Err(e) => {
+            eprintln!("kontod: not ready: {e}");
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "status": "unavailable" })),
+            )
+                .into_response()
+        }
+    }
 }
 
 /// `GET /openapi.json`: the published contract.
@@ -244,6 +269,9 @@ pub(crate) async fn payment(
             )
             .await?;
     }
+    // The tenant's lock is released first: lifting reads the books again.
+    drop(tenant);
+    crate::suspension::lift(&state, &caller.creditor, &payment.account, payment.date).await?;
     Ok(Json(
         json!({ "entry": posted.entry.to_string(), "replayed": posted.replayed }),
     ))
@@ -334,7 +362,7 @@ pub(crate) async fn allocation_confirm(
         used,
     )?;
     let command = Command::Allocate {
-        account,
+        account: account.clone(),
         payment: body.payment,
         purpose,
         on: body.on,
@@ -351,6 +379,8 @@ pub(crate) async fn allocation_confirm(
             },
         )
         .await?;
+    drop(tenant);
+    crate::suspension::lift(&state, &caller.creditor, &account, body.on).await?;
     Ok(Json(allocation_json(&allocation)))
 }
 
@@ -957,9 +987,6 @@ async fn preceding(
         else {
             continue;
         };
-        if out.iter().any(|p| p.number == number) {
-            continue;
-        }
         let body = state
             .store
             .bill(creditor, &number)
@@ -967,6 +994,10 @@ async fn preceding(
             .map_err(|e| db(&e))?
             .ok_or(Problem::Internal)?;
         let bill: Bill = serde_json::from_str(&body).map_err(|_| Problem::Internal)?;
+        let number = bill.number().cloned().ok_or(Problem::Internal)?;
+        if out.iter().any(|p| p.number == number) {
+            continue;
+        }
         out.push(PrecedingInvoice {
             number,
             issue_date: bill.request.issue_date,

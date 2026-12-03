@@ -4,7 +4,7 @@ import { useState } from "react";
 import { messageOf, request } from "./api.ts";
 import { abs, formatDate, lastDay, negate, prose } from "./format.ts";
 import { recompute, type Verdict } from "./recompute.ts";
-import { type BillAnswer, billNumber, outOfScope } from "./types.ts";
+import { type BillAnswer, billNumber, formatNumber, outOfScope } from "./types.ts";
 import { Button, Card, Figure, Label, Money } from "./ui.tsx";
 
 /** Where the bill's documents and the recompute module come from. */
@@ -81,8 +81,8 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
           </p>
         )}
         {r.preceding?.map((p) => (
-          <p key={p.number} className="text-text-2">
-            Korrigiert Rechnung {p.number} vom {formatDate(p.issue_date)}.
+          <p key={formatNumber(p.number)} className="text-text-2">
+            Korrigiert Rechnung {formatNumber(p.number)} vom {formatDate(p.issue_date)}.
           </p>
         ))}
       </header>

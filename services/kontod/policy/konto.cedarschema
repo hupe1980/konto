@@ -1,6 +1,6 @@
 // What kontod's policy reasons about. One request, one caller, one action, one resource.
 namespace Konto {
-  // Who calls: a token (clerk, producer, courier, portal) or a signed-in customer.
+  // Who calls: a token (clerk, producer, courier, portal, adapter) or a signed-in customer.
   entity Caller = {
     role: String,
     // The creditor the call acts for: the token's, or the customer's chosen one.
@@ -19,10 +19,11 @@ namespace Konto {
   entity Engine = { creditor: String, name: String };
 
   action "charge.deliver", "bill.seal", "accounts.read", "document.read", "delivery.send",
-    "ledger.write", "collections.decide", "access.manage", "settings.use", "me.use"
+    "ledger.write", "collections.decide", "access.manage", "settings.use", "me.use",
+    "site.bind"
     appliesTo { principal: Caller, resource: Creditor };
   action "account.read", "account.manage"
     appliesTo { principal: Caller, resource: Account };
-  action "order.pull"
+  action "order.pull", "site.read"
     appliesTo { principal: Caller, resource: Engine };
 }

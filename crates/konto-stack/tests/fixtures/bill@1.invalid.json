@@ -1,0 +1,200 @@
+[
+  {
+    "why": "a line amount at full precision instead of the cent",
+    "set": {
+      "totals": {
+        "net": {
+          "currency": "EUR",
+          "value": "159.0900",
+          "scale": 4
+        },
+        "vat": {
+          "currency": "EUR",
+          "value": "28.62",
+          "scale": 2
+        },
+        "gross": {
+          "currency": "EUR",
+          "value": "187.71",
+          "scale": 2
+        },
+        "prepaid": {
+          "currency": "EUR",
+          "value": "160.00",
+          "scale": 2
+        },
+        "payable": {
+          "currency": "EUR",
+          "value": "27.71",
+          "scale": 2
+        }
+      }
+    }
+  },
+  {
+    "why": "totals that do not add up: gross is not net plus VAT",
+    "set": {
+      "totals": {
+        "net": {
+          "currency": "EUR",
+          "value": "159.09",
+          "scale": 2
+        },
+        "vat": {
+          "currency": "EUR",
+          "value": "28.62",
+          "scale": 2
+        },
+        "gross": {
+          "currency": "EUR",
+          "value": "187.72",
+          "scale": 2
+        },
+        "prepaid": {
+          "currency": "EUR",
+          "value": "160.00",
+          "scale": 2
+        },
+        "payable": {
+          "currency": "EUR",
+          "value": "27.72",
+          "scale": 2
+        }
+      }
+    }
+  },
+  {
+    "why": "payable is not gross minus prepaid",
+    "set": {
+      "totals": {
+        "net": {
+          "currency": "EUR",
+          "value": "159.09",
+          "scale": 2
+        },
+        "vat": {
+          "currency": "EUR",
+          "value": "28.62",
+          "scale": 2
+        },
+        "gross": {
+          "currency": "EUR",
+          "value": "187.71",
+          "scale": 2
+        },
+        "prepaid": {
+          "currency": "EUR",
+          "value": "160.00",
+          "scale": 2
+        },
+        "payable": {
+          "currency": "EUR",
+          "value": "27.70",
+          "scale": 2
+        }
+      }
+    }
+  },
+  {
+    "why": "a VAT group whose tax is not its base times the rate",
+    "set": {
+      "vat_groups": [
+        {
+          "category": "S",
+          "rate": "0.19",
+          "base": {
+            "currency": "EUR",
+            "value": "145.76",
+            "scale": 2
+          },
+          "tax": {
+            "currency": "EUR",
+            "value": "27.70",
+            "scale": 2
+          }
+        },
+        {
+          "category": "S",
+          "rate": "0.07",
+          "base": {
+            "currency": "EUR",
+            "value": "13.33",
+            "scale": 2
+          },
+          "tax": {
+            "currency": "EUR",
+            "value": "0.93",
+            "scale": 2
+          }
+        }
+      ]
+    }
+  },
+  {
+    "why": "VAT groups that miss a line's rate",
+    "set": {
+      "vat_groups": [
+        {
+          "category": "S",
+          "rate": "0.19",
+          "base": {
+            "currency": "EUR",
+            "value": "145.76",
+            "scale": 2
+          },
+          "tax": {
+            "currency": "EUR",
+            "value": "27.69",
+            "scale": 2
+          }
+        }
+      ]
+    }
+  },
+  {
+    "why": "prepaid that is not the sum of the payments",
+    "set": {
+      "payments": []
+    }
+  },
+  {
+    "why": "a customer name in the bill: personal data stays in the invoice document",
+    "set": {
+      "customer": "Erika Mustermann"
+    }
+  },
+  {
+    "why": "a sequence of zero",
+    "set": {
+      "number": {
+        "series": "R-2027",
+        "sequence": 0
+      }
+    }
+  },
+  {
+    "why": "no sections",
+    "set": {
+      "sections": []
+    }
+  },
+  {
+    "why": "a statement whose VAT groups are taxable",
+    "set": {
+      "kind": "statement"
+    }
+  },
+  {
+    "why": "a preceding invoice without its issue date (EN 16931 BT-26)",
+    "set": {
+      "preceding": [
+        {
+          "number": {
+            "series": "R-2026",
+            "sequence": 7
+          }
+        }
+      ]
+    }
+  }
+]

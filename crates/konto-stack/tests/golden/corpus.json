@@ -1,15 +1,16 @@
 {
   "about": "Golden bills: each case's inputs, where they come from, and the bill@1 digest every document must produce. The umbrella's inputs are its contract examples at the commit below; an engine adds a case with its own inputs and source.",
-  "umbrella": "c6d5136",
+  "umbrella": "4bf91e8",
+  "catalogue": "sha256:29910f2fa36bb69a2f419edfead0be64622d9ae4b4153b5d261c1a0787555e23",
   "account": "VK-1000123",
   "creditor": "stadtwerke-musterstadt",
   "zone": "Europe/Berlin",
   "cases": [
     {
       "name": "household",
-      "source": "konto: the household fixture (power, fibre, water, a correction, two Abschläge); the umbrella adopted its bill@1 as the profile's example and records the digest in its catalogue",
+      "source": "konto: the household fixture (power, fibre, water, a correction, two Abschläge); the umbrella's bill@1 example, with the kind konto sets on every bill (the example and the catalogue's digest, under catalogue above, carry no kind)",
       "documents": [
-        { "number": { "series": "R-2027", "sequence": 1 }, "digest": "sha256:29910f2fa36bb69a2f419edfead0be64622d9ae4b4153b5d261c1a0787555e23" }
+        { "number": { "series": "R-2027", "sequence": 1 }, "digest": "sha256:d14201e45cfc0b56d29f8542d3df56a333f8355435a90ae414eb18c5d5ff5890" }
       ]
     },
     {
@@ -18,8 +19,8 @@
       "inputs": ["rated-charge@1.example.json", "rated-charge@1.correction.example.json"],
       "sections": [{ "key": "energy", "title": "Strom", "ordinal": 1 }],
       "documents": [
-        { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "charges": ["sha256:93afa10fc7f2ebb060bd168635bc4d49061a872e3f778894c45c6e634b242742"], "digest": "sha256:232be1e0509cd04b90115d48f38d707e402bb5747a0663294a80e0cbb6ca95a9" },
-        { "number": { "series": "R-2026", "sequence": 8 }, "period": ["2026-08-01", "2026-09-01"], "issue_date": "2026-09-02", "due_date": "2026-09-16", "scope": "taxed", "charges": ["sha256:7b0fdfa9dcb3268a21b4942ac92598acd546839a49ef51c1144cd5958b819ed4"], "preceding": [{ "number": "R-2026-000007", "issue_date": "2026-08-03" }], "digest": "sha256:28dc568a00c6989e9f2d1f4bcf661a4bef6b67d9bdcb4ff84b25fb2848d9d988" }
+        { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "charges": ["sha256:93afa10fc7f2ebb060bd168635bc4d49061a872e3f778894c45c6e634b242742"], "digest": "sha256:33da039a9f0755d3ab32fb2b3ba6b88c863e4a4ed7739e61cb4aed0537e9e5dc" },
+        { "number": { "series": "R-2026", "sequence": 8 }, "period": ["2026-08-01", "2026-09-01"], "issue_date": "2026-09-02", "due_date": "2026-09-16", "scope": "taxed", "charges": ["sha256:7b0fdfa9dcb3268a21b4942ac92598acd546839a49ef51c1144cd5958b819ed4"], "preceding": [{ "number": { "series": "R-2026", "sequence": 7 }, "issue_date": "2026-08-03" }], "digest": "sha256:2c6f35291868796e3c4e853a8a5d996bf216717e7bd9d8a2d801326dc6bfa049" }
       ]
     },
     {
@@ -28,8 +29,8 @@
       "inputs": ["rated-charge@1.example.json", "rated-charge@1.not-subject.example.json"],
       "sections": [{ "key": "energy", "title": "Strom", "ordinal": 1 }, { "key": "fees", "title": "Gebühren", "ordinal": 2 }],
       "documents": [
-        { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "digest": "sha256:232be1e0509cd04b90115d48f38d707e402bb5747a0663294a80e0cbb6ca95a9" },
-        { "number": { "series": "R-2026", "sequence": 8 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "out_of_scope", "digest": "sha256:ca178c8aeb0415e1d80f3061c8ddf5bbdfd7765d11c26c240eb9e4317460741d" }
+        { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "digest": "sha256:33da039a9f0755d3ab32fb2b3ba6b88c863e4a4ed7739e61cb4aed0537e9e5dc" },
+        { "number": { "series": "R-2026", "sequence": 8 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "out_of_scope", "digest": "sha256:4d2bd465ff852ad8f31469db408b984feb4aacb6ad67b26a2367419b01d62f90" }
       ]
     },
     {
@@ -39,7 +40,7 @@
       "sections": [{ "key": "energy", "title": "Strom", "ordinal": 1 }],
       "buyer_vat_id": "DE123456789",
       "documents": [
-        { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "digest": "sha256:3086086377803cf66941e923f04084c8cae9d3cac58bdb109d4cbf4f4722cb56" }
+        { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "digest": "sha256:421e911814de7227a90fed4e64f44270171a0da6cc5da3fe74b0cfe772953c7b" }
       ]
     }
   ]

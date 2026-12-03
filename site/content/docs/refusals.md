@@ -79,8 +79,9 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `event_conflict` | 409 | An event id seen before from the same sender and source, with other content. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
 | `profile_not_consumed` | 422 | An event of a profile konto does not consume. | Dieses Profil nicht an konto senden; konto liest es nicht. |
 | `terms_missing` | 422 | No collection terms are stored for the contract. | Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben. |
-| `product_not_eligible` | 422 | A product that is not active, not at the account, or of another engine. | Nur aktive Produkte dieses Vertragskontos und Erzeugers zur Sperrung nennen. |
-| `products_required` | 422 | An approved suspension names no product. | Bei der Freigabe die zu sperrenden Standorte (Produkte) nennen. |
+| `site_not_eligible` | 422 | A site that is not bound to the account at the contract's engine, or not active. | Nur Lieferstellen nennen, die diesem Vertragskonto beim Erzeuger des Vertrags zugeordnet und aktiv sind. |
+| `sites_required` | 422 | An approved suspension names no site. | Bei der Freigabe die zu sperrenden Lieferstellen nennen. |
+| `site_bound` | 409 | A site bound to an account with other content; revoke it first. | Die Zuordnung der Lieferstelle zuerst aufheben, dann neu zuordnen. |
 | `idempotency_key_invalid` | 400 | An `Idempotency-Key` that is empty, too long or not printable ASCII. | Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden. |
 | `idempotency_key_mismatch` | 400 | An `Idempotency-Key` that differs from the body's own reference. | Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen. |
 | `idempotency_key_reused` | 422 | An `Idempotency-Key` used before for another request. | Für eine andere Anfrage einen neuen Idempotency-Key verwenden. |

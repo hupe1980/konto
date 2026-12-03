@@ -12,7 +12,7 @@ use crate::compose::{Computed, compose};
 use crate::request::BillRequest;
 
 /// An invoice number: a series prefix and a sequence, shown as `R-2027-000042`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InvoiceNumber {
     /// The series prefix, such as `R-2027`.
@@ -116,7 +116,7 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
     }
     c.len(request.preceding.len());
     for p in &request.preceding {
-        c.text(&p.number).date(p.issue_date);
+        c.text(&p.number.to_string()).date(p.issue_date);
     }
 }
 

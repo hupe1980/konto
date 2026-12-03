@@ -12,14 +12,27 @@ when { principal.role == "clerk" }
 unless { action == Konto::Action::"me.use" };
 
 // A producer delivers charges, sections and erasure confirmations, previews a bill
-// request, and pulls its own engine's orders.
+// request, pulls its own engine's orders and reads its own engine's site bindings.
 @id("producer")
 permit (principal, action == Konto::Action::"charge.deliver", resource)
 when { principal.role == "producer" };
 
 @id("producer-orders")
-permit (principal, action == Konto::Action::"order.pull", resource is Konto::Engine)
+permit (
+  principal,
+  action in [Konto::Action::"order.pull", Konto::Action::"site.read"],
+  resource is Konto::Engine
+)
 when { principal.role == "producer" && principal.engine != "" && resource.name == principal.engine };
+
+// The operator's adapter binds sites to accounts and reads the bindings; nothing else.
+@id("adapter")
+permit (
+  principal,
+  action in [Konto::Action::"site.bind", Konto::Action::"site.read"],
+  resource
+)
+when { principal.role == "adapter" };
 
 // A courier sends sealed bills.
 @id("courier")

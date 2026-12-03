@@ -31,8 +31,9 @@ customer's browser too.
 - **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at
   WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
 - **The stack's account system.** Engines send rated charges, sections, dunning terms,
-  products and order outcomes as signed CloudEvents; konto hands them suspensions that name
-  each site, decided by a person. Every write takes an `Idempotency-Key`, and one Cedar
+  products and order outcomes as signed CloudEvents; konto knows which account each site
+  belongs to, hands engines suspensions that name each site, decided by a person, and
+  lifts them once the customer has paid. Every write takes an `Idempotency-Key`, and one Cedar
   policy decides who may do what.
 - **Passkeys or your own login.** Customers sign in with one tap, or with the login your
   OpenID Connect provider already gives them; share an account read-only with a partner or

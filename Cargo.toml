@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version      = "0.4.0"
+version      = "0.5.0"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
@@ -23,11 +23,11 @@ rust-version = "1.96"
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.4.0" }
-konto-bill = { path = "crates/konto-bill", version = "0.4.0" }
-konto-collect = { path = "crates/konto-collect", version = "0.4.0" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.4.0" }
-konto-render = { path = "crates/konto-render", version = "0.4.0" }
+konto-core = { path = "crates/konto-core", version = "0.5.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.5.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.5.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.5.0" }
+konto-render = { path = "crates/konto-render", version = "0.5.0" }
 konto-stack = { path = "crates/konto-stack" }
 clap          = { version = "4.6", features = ["derive"] }
 
@@ -44,7 +44,7 @@ qrcodegen       = "1.8"
 # SEPA identifiers: the creditor's IBAN and creditor identifier are checked at start.
 sepa       = { version = "0.10", default-features = false }
 # The ledger. Its façade can draw a memo salt from getrandom; konto writes no memos.
-doubleentry = { version = "0.10", default-features = false }
+doubleentry = { version = "0.11", default-features = false }
 hmac       = "0.13"
 rust_decimal = { version = "1.43", default-features = false, features = ["serde-with-str"] }
 serde      = { version = "1", default-features = false, features = ["derive", "std"] }

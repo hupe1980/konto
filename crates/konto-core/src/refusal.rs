@@ -118,10 +118,12 @@ pub enum RefusalKind {
     ProfileNotConsumed,
     /// No collection terms are stored for the contract.
     TermsMissing,
-    /// A product that is not active, not at the account, or of another engine.
-    ProductNotEligible,
-    /// An approved suspension names no product.
-    ProductsRequired,
+    /// A site that is not bound to the account at the contract's engine, or not active.
+    SiteNotEligible,
+    /// An approved suspension names no site.
+    SitesRequired,
+    /// A site bound to an account with other content; revoke it first.
+    SiteBound,
     /// An `Idempotency-Key` that is empty, too long or not printable ASCII.
     IdempotencyKeyInvalid,
     /// An `Idempotency-Key` that differs from the body's own reference.
@@ -134,7 +136,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 61] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -189,8 +191,9 @@ impl RefusalKind {
         Self::EventConflict,
         Self::ProfileNotConsumed,
         Self::TermsMissing,
-        Self::ProductNotEligible,
-        Self::ProductsRequired,
+        Self::SiteNotEligible,
+        Self::SitesRequired,
+        Self::SiteBound,
         Self::IdempotencyKeyInvalid,
         Self::IdempotencyKeyMismatch,
         Self::IdempotencyKeyReused,
@@ -255,8 +258,9 @@ impl RefusalKind {
             Self::EventConflict => "event_conflict",
             Self::ProfileNotConsumed => "profile_not_consumed",
             Self::TermsMissing => "terms_missing",
-            Self::ProductNotEligible => "product_not_eligible",
-            Self::ProductsRequired => "products_required",
+            Self::SiteNotEligible => "site_not_eligible",
+            Self::SitesRequired => "sites_required",
+            Self::SiteBound => "site_bound",
             Self::IdempotencyKeyInvalid => "idempotency_key_invalid",
             Self::IdempotencyKeyMismatch => "idempotency_key_mismatch",
             Self::IdempotencyKeyReused => "idempotency_key_reused",
@@ -377,12 +381,11 @@ impl RefusalKind {
             Self::TermsMissing => {
                 "Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben."
             }
-            Self::ProductNotEligible => {
-                "Nur aktive Produkte dieses Vertragskontos und Erzeugers zur Sperrung nennen."
+            Self::SiteNotEligible => {
+                "Nur Lieferstellen nennen, die diesem Vertragskonto beim Erzeuger des Vertrags zugeordnet und aktiv sind."
             }
-            Self::ProductsRequired => {
-                "Bei der Freigabe die zu sperrenden Standorte (Produkte) nennen."
-            }
+            Self::SitesRequired => "Bei der Freigabe die zu sperrenden Lieferstellen nennen.",
+            Self::SiteBound => "Die Zuordnung der Lieferstelle zuerst aufheben, dann neu zuordnen.",
             Self::IdempotencyKeyInvalid => {
                 "Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden."
             }

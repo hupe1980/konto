@@ -63,9 +63,11 @@ creditor, an account, an engine's orders). What the policies do not permit is de
 - **The IBAN comes from configuration only.** No route can change the seller's IBAN or
   creditor identifier, so a stolen token cannot redirect payments. Both are checked at
   start.
-- **A suspension is a person's decision.** Only an approval with a reason, naming active
-  sites of the account at the contract's engine, creates a suspension order; no other code
-  path can construct one. The reason stays in konto; the engine gets the reviewer, the
+- **A suspension is a person's decision, for bound sites only.** Only an approval with a
+  reason, naming sites bound to the account at the contract's engine, creates a suspension
+  order; no other code path can construct one. Bindings are written only by the `adapter`
+  and clerks; a bound site is refused to another account until it is revoked, and an engine
+  reads only its own sites. Revoking a site, or a payment that clears the arrears, lifts it. The reason stays in konto; the engine gets the reviewer, the
   decision date and the evidence digest.
 - **Writes are idempotent on request.** An `Idempotency-Key` belongs to the token or session
   that sent it; a retry gets the first answer, a concurrent one `409`, so a payment is never
@@ -83,6 +85,8 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   sender's engine, and an order outcome changes only an order konto handed to that engine.
 - **Once.** Each event is applied once per sender, source and id; the same id with other
   content is refused `409`.
+- **Read tolerantly, kept strictly.** A field konto does not know is ignored, never stored
+  or passed on; only the sector extensions of a product or a site are echoed into orders.
 
 ## Documents
 

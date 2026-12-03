@@ -106,11 +106,17 @@ fn a_bill_names_the_bills_it_corrects() {
     let mut r = household();
     r.preceding = vec![
         PrecedingInvoice {
-            number: "R-2026-000012".into(),
+            number: konto_bill::InvoiceNumber {
+                series: "R-2026".into(),
+                sequence: 12,
+            },
             issue_date: day::parse("2026-12-31").unwrap(),
         },
         PrecedingInvoice {
-            number: "R-2026-000011".into(),
+            number: konto_bill::InvoiceNumber {
+                series: "R-2026".into(),
+                sequence: 11,
+            },
             issue_date: day::parse("2026-11-30").unwrap(),
         },
     ];

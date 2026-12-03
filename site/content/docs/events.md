@@ -15,7 +15,7 @@ a route per document. konto reads five profiles:
 | `urn:open-utility-stack:rated-charge:1` | puts the charge into the account's inbox, as [`POST /v1/charges`](@/docs/charge-inbox.md); `data.account` names the account |
 | `urn:open-utility-stack:bill-section:1` | keeps the contract's section, as `POST /v1/sections` |
 | `urn:open-utility-stack:collection-terms:1` | keeps the contract's [dunning terms](@/docs/collections.md); a later document replaces the earlier |
-| `urn:open-utility-stack:product-lifecycle:1` | keeps the product: its account, state, sector and `energy` extension, the latest by `time` |
+| `urn:open-utility-stack:product-lifecycle:1` | keeps the product: its account, contract, state, sector and `energy` extension, the latest by `time` |
 | `urn:open-utility-stack:order:1` | follows a [suspension](@/docs/collections.md#a-suspension-from-proposal-to-the-engine-s-outcome) konto handed out; an order that is not konto's is ignored |
 
 Any other `dataschema` is refused (`profile_not_consumed`). `flex-settlement@1` is not
@@ -35,8 +35,9 @@ export KONTO_SENDERS="[{\"name\":\"mako\",\"creditor\":\"stadtwerke-musterstadt\
   another.
 - `engine` is the producer the sender is: its terms and sections must name it, its
   products and orders are its own.
-- `source` is the prefix of every event's `source`, naming the tenant; an event from
-  elsewhere is refused.
+- `source` is the prefix of every event's `source`, naming the tenant: an `https` URL, or
+  a URN (`urn:de:mako:tenant:swm`). An event's source matches when the prefix is followed
+  by nothing, `/` or `:`, so `…:swm` never matches `…:swmx`; anything else is refused.
 - `keys` holds one key, or two while you rotate: the sender signs with the new one, kontod
   accepts both, then the old one goes.
 
@@ -76,8 +77,10 @@ under the key decoded from `whsec_`. Every Standard Webhooks library signs this 
   `dataclassification` one of `public`, `internal`, `confidential`, `restricted`, and
   `datacategory` whenever `dataregulation` is set; `datacontenttype`, if given, JSON;
   `data` an object. A refusal (`event_invalid`) names the event's position and id.
-- **The data.** Each document must fit its profile exactly, as the umbrella's invalid
-  cases do not; a charge is checked as on `POST /v1/charges`.
+- **The data.** Each document must fit its profile, as the umbrella's invalid cases do
+  not; a charge is checked as on `POST /v1/charges`. A field konto does not know is
+  ignored, never stored or passed on, so an additive change to a profile breaks nothing.
+  An `O` line needs no `tax_rate`.
 
 ## Once, and in order
 

@@ -22,6 +22,7 @@ pub const TOKEN_P: &str = "token-of-mako";
 pub const TOKEN_C: &str = "token-of-courier";
 pub const TOKEN_PORTAL: &str = "token-of-portal";
 pub const TOKEN_TELCO: &str = "token-of-telco";
+pub const TOKEN_ADAPTER: &str = "token-of-adapter";
 pub const ACCOUNT: &str = "VK-1000123";
 
 /// mako's and telco's webhook keys, and where their events come from.
@@ -387,6 +388,7 @@ pub async fn service_on(
         { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
         { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer", "engine": "mako" },
         { "sha256": Digest::of(TOKEN_TELCO.as_bytes()).to_string(), "creditor": A, "actor": "engine:telco", "role": "producer", "engine": "telco" },
+        { "sha256": Digest::of(TOKEN_ADAPTER.as_bytes()).to_string(), "creditor": A, "actor": "adapter:crm", "role": "adapter" },
         { "sha256": Digest::of(TOKEN_C.as_bytes()).to_string(), "creditor": A, "actor": "courier:mail", "role": "courier" },
         { "sha256": Digest::of(TOKEN_PORTAL.as_bytes()).to_string(), "creditor": A, "actor": "portal:web", "role": "portal" },
     ]);

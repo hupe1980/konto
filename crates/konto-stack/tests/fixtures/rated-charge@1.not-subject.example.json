@@ -17,7 +17,6 @@
     "scale": 2
   },
   "tax_category": "O",
-  "tax_rate": "0",
   "tax_exemption": {
     "text": "Nicht steuerbar: Schadensersatz, kein Leistungsaustausch",
     "code": "VATEX-EU-O"

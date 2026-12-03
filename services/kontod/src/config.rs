@@ -20,6 +20,9 @@ pub enum Role {
     Courier,
     /// Read accounts and bills for the operator's customer site; never writes.
     Portal,
+    /// The operator's integration between account administration and the contract
+    /// services: binds sites to accounts and revokes them, nothing else.
+    Adapter,
     /// A signed-in customer: their own accounts only. Never configured, only signed in.
     #[serde(skip_deserializing)]
     Customer,
@@ -88,7 +91,7 @@ impl fmt::Debug for Sender {
 }
 
 /// A lower-case name: `[a-z][a-z0-9-]*`, at most 64 characters.
-fn plain_name(name: &str) -> bool {
+pub(crate) fn plain_name(name: &str) -> bool {
     name.len() <= 64
         && name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
         && name
@@ -104,11 +107,26 @@ impl Sender {
                 "Name und Erzeuger sind kleingeschrieben: a-z, 0-9 und Bindestrich.".into(),
             ));
         }
-        let url = webauthn_rs::prelude::Url::parse(&entry.source)
-            .map_err(|_| wrong("source ist keine URL.".into()))?;
-        if !secure_url(&url) || url.query().is_some() || url.fragment().is_some() {
+        // An event's `source` is an identifier, never fetched: an https URL as the stack's
+        // conventions show it, or the URN an operator's services use.
+        let urn = entry.source.strip_prefix("urn:").is_some_and(|rest| {
+            rest.split(':').count() >= 2
+                && rest.split(':').all(|part| {
+                    !part.is_empty()
+                        && part
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+                })
+        });
+        let url = || {
+            webauthn_rs::prelude::Url::parse(&entry.source)
+                .ok()
+                .filter(|u| secure_url(u) && u.query().is_none() && u.fragment().is_none())
+        };
+        if !urn && url().is_none() {
             return Err(wrong(
-                "source ist eine https-Adresse (http nur für diesen Rechner) ohne Abfrage.".into(),
+                "source ist eine https-Adresse (http nur für diesen Rechner) ohne Abfrage, oder eine URN (urn:…)."
+                    .into(),
             ));
         }
         if entry.keys.is_empty() || entry.keys.len() > 2 {

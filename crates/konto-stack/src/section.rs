@@ -19,7 +19,6 @@ pub const BILL_SECTION: &str = "bill-section@1";
 const LAST: u32 = 99;
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct SectionDocument {
     profile: String,
     key: String,

@@ -11,7 +11,7 @@ use sqlx::{AnyPool, Row};
 
 mod stack;
 
-pub use stack::{Claim, OrderRow, ProductRow, SuspensionRow};
+pub use stack::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
 
 /// One step of the schema: its statements, applied together in one transaction with the
 /// record of its version.
@@ -27,7 +27,7 @@ pub struct Migration {
 /// older kontod is refused and recreated. From then on a change is a new migration at the
 /// end, and a released one is never edited.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod 0.4 baseline",
+    name: "kontod 0.5 baseline",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -54,9 +54,13 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         // to tell a replay from a conflict.
         "CREATE TABLE events (sender TEXT NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, creditor TEXT NOT NULL, type TEXT NOT NULL, dataschema TEXT NOT NULL, digest TEXT NOT NULL, outcome TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (sender, source, id))",
         "CREATE TABLE collection_terms (creditor TEXT NOT NULL, contract TEXT NOT NULL, producer TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, contract))",
-        "CREATE TABLE products (creditor TEXT NOT NULL, engine TEXT NOT NULL, product TEXT NOT NULL, account TEXT, state TEXT NOT NULL, sector TEXT NOT NULL, number TEXT, zone TEXT NOT NULL, energy TEXT, updated TEXT NOT NULL, client_reference TEXT, PRIMARY KEY (creditor, engine, product))",
-        "CREATE TABLE suspensions (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, engine TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT, decided_on TEXT NOT NULL, evidence TEXT NOT NULL, earliest TEXT, client_reference TEXT, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
-        "CREATE TABLE orders (creditor TEXT NOT NULL, client_reference TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, finished BIGINT NOT NULL, reason_code TEXT, items TEXT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, last_event TEXT, PRIMARY KEY (creditor, client_reference))",
+        "CREATE TABLE products (creditor TEXT NOT NULL, engine TEXT NOT NULL, product TEXT NOT NULL, account TEXT, contract TEXT, state TEXT NOT NULL, sector TEXT NOT NULL, number TEXT, zone TEXT NOT NULL, energy TEXT, updated TEXT NOT NULL, client_reference TEXT, PRIMARY KEY (creditor, engine, product))",
+        "CREATE TABLE suspensions (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, engine TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT, decided_on TEXT NOT NULL, evidence TEXT NOT NULL, earliest TEXT, client_reference TEXT, lifted TEXT, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE orders (creditor TEXT NOT NULL, client_reference TEXT NOT NULL, suspension TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, finished BIGINT NOT NULL, reason_code TEXT, items TEXT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, last_event TEXT, PRIMARY KEY (creditor, client_reference))",
+        // Which account a site of an engine's contract belongs to; at most one active binding
+        // per site, revoked bindings stay on record.
+        "CREATE TABLE site_bindings (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, contract TEXT NOT NULL, component TEXT NOT NULL, product TEXT NOT NULL, extensions TEXT, bound_at BIGINT NOT NULL, bound_by TEXT NOT NULL, revoked_at BIGINT, revoked_by TEXT)",
+        "CREATE UNIQUE INDEX site_bindings_active ON site_bindings (creditor, engine, component) WHERE revoked_at IS NULL",
         // Idempotency-Key records, by the hash of the credential that sent them.
         "CREATE TABLE idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, status BIGINT, content_type TEXT, body TEXT, created BIGINT NOT NULL, PRIMARY KEY (scope, key))",
     ],
@@ -74,7 +78,7 @@ const MIGRATIONS_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 28] = [
+pub const TABLES: [&str; 29] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -103,6 +107,7 @@ pub const TABLES: [&str; 28] = [
     "suspensions",
     "orders",
     "idempotency",
+    "site_bindings",
 ];
 
 /// Why the database cannot be used.
@@ -433,6 +438,18 @@ impl Store {
             .await?;
         migrate(&pool, MIGRATIONS).await?;
         Ok(Self { pool })
+    }
+
+    /// Whether the database answers.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn ping(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT 1")
+            .fetch_one(&self.pool)
+            .await
+            .map(|_| ())
     }
 
     /// The year range a tenant's books were created with.

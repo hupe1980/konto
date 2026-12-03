@@ -38,6 +38,7 @@ pub mod policy;
 pub mod problem;
 pub mod routes;
 pub mod settings;
+pub mod sites;
 pub mod state;
 pub mod store;
 pub mod suspension;
@@ -54,6 +55,7 @@ pub use store::Store;
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
 
 /// The service's router.
+#[expect(clippy::too_many_lines, reason = "the route table, one route per line")]
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(routes::health))
@@ -148,6 +150,10 @@ pub fn app(state: AppState) -> Router {
             post(suspension::decision),
         )
         .route("/v1/orders", get(suspension::orders))
+        .route("/v1/sites", get(sites::lookup).post(sites::bind))
+        .route("/v1/sites/{id}", delete(sites::revoke))
+        .route("/livez", get(routes::livez))
+        .route("/readyz", get(routes::readyz))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             idempotency::layer,

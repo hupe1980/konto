@@ -2,7 +2,7 @@
 //! hand-derived dates.
 
 use konto_collect::*;
-use konto_core::{ContractRef, Decimal, ProductId, RefusalKind, ReviewerId, day};
+use konto_core::{ContractRef, Decimal, RefusalKind, ReviewerId, SiteId, day};
 use time::Date;
 
 fn case() -> AccountCase {
@@ -88,11 +88,11 @@ fn on_29_march_a_person_decides() {
     let proposal = propose(&a, &ContractRef::new(POWER).unwrap()).unwrap();
     assert_eq!(proposal.earliest, on("2027-03-29"));
 
-    let site = || ProductId::new("malo-1").unwrap();
+    let site = || SiteId::new("malo-1").unwrap();
     let empty = Decision::Approve {
         reviewer: reviewer(),
         reason: "  ".into(),
-        products: vec![site()],
+        sites: vec![site()],
     };
     assert_eq!(
         decide(&case, &proposal, empty, on("2027-03-29"), &[site()])
@@ -102,18 +102,18 @@ fn on_29_march_a_person_decides() {
     );
 
     let reason = "Kein Kontakt, kein Härtefall bekannt, Ratenplan abgelehnt.";
-    for (products, kind) in [
-        (vec![], RefusalKind::ProductsRequired),
+    for (sites, kind) in [
+        (vec![], RefusalKind::SitesRequired),
         (
-            vec![ProductId::new("other").unwrap()],
-            RefusalKind::ProductNotEligible,
+            vec![SiteId::new("other").unwrap()],
+            RefusalKind::SiteNotEligible,
         ),
-        (vec![site(), site()], RefusalKind::ProductNotEligible),
+        (vec![site(), site()], RefusalKind::SiteNotEligible),
     ] {
         let approve = Decision::Approve {
             reviewer: reviewer(),
             reason: reason.into(),
-            products,
+            sites,
         };
         assert_eq!(
             decide(&case, &proposal, approve, on("2027-03-29"), &[site()])
@@ -125,14 +125,14 @@ fn on_29_march_a_person_decides() {
     let approve = Decision::Approve {
         reviewer: reviewer(),
         reason: reason.into(),
-        products: vec![site()],
+        sites: vec![site()],
     };
     let Outcome::Approved { order } =
         decide(&case, &proposal, approve, on("2027-03-29"), &[site()]).unwrap()
     else {
         panic!("approved")
     };
-    assert_eq!(order.products(), [site()]);
+    assert_eq!(order.sites(), [site()]);
     // 8 working days from Monday 29.03.2027, skipping Good Friday, Easter Sunday and Monday.
     assert_eq!(order.earliest(), on("2027-04-09"));
     let json = serde_json::to_string(&order).unwrap();
@@ -161,11 +161,11 @@ fn a_changed_fact_makes_the_proposal_stale() {
     )
     .unwrap();
     case.claims[0].state = ClaimState::Disputed;
-    let site = ProductId::new("malo-1").unwrap();
+    let site = SiteId::new("malo-1").unwrap();
     let approve = Decision::Approve {
         reviewer: reviewer(),
         reason: "Freigabe.".into(),
-        products: vec![site.clone()],
+        sites: vec![site.clone()],
     };
     assert_eq!(
         decide(&case, &proposal, approve, on("2027-03-30"), &[site])

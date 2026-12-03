@@ -38,14 +38,15 @@ fn fraction(percent: Decimal) -> String {
     (percent / Decimal::ONE_HUNDRED).normalize().to_string()
 }
 
-/// The UNTDID 5305 category and the fractional rate of a line.
-fn tax(vat: &VatTreatment) -> (&'static str, String) {
+/// The UNTDID 5305 category and the fractional rate of a line; an `O` line states no rate
+/// (EN 16931 BR-O-05).
+fn tax(vat: &VatTreatment) -> (&'static str, Option<String>) {
     match vat {
-        VatTreatment::Standard { rate } => ("S", fraction(*rate)),
-        VatTreatment::ZeroRated => ("Z", "0".into()),
-        VatTreatment::Exempt { .. } => ("E", "0".into()),
-        VatTreatment::ReverseCharge { .. } => ("AE", "0".into()),
-        VatTreatment::OutOfScope { .. } => ("O", "0".into()),
+        VatTreatment::Standard { rate } => ("S", Some(fraction(*rate))),
+        VatTreatment::ZeroRated => ("Z", Some("0".into())),
+        VatTreatment::Exempt { .. } => ("E", Some("0".into())),
+        VatTreatment::ReverseCharge { .. } => ("AE", Some("0".into())),
+        VatTreatment::OutOfScope { .. } => ("O", None),
     }
 }
 
@@ -74,6 +75,14 @@ pub fn document(bill: &Bill, context: &Context) -> Result<Value, Refusal> {
     let payments = payments(bill);
     let mut doc = Map::new();
     doc.insert("profile".into(), json!(BILL));
+    doc.insert(
+        "kind".into(),
+        json!(if bill.out_of_scope() {
+            "statement"
+        } else {
+            "invoice"
+        }),
+    );
     doc.insert("number".into(), number(n));
     if n.sequence > 1 {
         // A series is gap-free, so the previous bill is the one before.
@@ -91,6 +100,19 @@ pub fn document(bill: &Bill, context: &Context) -> Result<Value, Refusal> {
     );
     doc.insert("issue_date".into(), json!(day::format(r.issue_date)));
     doc.insert("due_date".into(), json!(day::format(r.due_date)));
+    if !r.preceding.is_empty() {
+        doc.insert(
+            "preceding".into(),
+            Value::Array(
+                r.preceding
+                    .iter()
+                    .map(|p| {
+                        json!({ "number": number(&p.number), "issue_date": day::format(p.issue_date) })
+                    })
+                    .collect(),
+            ),
+        );
+    }
     doc.insert("sections".into(), Value::Array(sections));
     doc.insert("vat_groups".into(), Value::Array(vat_groups));
     if !payments.is_empty() {
@@ -133,7 +155,9 @@ fn sections(bill: &Bill, context: &Context) -> Result<Vec<Value>, Refusal> {
             l.insert("description".into(), json!(charge.description));
             l.insert("net".into(), money2(cur, line.net));
             l.insert("tax_category".into(), json!(category));
-            l.insert("tax_rate".into(), json!(rate));
+            if let Some(rate) = rate {
+                l.insert("tax_rate".into(), json!(rate));
+            }
             if let ChargeAmount::Metered {
                 quantity,
                 unit,
@@ -188,7 +212,7 @@ fn vat_groups(bill: &Bill) -> Vec<Value> {
                 r.charges.iter().any(|ch| {
                     ch.id == line.charge && {
                         let (cat, fraction_rate) = tax(&ch.vat);
-                        cat == category && fraction_rate == fraction(rate)
+                        cat == category && fraction_rate.is_none_or(|f| f == fraction(rate))
                     }
                 })
             })
@@ -201,7 +225,10 @@ fn vat_groups(bill: &Bill) -> Vec<Value> {
         .map(|g| {
             let mut v = Map::new();
             v.insert("category".into(), json!(g.category));
-            v.insert("rate".into(), json!(fraction(g.rate)));
+            // A not-subject group states no rate (EN 16931 BR-O-10).
+            if g.category != "O" {
+                v.insert("rate".into(), json!(fraction(g.rate)));
+            }
             v.insert("base".into(), money2(cur, g.base));
             v.insert("tax".into(), money2(cur, g.tax));
             if let Some(exemption) = exemption(bill, &g.category) {

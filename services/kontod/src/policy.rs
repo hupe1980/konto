@@ -47,11 +47,15 @@ pub enum Action {
     AccountManage,
     /// Pull an engine's orders.
     OrderPull,
+    /// Bind a site to an account, or revoke the binding.
+    SiteBind,
+    /// Read the bindings of an engine's sites.
+    SiteRead,
 }
 
 impl Action {
     /// Every action.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::ChargeDeliver,
         Self::BillSeal,
         Self::AccountsRead,
@@ -65,6 +69,8 @@ impl Action {
         Self::AccountRead,
         Self::AccountManage,
         Self::OrderPull,
+        Self::SiteBind,
+        Self::SiteRead,
     ];
 
     /// The action's name in the policy.
@@ -84,6 +90,8 @@ impl Action {
             Self::AccountRead => "account.read",
             Self::AccountManage => "account.manage",
             Self::OrderPull => "order.pull",
+            Self::SiteBind => "site.bind",
+            Self::SiteRead => "site.read",
         }
     }
 }
@@ -145,6 +153,7 @@ pub const fn role(role: Role) -> &'static str {
         Role::Producer => "producer",
         Role::Courier => "courier",
         Role::Portal => "portal",
+        Role::Adapter => "adapter",
         Role::Customer => "customer",
     }
 }

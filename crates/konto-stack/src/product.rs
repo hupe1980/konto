@@ -2,9 +2,9 @@
 //!
 //! konto keeps a product's account, state, sector, number and its `energy` extension. The
 //! extension is carried as the engine wrote it and echoed into a suspension order; konto
-//! never reads its meaning.
+//! never reads its meaning. Fields konto does not know are ignored.
 
-use konto_core::{AccountId, ProductId, Refusal};
+use konto_core::{AccountId, ContractRef, Refusal};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -71,7 +71,6 @@ impl State {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ProductRef {
     id: String,
     #[serde(default)]
@@ -81,11 +80,12 @@ struct ProductRef {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Document {
     profile: String,
     #[serde(default)]
     client_reference: Option<String>,
+    #[serde(default)]
+    contract: Option<String>,
     product: ProductRef,
     state: State,
     #[serde(default)]
@@ -102,7 +102,7 @@ struct Document {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Product {
     /// The engine's product id.
-    pub id: ProductId,
+    pub id: String,
     /// The number a customer sees.
     pub number: Option<String>,
     /// konto's contract account, where the engine knows it.
@@ -113,6 +113,8 @@ pub struct Product {
     pub sector: String,
     /// The order that caused the change.
     pub client_reference: Option<String>,
+    /// The contract it is supplied under, `<producer>:<kind>/<id>`.
+    pub contract: Option<ContractRef>,
     /// The zone of its business dates, from `effective`.
     pub zone: String,
     /// The `energy` extension as JSON, at most [`MAX_ENERGY`] bytes.
@@ -154,6 +156,7 @@ pub fn receive(data: &Value) -> Result<Product, Refusal> {
         id("Die Produktnummer", number, 64)?;
     }
     let account = d.product.account.map(AccountId::new).transpose()?;
+    let contract = d.contract.map(ContractRef::new).transpose()?;
     d.effective.check()?;
     if !SECTORS.contains(&d.sector.as_str()) {
         return Err(invalid(format!("Unbekannte Sparte {}.", d.sector)));
@@ -186,12 +189,13 @@ pub fn receive(data: &Value) -> Result<Product, Refusal> {
         None => None,
     };
     Ok(Product {
-        id: ProductId::new(d.product.id)?,
+        id: d.product.id,
         number: d.product.number,
         account,
         state: d.state,
         sector: d.sector,
         client_reference: d.client_reference,
+        contract,
         zone: d.effective.zone,
         energy,
     })

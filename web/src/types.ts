@@ -52,7 +52,7 @@ type Period = { start: string; end: string };
 
 /** A sealed bill, as konto composed it. */
 export type Bill = {
-  status: { kind: string; number?: { series: string; sequence: number } };
+  status: { kind: string; number?: InvoiceNumber };
   digest: string;
   request: {
     period: Period;
@@ -62,7 +62,7 @@ export type Bill = {
     sections: { key: string; title: string; blocks: { id: string; text: string }[] }[];
     charges: { id: string; description: string; period: Period; vat: { category: string } }[];
     /** The earlier bills whose charges this one corrects. */
-    preceding?: { number: string; issue_date: string }[];
+    preceding?: { number: InvoiceNumber; issue_date: string }[];
   };
   computed: {
     sections: {
@@ -128,8 +128,16 @@ export function outOfScope(bill: Bill): boolean {
   return bill.request.charges.every((c) => c.vat.category === "out_of_scope");
 }
 
+/** A bill number: its series and its place in it. */
+export type InvoiceNumber = { series: string; sequence: number };
+
 /** `R-2027-000001`, as konto prints a bill number. */
+export function formatNumber(n: InvoiceNumber): string {
+  return `${n.series}-${String(n.sequence).padStart(6, "0")}`;
+}
+
+/** The bill's number, or „Vorschau“. */
 export function billNumber(bill: Bill): string {
   const n = bill.status.number;
-  return n ? `${n.series}-${String(n.sequence).padStart(6, "0")}` : "Vorschau";
+  return n ? formatNumber(n) : "Vorschau";
 }

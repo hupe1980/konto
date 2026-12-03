@@ -280,6 +280,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
+                "GET /v1/sites",
             ][..],
         ),
         (
@@ -305,6 +306,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/bills/{number}/xrechnung",
             ][..],
         ),
+        (TOKEN_ADAPTER, &["/v1/sites", "/v1/sites/{id}"][..]),
     ];
     for (token, allowed) in roles {
         for (method, route) in ROUTES
@@ -318,9 +320,11 @@ async fn every_role_reaches_only_its_routes() {
             let (status, problem, _) = call(&app, method, &path, Some(token), body.as_ref()).await;
             let forbidden = status == StatusCode::FORBIDDEN
                 && problem["type"] == "urn:konto:refusal:role_forbidden";
+            // An entry is a path (every method) or "METHOD path".
+            let reaches =
+                allowed.contains(route) || allowed.contains(&format!("{method} {route}").as_str());
             assert_eq!(
-                forbidden,
-                !allowed.contains(route),
+                forbidden, !reaches,
                 "{token} {method} {route}: {status} {problem}"
             );
         }
@@ -935,7 +939,7 @@ async fn a_thousand_charges_are_delivered_and_sealed_quickly() {
 async fn a_producer_is_refused_before_the_body_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
-    for (method, path) in ROUTES.iter().filter(|(_, p)| {
+    for (method, path) in ROUTES.iter().filter(|(m, p)| {
         p.starts_with("/v1")
             && !PUBLIC.contains(p)
             && ![
@@ -946,6 +950,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
                 "/v1/orders",
             ]
             .contains(p)
+            && (*p != "/v1/sites" || *m != "GET")
     }) {
         let concrete = path
             .replace("{number}", "R-1")
@@ -1545,9 +1550,11 @@ async fn a_sealed_bill_is_the_stacks_bill_document_with_its_digest() {
     // Apart from its number, it is the stack's example of this household's January.
     doc["number"] = json!({ "series": "R-2027", "sequence": 42 });
     doc["previous"] = json!({ "series": "R-2027", "sequence": 41 });
-    let example: Value = serde_json::from_str(include_str!(
+    let mut example: Value = serde_json::from_str(include_str!(
         "../../../crates/konto-stack/tests/fixtures/bill@1.household.json"
     ))
     .unwrap();
+    // konto names the kind on every bill; the umbrella's example predates the field.
+    example["kind"] = json!("invoice");
     assert_eq!(doc, example);
 }

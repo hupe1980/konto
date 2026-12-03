@@ -109,9 +109,23 @@ fn unusable_documents_are_refused() {
         map(&price, Some("VK-1")).unwrap_err().kind,
         RefusalKind::InvalidAmount
     );
-    let unknown = EXAMPLE.replacen('{', r#"{"surprise": 1, "#, 1);
+    let unknown = EXAMPLE.replacen('{', r#"{"added_in_a_minor_version": 1, "#, 1);
     assert!(
-        serde_json::from_str::<RatedCharge>(&unknown).is_err(),
-        "the profile is closed"
+        map(&unknown, Some("VK-1")).is_ok(),
+        "a field konto does not know is ignored"
     );
+    let taxed_without_rate = EXAMPLE.replace(r#""tax_rate": "0.19","#, "");
+    assert_eq!(
+        map(&taxed_without_rate, Some("VK-1")).unwrap_err().kind,
+        RefusalKind::InvalidAmount,
+        "a taxed line names its rate"
+    );
+}
+
+#[test]
+fn a_not_subject_line_needs_no_rate() {
+    let fee = include_str!("fixtures/rated-charge@1.not-subject.example.json");
+    assert!(!fee.contains("tax_rate"), "the umbrella's example omits it");
+    let Rated { charge, .. } = map(fee, Some("VK-1")).unwrap();
+    assert!(matches!(charge.vat, VatTreatment::OutOfScope { .. }));
 }

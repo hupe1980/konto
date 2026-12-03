@@ -42,6 +42,29 @@ fn date(v: &Value) -> time::Date {
     day::parse(v.as_str().unwrap()).unwrap()
 }
 
+/// The household: the umbrella's example with its kind.
+fn household_digest(corpus: &Value, context: &Context) -> String {
+    let f = household();
+    let request: BillRequest = serde_json::from_value(f["request"].clone()).unwrap();
+    let number: InvoiceNumber = serde_json::from_value(f["number"].clone()).unwrap();
+    let previous: InvoiceNumber = serde_json::from_value(f["previous"].clone()).unwrap();
+    let doc = document(&seal(&request, number, Some(&previous)).unwrap(), context).unwrap();
+    // The umbrella's example predates `kind`; konto sets it on every bill.
+    let mut example: Value =
+        serde_json::from_str(include_str!("fixtures/bill@1.household.json")).unwrap();
+    assert_eq!(
+        digest(&example).unwrap(),
+        corpus["catalogue"].as_str().unwrap(),
+        "the vendored example is the catalogue's"
+    );
+    example["kind"] = "invoice".into();
+    assert_eq!(
+        doc, example,
+        "konto's bill@1 is the stack's example with its kind"
+    );
+    digest(&doc).unwrap()
+}
+
 /// The digest of every document of a case, in order.
 fn digests(corpus: &Value, case: &Value) -> Vec<String> {
     let zone = corpus["zone"].as_str().unwrap();
@@ -51,15 +74,7 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
     };
     let documents = case["documents"].as_array().unwrap();
     if case["name"] == "household" {
-        let f = household();
-        let request: BillRequest = serde_json::from_value(f["request"].clone()).unwrap();
-        let number: InvoiceNumber = serde_json::from_value(f["number"].clone()).unwrap();
-        let previous: InvoiceNumber = serde_json::from_value(f["previous"].clone()).unwrap();
-        let doc = document(&seal(&request, number, Some(&previous)).unwrap(), &context).unwrap();
-        let example: Value =
-            serde_json::from_str(include_str!("fixtures/bill@1.household.json")).unwrap();
-        assert_eq!(doc, example, "konto's bill@1 is the stack's example");
-        return vec![digest(&doc).unwrap()];
+        return vec![household_digest(corpus, &context)];
     }
     let account = AccountId::new(corpus["account"].as_str().unwrap()).unwrap();
     let creditor = CreditorId::new(corpus["creditor"].as_str().unwrap()).unwrap();

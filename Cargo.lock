@@ -1328,9 +1328,9 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "doubleentry"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cd36668422f8b76d6cdb186906a64fa71e42f3d81d3429476bfd39b905aea13"
+checksum = "3933c51b64c158ce0968257964d70c2e9b4c51639562e369217537430369e837"
 dependencies = [
  "document-features",
  "sha2",
@@ -2845,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "en16931-formats",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2897,7 +2897,7 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "doubleentry",
  "konto-bill",
@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2932,7 +2932,7 @@ dependencies = [
 
 [[package]]
 name = "konto-stack"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "konto-bill",
  "konto-collect",
@@ -2945,7 +2945,7 @@ dependencies = [
 
 [[package]]
 name = "konto-wasm"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "konto-bill",
  "serde_json",
@@ -2953,7 +2953,7 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3855,9 +3855,9 @@ checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs1"

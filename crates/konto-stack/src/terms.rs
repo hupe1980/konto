@@ -20,7 +20,6 @@ pub const COLLECTION_TERMS: &str = "collection-terms@1";
 
 /// A `collection-terms@1` document.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct TermsDocument {
     /// Always `collection-terms@1`.
     pub profile: String,
@@ -58,7 +57,6 @@ pub struct TermsDocument {
 
 /// The profile's minimum.
 #[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Minimum {
     /// A fixed amount.
     #[serde(default)]
@@ -73,7 +71,6 @@ pub struct Minimum {
 
 /// The profile's plan.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Plan {
     /// Length ranges.
     pub ranges: Vec<Range>,
@@ -83,7 +80,6 @@ pub struct Plan {
 
 /// One plan range.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Range {
     /// Applies to claims above this amount.
     #[serde(default)]
@@ -96,7 +92,6 @@ pub struct Range {
 
 /// Letter texts by id.
 #[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Blocks {
     /// The threat letter's.
     #[serde(default)]

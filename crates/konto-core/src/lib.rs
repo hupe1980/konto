@@ -25,8 +25,8 @@ pub mod text;
 pub use canon::{Canon, Digest};
 pub use date::format_date_de;
 pub use id::{
-    AccountId, ChargeId, ClaimId, ContractRef, CreditorId, PaymentId, ProductId, ReviewId,
-    ReviewerId, SectionKey,
+    AccountId, ChargeId, ClaimId, ContractRef, CreditorId, PaymentId, ReviewId, ReviewerId,
+    SectionKey, SiteId,
 };
 pub use money::{format_eur, format_eur_signed};
 pub use period::{Period, day, day_list, day_option};

@@ -94,10 +94,10 @@ id!(
     "Zahlung"
 );
 id!(
-    /// A product at an engine (a supply contract at one site, a line): the id its
-    /// `product-lifecycle@1` events carry.
-    ProductId,
-    "Produkt"
+    /// A site of a contract (a supply point, a line, a charge point) as konto records its
+    /// binding to an account.
+    SiteId,
+    "Lieferstelle"
 );
 id!(
     /// A review, unique per deployment; the caller records its use.

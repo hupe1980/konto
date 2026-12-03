@@ -37,7 +37,6 @@ pub(crate) fn id(what: &str, value: &str, max: usize) -> Result<(), Refusal> {
 
 /// `ZonedDate`: a business date and its zone.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ZonedDate {
     pub date: String,
     pub zone: String,
@@ -52,7 +51,6 @@ impl ZonedDate {
 
 /// `Reason`: a code a machine decides by, and a sentence a person reads.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct Reason {
     pub code: String,
     #[serde(default)]

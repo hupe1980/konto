@@ -157,7 +157,7 @@ async fn one(
     let within = e
         .source
         .strip_prefix(sender.source.as_str())
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with(':'));
     if !within {
         return Err(Problem::Refused(
             Refusal::new(
@@ -311,8 +311,9 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
             let p = konto_stack::product::receive(&e.data).map_err(about)?;
             let row = ProductRow {
                 engine: sender.engine.clone(),
-                product: p.id.to_string(),
+                product: p.id.clone(),
                 account: p.account.map(|a| a.to_string()),
+                contract: p.contract.map(|c| c.to_string()),
                 state: p.state.as_str().to_owned(),
                 sector: p.sector,
                 number: p.number,

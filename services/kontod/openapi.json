@@ -3,7 +3,7 @@
   "info": {
     "title": "kontod",
     "version": "0.0.0",
-    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders), courier (send bills) or portal (read); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
+    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read) or adapter (bind sites to accounts); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
   },
   "paths": {
     "/health": {
@@ -2515,7 +2515,7 @@
         "description": "Roles: clerk.",
         "responses": {
           "200": {
-            "description": "{suspensions: [{id, contract, engine, decision, reviewer, reason, decided_on, earliest, evidence, order?: {client_reference, state, state_de, finished, reason_code, reason_de, items: [{id, product, state, state_de, reason_code, reason_de}]}}]}"
+            "description": "{suspensions: [{id, contract, engine, decision, reviewer, reason, decided_on, earliest, evidence, lifted, order?, orders: [{client_reference, action: suspend|resume, state, state_de, finished, reason_code, reason_de, last_event, items}]}]}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -2567,7 +2567,7 @@
         "description": "Roles: clerk. terms_missing when the engine sent none.",
         "responses": {
           "200": {
-            "description": "{proposal, engine, products: [{id, number, sector, state, energy}], summary_de}"
+            "description": "{proposal, engine, sites: [binding], summary_de}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -2627,7 +2627,7 @@
     "/v1/accounts/{account}/suspensions/decision": {
       "post": {
         "summary": "Decide a proposal as the caller: approve with reason and sites, or decline",
-        "description": "Roles: clerk. An approval issues one order@1 request with one suspend item per named product; the reason stays in konto.",
+        "description": "Roles: clerk. An approval issues one order@1 request with one suspend item per bound site, naming the binding under extensions de.konto; the reason stays in konto.",
         "responses": {
           "200": {
             "description": "{suspension, order?}"
@@ -2656,7 +2656,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "{proposal, decision: approve|decline, reason, products, on, letters?, holidays?, disputes?, monthly_instalment?, expected_annual?}",
+          "description": "{proposal, decision: approve|decline, reason, sites (binding ids), on, letters?, holidays?, disputes?, monthly_instalment?, expected_annual?}",
           "content": {
             "application/json": {
               "schema": {
@@ -2727,6 +2727,192 @@
             }
           }
         ]
+      }
+    },
+    "/v1/sites": {
+      "post": {
+        "summary": "Bind a site of an engine's contract to an account",
+        "description": "Roles: adapter, clerk. The same binding again is a replay; other content while the site is bound is 409 site_bound: revoke first.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{site, replayed}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "{account, engine, contract (<producer>:<kind>/<id>), component, product, extensions?}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "A site's active binding (?engine=&component=) or an account's bindings (?account=)",
+        "description": "Roles: producer (its own engine), adapter, clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{site} or {sites: [...]}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "component",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/sites/{id}": {
+      "delete": {
+        "summary": "Revoke a binding",
+        "description": "Roles: adapter, clerk. A site of an open suspension is lifted with a resume order.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{site}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
+      }
+    },
+    "/livez": {
+      "get": {
+        "summary": "Liveness: the process answers",
+        "responses": {
+          "200": {
+            "description": "{status: ok}"
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "summary": "Readiness: the database answers",
+        "responses": {
+          "200": {
+            "description": "{status: ok}"
+          },
+          "503": {
+            "description": "{status: unavailable}, without detail"
+          }
+        }
       }
     }
   },

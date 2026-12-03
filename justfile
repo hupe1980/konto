@@ -65,7 +65,17 @@ boundary:
         echo "$hits" >&2
         exit 1
     fi
-    echo "🧱 boundary: no engine crate in the graph"
+    # Published crates know no stack: profiles, URNs and the stack itself stay in
+    # konto-stack and kontod (publish = false).
+    names="$(grep -rnE '@1\b|urn:open-utility-stack|Open Utility Stack' \
+        crates/konto-core/src crates/konto-bill/src crates/konto-collect/src \
+        crates/konto-ledger/src crates/konto-render/src crates/konto/src || true)"
+    if [ -n "$names" ]; then
+        echo "❌ a published crate names the stack:" >&2
+        echo "$names" >&2
+        exit 1
+    fi
+    echo "🧱 boundary: no engine crate in the graph, no stack name in a published crate"
 
 # 🧪 Every test
 test:
@@ -188,7 +198,7 @@ test-db:
     trap 'docker rm -f konto-test-pg >/dev/null' EXIT
     port="$(docker port konto-test-pg 5432/tcp | head -1 | sed 's/.*://')"
     until docker exec konto-test-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test stack
+    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test stack --test sites
 
 # Sign-in with a real OpenID Connect provider: Keycloak in a container with konto's realm,
 # driven through its login form (services/kontod/tests/keycloak.rs).
