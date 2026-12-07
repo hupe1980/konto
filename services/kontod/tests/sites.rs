@@ -1,6 +1,5 @@
 //! Sites bound to accounts: the binding rules, the engine's lookup, a suspension of one of
-//! two sites carried out, a payment lifting it, a revoked site lifted, URN sources and the
-//! probes.
+//! two sites carried out, a payment lifting it, a revoked site lifted and URN sources.
 
 mod common;
 
@@ -424,6 +423,56 @@ async fn a_payment_that_clears_the_arrears_lifts_the_suspension_once_on(url: &st
 
     pay(&app, "p-more", "5.00", "2027-04-04").await;
     assert_eq!(orders_of(&app).await.len(), 2, "once");
+
+    // The engine's feed tells the same story, without a payment or a bill.
+    let feed = as_(&app, TOKEN_P, "GET", "/v1/feed", None).await;
+    let types: Vec<&str> = feed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["type"].as_str().unwrap())
+        .filter(|t| !t.starts_with("de.konto.site."))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "de.konto.suspension.decided",
+            "de.konto.order.requested",
+            "de.konto.suspension.lifted",
+            "de.konto.order.requested",
+        ]
+    );
+    let lifted = &feed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["type"] == "de.konto.suspension.lifted")
+        .unwrap()["data"];
+    assert_eq!(
+        (
+            lifted["reason"].clone(),
+            lifted["sites"].as_array().unwrap().len()
+        ),
+        (json!("paid"), 2)
+    );
+    let operator = as_(&app, TOKEN_SUBSCRIBER, "GET", "/v1/feed", None).await;
+    let booked: Vec<&str> = operator["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "de.konto.payment.booked")
+        .map(|e| e["subject"].as_str().unwrap())
+        .collect();
+    assert!(
+        ["p-small", "p-rest", "p-more"]
+            .iter()
+            .all(|p| booked.contains(p)),
+        "{booked:?}"
+    );
+    assert!(
+        !operator.to_string().contains("order.requested"),
+        "orders are the engine's"
+    );
 }
 
 async fn revoking_a_site_of_an_open_suspension_lifts_it_on(url: &str) {
@@ -593,25 +642,6 @@ async fn a_sender_may_be_named_by_a_urn() {
     assert_eq!(
         (status, kind(&problem)),
         (StatusCode::UNPROCESSABLE_ENTITY, "event_invalid".to_owned())
-    );
-}
-
-#[tokio::test]
-async fn the_probes_say_alive_and_ready_and_nothing_more() {
-    let dir = tempfile::tempdir().unwrap();
-    let (app, store) = service(&sqlite(&dir)).await;
-    let (status, live, _) = call(&app, "GET", "/livez", None, None).await;
-    assert_eq!((status, live), (StatusCode::OK, json!({ "status": "ok" })));
-    let (status, _, _) = call(&app, "GET", "/readyz", None, None).await;
-    assert_eq!(status, StatusCode::OK);
-    store.pool().close().await;
-    let (status, body, _) = call(&app, "GET", "/readyz", None, None).await;
-    assert_eq!(
-        (status, body),
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({ "status": "unavailable" })
-        )
     );
 }
 

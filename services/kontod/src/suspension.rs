@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 
 use crate::profiles::event::Event;
 use crate::profiles::order::{
-    ItemOutcome, Site, finished, item_ids, items_at, outcome, reason_de, request, resume, state_de,
+    ItemOutcome, Site, components, finished, item_ids, items_at, outcome, reason_de, request,
+    resume, state_de,
 };
 use crate::profiles::terms::TermsDocument;
 use axum::Json;
@@ -31,10 +32,13 @@ use time::Date;
 
 use crate::auth::{Caller, Collector};
 use crate::config::Sender;
+use crate::emit::{self, Fact, OPERATOR, to};
 use crate::problem::Problem;
+use crate::profiles::catalogue::ORDER_REQUESTED;
 use crate::routes::Body;
 use crate::state::AppState;
 use crate::store::{BindingRow, OrderRow, SuspensionRow};
+use konto_service::outbox::Outgoing;
 
 /// At most this many orders per pull; the engine asks again after taking them.
 const ORDER_PAGE: u64 = 500;
@@ -286,6 +290,7 @@ pub(crate) async fn decision(
             Some(order_row)
         }
     };
+    let events = decision_events(&state, &caller, &row, order.as_ref(), on)?;
     let stored = state
         .store
         .decide(
@@ -293,6 +298,7 @@ pub(crate) async fn decision(
             &row,
             order.as_ref(),
             state.now().unix_timestamp(),
+            &events,
         )
         .await
         .map_err(|e| db(&e))?;
@@ -545,6 +551,13 @@ pub(crate) async fn lift(
         let order = resume_row(&s, &suspend, &format!("konto:resume/{}", s.id), &rest)?;
         // Each item once, and the suspension closed in the same transaction: a second payment
         // lifts nothing, and a site its revocation lifted is not lifted again.
+        let events = lifted(
+            state,
+            creditor,
+            (&s, &order),
+            (&body, &rest),
+            konto_events::Lift::Paid,
+        )?;
         state
             .store
             .add_resume(
@@ -553,11 +566,92 @@ pub(crate) async fn lift(
                 (&suspend.client_reference, &rest),
                 true,
                 state.now().unix_timestamp(),
+                &events,
             )
             .await
             .map_err(|e| db(&e))?;
     }
     Ok(())
+}
+
+/// What a decision writes: the decision, for the operator and its engine, and an approved
+/// suspension's order, for the engine alone.
+fn decision_events(
+    state: &AppState,
+    caller: &Caller,
+    row: &SuspensionRow,
+    order: Option<&OrderRow>,
+    on: Date,
+) -> Result<Vec<Outgoing>, Problem> {
+    let fact = Fact::by(caller, &row.id);
+    let mut events = vec![fact.own(
+        state,
+        &konto_events::suspension::Decided {
+            creditor: caller.creditor.to_string(),
+            account: row.account.clone(),
+            suspension: row.id.clone(),
+            engine: row.engine.clone(),
+            contract: row.contract.clone(),
+            decision: if order.is_some() {
+                konto_events::Decision::Approved
+            } else {
+                konto_events::Decision::Declined
+            },
+            on,
+        },
+        to(&[OPERATOR, &emit::engine(&row.engine)]),
+    )?];
+    if let Some(o) = order {
+        let body: Value = serde_json::from_str(&o.body).map_err(|_| Problem::Internal)?;
+        events.push(fact.role(
+            state,
+            &ORDER_REQUESTED,
+            &body,
+            (&o.client_reference, Some(&row.account)),
+            vec![emit::engine(&row.engine)],
+        )?);
+    }
+    Ok(events)
+}
+
+/// What a lift writes: the suspension lifted, for the operator and its engine, and the resume
+/// order, for the engine alone.
+fn lifted(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    (s, order): (&SuspensionRow, &OrderRow),
+    (suspend, items): (&Value, &[String]),
+    reason: konto_events::Lift,
+) -> Result<Vec<Outgoing>, Problem> {
+    let fact = Fact {
+        creditor,
+        actor: "konto:lift",
+        correlation: &s.id,
+        cause: None,
+    };
+    let body: Value = serde_json::from_str(&order.body).map_err(|_| Problem::Internal)?;
+    Ok(vec![
+        fact.own(
+            state,
+            &konto_events::suspension::Lifted {
+                creditor: creditor.to_string(),
+                account: s.account.clone(),
+                suspension: s.id.clone(),
+                engine: s.engine.clone(),
+                reason,
+                sites: components(suspend, items),
+                on: state.now().date(),
+            },
+            to(&[OPERATOR, &emit::engine(&s.engine)]),
+        )?,
+        fact.role(
+            state,
+            &ORDER_REQUESTED,
+            &body,
+            (&order.client_reference, Some(&s.account)),
+            vec![emit::engine(&s.engine)],
+        )?,
+    ])
 }
 
 /// Lift one revoked site of every open suspension that names it.
@@ -594,6 +688,13 @@ pub(crate) async fn lift_site(
             continue;
         }
         let order = resume_row(&s, &suspend, &reference, &items)?;
+        let events = lifted(
+            state,
+            creditor,
+            (&s, &order),
+            (&body, &items),
+            konto_events::Lift::Revoked,
+        )?;
         state
             .store
             .add_resume(
@@ -602,6 +703,7 @@ pub(crate) async fn lift_site(
                 (&suspend.client_reference, &items),
                 false,
                 state.now().unix_timestamp(),
+                &events,
             )
             .await
             .map_err(|e| db(&e))?;

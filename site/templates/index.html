@@ -16,7 +16,7 @@
   "runtimePlatform": "Rust {{ config.extra.msrv }}",
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
-  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, dunning, Stadtwerke, Rust, WebAssembly"
+  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
 }{% endblock %}
 
 {% block content %}
@@ -26,7 +26,7 @@
       <p class="kicker">Open source · Rust · for German multi-utilities</p>
       <p class="status-note"><strong>Experimental</strong> · pre-1.0 · APIs can change between releases</p>
       <h1>One account. One bill. Right to the cent.</h1>
-      <p class="intro">konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too.</p>
+      <p class="intro">konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too. kontod is the reference implementation: run it as it is, or build your own service on the published crates.</p>
       <div class="cta">
         <a class="btn primary" href="#demo">Check a live bill</a>
         <a class="btn ghost" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
@@ -107,7 +107,7 @@
     <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections, as signed events or over REST.</span></li>
     <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
     <li><strong>The bill goes out</strong><span>PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
-    <li><strong>Money moves</strong><span>Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run.</span></li>
+    <li><strong>Money moves</strong><span>Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run. Every fact is a signed CloudEvent for the systems it concerns.</span></li>
   </ol>
 </section>
 
@@ -130,6 +130,7 @@ let bill = konto_bill::seal(&amp;request, number, Some(&amp;previous))?;
 assert_eq!(konto_bill::recompute(&amp;bill), konto_bill::Verdict::Matches);
 let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, e-invoice inside</code></pre>
     <a class="btn ghost" href="{{ get_url(path='@/docs/rust.md') | safe }}">Use the Rust crates</a>
+    <a class="btn ghost" href="{{ get_url(path='@/docs/build-a-service.md') | safe }}">Build your own service</a>
   </div>
 </section>
 {% endblock content %}

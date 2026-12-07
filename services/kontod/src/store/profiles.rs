@@ -4,6 +4,8 @@
 use serde::Serialize;
 use sqlx::Row;
 
+use konto_service::outbox::Outgoing;
+
 use super::{Store, int};
 
 /// A product as kept from `product-lifecycle@1`.
@@ -141,54 +143,6 @@ fn order(r: &sqlx::any::AnyRow) -> OrderRow {
 const ORDER_COLUMNS: &str = "client_reference, suspension, account, engine, body, state, finished, reason_code, items, last_event";
 
 impl Store {
-    /// A received event's `(digest, outcome)`.
-    ///
-    /// # Errors
-    ///
-    /// The database's error.
-    pub async fn event(
-        &self,
-        sender: &str,
-        source: &str,
-        id: &str,
-    ) -> Result<Option<(String, String)>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT digest, outcome FROM events WHERE sender = $1 AND source = $2 AND id = $3",
-        )
-        .bind(sender)
-        .bind(source)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| (r.get(0), r.get(1))))
-    }
-
-    /// Record a received event: `(sender, source, id, creditor, type, dataschema, digest,
-    /// outcome)`. `false` when another delivery recorded the same triple first.
-    ///
-    /// # Errors
-    ///
-    /// The database's error.
-    pub async fn record_event(&self, e: [&str; 8], received: i64) -> Result<bool, sqlx::Error> {
-        let done = sqlx::query("INSERT INTO events (sender, source, id, creditor, type, dataschema, digest, outcome, received) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
-            .bind(e[0])
-            .bind(e[1])
-            .bind(e[2])
-            .bind(e[3])
-            .bind(e[4])
-            .bind(e[5])
-            .bind(e[6])
-            .bind(e[7])
-            .bind(received)
-            .execute(&self.pool)
-            .await;
-        match done {
-            Ok(_) => Ok(true),
-            Err(sqlx::Error::Database(d)) if d.is_unique_violation() => Ok(false),
-            Err(e) => Err(e),
-        }
-    }
-
     /// Store a contract's collection terms, replacing earlier ones.
     ///
     /// # Errors
@@ -352,7 +306,9 @@ impl Store {
         s: &SuspensionRow,
         order: Option<&OrderRow>,
         now: i64,
+        events: &[Outgoing],
     ) -> Result<bool, sqlx::Error> {
+        let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await?;
         let inserted = sqlx::query("INSERT INTO suspensions (creditor, id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference, lifted, claims, created) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, $13, $14)")
             .bind(creditor)
@@ -379,7 +335,7 @@ impl Store {
         if let Some(o) = order {
             insert_order(&mut tx, creditor, o, now).await?;
         }
-        tx.commit().await?;
+        self.publish(tx, writer, events).await?;
         Ok(true)
     }
 
@@ -437,7 +393,9 @@ impl Store {
         (suspend, items): (&str, &[String]),
         closes: bool,
         now: i64,
+        events: &[Outgoing],
     ) -> Result<bool, sqlx::Error> {
+        let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await?;
         for item in items {
             let claimed = sqlx::query("INSERT INTO order_lifts (creditor, suspend, item, resume) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING")
@@ -465,7 +423,7 @@ impl Store {
         if !items.is_empty() {
             insert_order(&mut tx, creditor, order, now).await?;
         }
-        tx.commit().await?;
+        self.publish(tx, writer, events).await?;
         Ok(true)
     }
 
@@ -825,7 +783,12 @@ impl Store {
     /// # Errors
     ///
     /// The database's error.
-    pub async fn bind_site(&self, creditor: &str, b: &BindingRow) -> Result<Bound, sqlx::Error> {
+    pub async fn bind_site(
+        &self,
+        creditor: &str,
+        b: &BindingRow,
+        events: &[Outgoing],
+    ) -> Result<Bound, sqlx::Error> {
         let same = |a: &BindingRow| {
             a.account == b.account
                 && a.contract == b.contract
@@ -843,6 +806,8 @@ impl Store {
                 Bound::Taken(active)
             });
         }
+        let writer = self.outbox.writer().await;
+        let mut tx = self.pool.begin().await?;
         let inserted = sqlx::query("INSERT INTO site_bindings (id, creditor, account, engine, contract, component, product, purpose, extensions, bound_at, bound_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
             .bind(&b.id)
             .bind(creditor)
@@ -855,12 +820,17 @@ impl Store {
             .bind(&b.extensions)
             .bind(b.bound_at)
             .bind(&b.bound_by)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await;
         match inserted {
-            Ok(_) => Ok(Bound::New(b.clone())),
+            Ok(_) => {
+                self.publish(tx, writer, events).await?;
+                Ok(Bound::New(b.clone()))
+            }
             // Bound by a concurrent request between the read and the write.
             Err(sqlx::Error::Database(d)) if d.is_unique_violation() => {
+                drop(tx);
+                drop(writer);
                 match self
                     .active_binding(creditor, &b.engine, &b.component)
                     .await?
@@ -884,15 +854,22 @@ impl Store {
         creditor: &str,
         id: &str,
         (by, at): (&str, i64),
+        events: &[Outgoing],
     ) -> Result<bool, sqlx::Error> {
+        let writer = self.outbox.writer().await;
+        let mut tx = self.pool.begin().await?;
         let done = sqlx::query("UPDATE site_bindings SET revoked_at = $1, revoked_by = $2 WHERE creditor = $3 AND id = $4 AND revoked_at IS NULL")
             .bind(at)
             .bind(by)
             .bind(creditor)
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
-        Ok(done.rows_affected() == 1)
+        if done.rows_affected() != 1 {
+            return Ok(false);
+        }
+        self.publish(tx, writer, events).await?;
+        Ok(true)
     }
 
     /// The active bindings of `engine` at `creditor` whose contract or component is

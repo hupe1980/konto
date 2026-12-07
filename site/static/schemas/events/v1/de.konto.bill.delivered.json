@@ -1,0 +1,61 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.bill.delivered.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.bill.delivered",
+  "description": "A sealed bill reached its holder by e-mail or post.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "bill": {
+      "description": "The bill's number.",
+      "type": "string"
+    },
+    "channel": {
+      "description": "How it went.",
+      "$ref": "#/$defs/Channel"
+    },
+    "on": {
+      "description": "When.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "bill",
+    "channel",
+    "on"
+  ],
+  "$defs": {
+    "Channel": {
+      "description": "How a bill reached its holder.",
+      "oneOf": [
+        {
+          "description": "By e-mail.",
+          "type": "string",
+          "const": "email"
+        },
+        {
+          "description": "By post.",
+          "type": "string",
+          "const": "post"
+        }
+      ]
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

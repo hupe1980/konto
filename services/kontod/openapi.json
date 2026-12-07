@@ -2892,29 +2892,6 @@
         ]
       }
     },
-    "/livez": {
-      "get": {
-        "summary": "Liveness: the process answers",
-        "responses": {
-          "200": {
-            "description": "{status: ok}"
-          }
-        }
-      }
-    },
-    "/readyz": {
-      "get": {
-        "summary": "Readiness: the database answers",
-        "responses": {
-          "200": {
-            "description": "{status: ok}"
-          },
-          "503": {
-            "description": "{status: unavailable}, without detail"
-          }
-        }
-      }
-    },
     "/v1/orders/claims": {
       "get": {
         "summary": "The reviewed claims behind a suspension order",
@@ -3432,6 +3409,120 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/feed": {
+      "get": {
+        "summary": "The caller's events, by cursor",
+        "description": "Roles: subscriber (the operator's events), producer (its own engine's events), clerk (the operator's). CloudEvents 1.0 in structured JSON, in the order they were written. Read from after=0, then from each answer's next. 410 when events after the cursor were already pruned (30 days after every push subscriber received them).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "The previous answer's next."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A CloudEvents Subscriptions API filter list as JSON, such as [{\"prefix\":{\"type\":\"de.konto.payout.\"}}]."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{events: [CloudEvent], next}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "410": {
+            "description": "Events after the cursor are no longer kept (gone); the detail names where to continue"
+          },
+          "422": {
+            "description": "An invalid after, limit or filter"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/subscriptions": {
+      "get": {
+        "summary": "Where the creditor's events are pushed, and how far each got",
+        "description": "Roles: clerk. Per push subscriber: name, audience, url, position, head, attempts, next_attempt, last_error, delivered. Never a key.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{subscriptions: [...]}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/event-types": {
+      "get": {
+        "summary": "Every event type kontod emits, and every document its inbox takes",
+        "description": "No token. Each emitted type with its dataschema, summary and dataclassification; each taken profile with its dataschema and route.",
+        "responses": {
+          "200": {
+            "description": "{specversion, datacontenttype, emits: [...], takes: [...]}"
           }
         }
       }

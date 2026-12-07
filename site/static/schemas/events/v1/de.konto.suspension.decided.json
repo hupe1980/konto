@@ -1,0 +1,71 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.suspension.decided.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.suspension.decided",
+  "description": "A person decided a proposed suspension: approved or declined.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "suspension": {
+      "description": "The suspension's id.",
+      "type": "string"
+    },
+    "engine": {
+      "description": "The engine whose contract it concerns.",
+      "type": "string"
+    },
+    "contract": {
+      "description": "The engine's contract.",
+      "type": "string"
+    },
+    "decision": {
+      "description": "The decision.",
+      "$ref": "#/$defs/Decision"
+    },
+    "on": {
+      "description": "The day it was decided.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "suspension",
+    "engine",
+    "contract",
+    "decision",
+    "on"
+  ],
+  "$defs": {
+    "Decision": {
+      "description": "A person's decision on a proposed suspension.",
+      "oneOf": [
+        {
+          "description": "The suspension goes to the engine.",
+          "type": "string",
+          "const": "approved"
+        },
+        {
+          "description": "It does not.",
+          "type": "string",
+          "const": "declined"
+        }
+      ]
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

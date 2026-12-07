@@ -230,6 +230,8 @@ pub struct Inner {
     pub public_url: Option<String>,
     /// The engines whose signed events the inbox accepts.
     pub senders: Vec<crate::config::Sender>,
+    /// Where konto pushes its events.
+    pub subscribers: Vec<konto_service::delivery::Subscriber>,
     /// Who may do what.
     pub policy: crate::policy::Policy,
     tenants: Mutex<HashMap<CreditorId, Arc<Mutex<Tenant>>>>,
@@ -307,6 +309,7 @@ impl AppState {
             signin,
             public_url: config.public_url,
             senders: config.senders,
+            subscribers: config.subscribers,
             policy,
             tenants: Mutex::new(HashMap::new()),
         }))
@@ -413,6 +416,7 @@ impl AppState {
             payout_run: None,
             payout_return: None,
             at: self.now().unix_timestamp(),
+            events: Vec::new(),
         };
         extra(&mut write);
         match self.store.commit(&write).await {

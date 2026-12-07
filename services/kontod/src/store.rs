@@ -6,23 +6,16 @@
 //! `sqlx::AnyPool`; every input is a bound parameter.
 
 use serde::Serialize;
-use sqlx::any::{AnyPoolOptions, install_default_drivers};
 use sqlx::{AnyPool, Row};
 
 mod payouts;
 mod profiles;
 
+pub use konto_service::migrate::{Migration, OpenError};
+use konto_service::outbox::{self, Outbox, Outgoing};
+
 pub use payouts::{PayoutAccount, PayoutRow, RunRow};
 pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
-
-/// One step of the schema: its statements, applied together in one transaction with the
-/// record of its version.
-pub struct Migration {
-    /// What it does, recorded with it.
-    pub name: &'static str,
-    /// The statements, in order.
-    pub statements: &'static [&'static str],
-}
 
 /// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. Until konto's first
 /// production deployment the schema is this one baseline, edited in place; a database of an
@@ -54,7 +47,9 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE erasure_confirmations (creditor TEXT NOT NULL, erasure TEXT NOT NULL, consumer TEXT NOT NULL, document TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, erasure, consumer))",
         // Events by authenticated sender, source and id (CloudEvents CE-1), with their digest
         // to tell a replay from a conflict.
-        "CREATE TABLE events (sender TEXT NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, creditor TEXT NOT NULL, type TEXT NOT NULL, dataschema TEXT NOT NULL, digest TEXT NOT NULL, outcome TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (sender, source, id))",
+        konto_service::inbox::SCHEMA,
+        konto_service::outbox::SCHEMA[0],
+        konto_service::outbox::SCHEMA[1],
         "CREATE TABLE collection_terms (creditor TEXT NOT NULL, contract TEXT NOT NULL, producer TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, contract))",
         "CREATE TABLE products (creditor TEXT NOT NULL, engine TEXT NOT NULL, product TEXT NOT NULL, account TEXT, contract TEXT, state TEXT NOT NULL, sector TEXT NOT NULL, number TEXT, zone TEXT NOT NULL, energy TEXT, updated TEXT NOT NULL, client_reference TEXT, PRIMARY KEY (creditor, engine, product))",
         "CREATE TABLE suspensions (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, engine TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT, decided_on TEXT NOT NULL, evidence TEXT NOT NULL, earliest TEXT, client_reference TEXT, lifted TEXT, claims TEXT, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
@@ -82,12 +77,8 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 )]
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
-/// The record of applied migrations; never part of a migration itself.
-const MIGRATIONS_TABLE: &str =
-    "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
-
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 33] = [
+pub const TABLES: [&str; 35] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -121,129 +112,15 @@ pub const TABLES: [&str; 33] = [
     "payouts",
     "idempotency",
     "site_bindings",
+    "outbox",
+    "subscriptions",
 ];
-
-/// Why the database cannot be used.
-#[derive(Debug)]
-pub enum OpenError {
-    /// The database refused or could not be reached.
-    Database(sqlx::Error),
-    /// The database holds a schema this kontod does not continue: an older kontod's before
-    /// the baseline. It is recreated.
-    Foreign {
-        /// The recorded migration that is not this kontod's.
-        found: String,
-    },
-    /// A newer kontod has migrated the database; this one does not know its schema.
-    Newer {
-        /// The database's schema version.
-        found: i64,
-        /// The newest this kontod knows.
-        known: i64,
-    },
-    /// A migration failed; it was rolled back and the database is at the version before.
-    Migration {
-        /// The version that failed.
-        version: i64,
-        /// The database's error.
-        error: sqlx::Error,
-    },
-}
-
-impl std::fmt::Display for OpenError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Database(e) => write!(f, "Datenbank nicht erreichbar: {e}"),
-            Self::Foreign { found } => write!(
-                f,
-                "Die Datenbank stammt von einem älteren kontod (Schema „{found}“); bitte neu anlegen."
-            ),
-            Self::Newer { found, known } => write!(
-                f,
-                "Die Datenbank hat das Schema {found}, dieses kontod kennt höchstens {known}: bitte das neuere kontod verwenden."
-            ),
-            Self::Migration { version, error } => write!(
-                f,
-                "Schema-Migration {version} ist fehlgeschlagen und wurde zurückgenommen: {error}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for OpenError {}
-
-impl From<sqlx::Error> for OpenError {
-    fn from(e: sqlx::Error) -> Self {
-        Self::Database(e)
-    }
-}
-
-/// The database's schema version: 0 before the first migration.
-async fn version(pool: &AnyPool) -> Result<i64, sqlx::Error> {
-    let row = sqlx::query("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
-        .fetch_one(pool)
-        .await?;
-    Ok(row.get(0))
-}
-
-/// Bring the database to the last of `migrations`, each in its own transaction. Another
-/// instance migrating at the same moment records the same version first; this one then
-/// finds it applied and goes on. A database ahead of `migrations` is refused untouched.
-async fn migrate(pool: &AnyPool, migrations: &[Migration]) -> Result<i64, OpenError> {
-    sqlx::query(MIGRATIONS_TABLE).execute(pool).await?;
-    let known = i64::try_from(migrations.len()).unwrap_or(i64::MAX);
-    let found = version(pool).await?;
-    if found > known {
-        return Err(OpenError::Newer { found, known });
-    }
-    let recorded = sqlx::query("SELECT version, name FROM schema_migrations ORDER BY version")
-        .fetch_all(pool)
-        .await?;
-    for row in recorded {
-        let (number, name): (i64, String) = (row.get(0), row.get(1));
-        let ours = usize::try_from(number - 1)
-            .ok()
-            .and_then(|i| migrations.get(i))
-            .is_some_and(|m| m.name == name);
-        if !ours {
-            return Err(OpenError::Foreign { found: name });
-        }
-    }
-    for (version_number, migration) in (1..)
-        .zip(migrations)
-        .skip(usize::try_from(found).unwrap_or(0))
-    {
-        let applied = async {
-            let mut tx = pool.begin().await?;
-            // The record first: a concurrent instance waits on it, then fails on the key.
-            sqlx::query("INSERT INTO schema_migrations (version, name) VALUES ($1, $2)")
-                .bind(version_number)
-                .bind(migration.name)
-                .execute(&mut *tx)
-                .await?;
-            for statement in migration.statements {
-                sqlx::query(*statement).execute(&mut *tx).await?;
-            }
-            tx.commit().await
-        }
-        .await;
-        if let Err(error) = applied {
-            if version(pool).await? >= version_number {
-                continue;
-            }
-            return Err(OpenError::Migration {
-                version: version_number,
-                error,
-            });
-        }
-    }
-    Ok(version(pool).await?)
-}
 
 /// The service's database.
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: AnyPool,
+    outbox: Outbox,
 }
 
 /// One stored command.
@@ -290,6 +167,8 @@ pub struct Write {
     pub payout_return: Option<(String, String, Option<String>)>,
     /// When it is written, Unix seconds.
     pub at: i64,
+    /// The events reporting it, written with it.
+    pub events: Vec<Outgoing>,
 }
 
 /// A sealed bill as stored.
@@ -448,15 +327,11 @@ impl Store {
     /// An [`OpenError`]: the database's error, a failed migration (rolled back), or a
     /// database a newer kontod has migrated.
     pub async fn open(url: &str) -> Result<Self, OpenError> {
-        install_default_drivers();
-        // SQLite serialises writers anyway; one connection keeps an in-memory database whole.
-        let connections = if url.starts_with("sqlite:") { 1 } else { 8 };
-        let pool = AnyPoolOptions::new()
-            .max_connections(connections)
-            .connect(url)
-            .await?;
-        migrate(&pool, MIGRATIONS).await?;
-        Ok(Self { pool })
+        let pool = konto_service::migrate::open(url, MIGRATIONS).await?;
+        Ok(Self {
+            pool,
+            outbox: Outbox::default(),
+        })
     }
 
     /// Whether the database answers.
@@ -628,6 +503,7 @@ impl Store {
     /// [`CommitError::Conflict`] when another booking won; [`CommitError::Database`] otherwise.
     pub async fn commit(&self, w: &Write) -> Result<(), CommitError> {
         let db = CommitError::Database;
+        let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await.map_err(db)?;
         let conflict = |e: sqlx::Error| match e.as_database_error() {
             Some(d) if d.is_unique_violation() => CommitError::Conflict,
@@ -715,7 +591,39 @@ impl Store {
             queue(&mut tx, w, d).await.map_err(conflict)?;
         }
         payouts::keep(&mut tx, w).await?;
-        tx.commit().await.map_err(db)
+        outbox::append(&mut tx, &w.events, w.at).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        drop(writer);
+        self.outbox.written();
+        Ok(())
+    }
+
+    /// Append `events` to `tx`, commit it, release the outbox `writer` and wake delivery.
+    pub(crate) async fn publish(
+        &self,
+        mut tx: sqlx::Transaction<'_, sqlx::Any>,
+        writer: tokio::sync::MutexGuard<'_, ()>,
+        events: &[Outgoing],
+    ) -> Result<(), sqlx::Error> {
+        let at = events
+            .iter()
+            .filter_map(|o| o.event.time())
+            .map(cloudevents_kit::Timestamp::unix_seconds)
+            .max()
+            .unwrap_or_default();
+        outbox::append(&mut tx, events, at).await?;
+        tx.commit().await?;
+        drop(writer);
+        if !events.is_empty() {
+            self.outbox.written();
+        }
+        Ok(())
+    }
+
+    /// The outbox events are written to.
+    #[must_use]
+    pub const fn outbox(&self) -> &Outbox {
+        &self.outbox
     }
 
     /// Store delivered charges `(reference, body)` for `account`, all or none. An identical
@@ -1071,7 +979,10 @@ impl Store {
         number: &str,
         from: &str,
         to: &Delivery,
+        events: &[Outgoing],
     ) -> Result<bool, sqlx::Error> {
+        let writer = self.outbox.writer().await;
+        let mut tx = self.pool.begin().await?;
         let moved = sqlx::query("UPDATE deliveries SET status = $1, reference = $2, reason = $3, channel = $4, address = $5 WHERE creditor = $6 AND number = $7 AND status = $8")
             .bind(&to.status)
             .bind(&to.reference)
@@ -1081,10 +992,14 @@ impl Store {
             .bind(creditor)
             .bind(number)
             .bind(from)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?
             .rows_affected();
-        Ok(moved == 1)
+        if moved != 1 {
+            return Ok(false);
+        }
+        self.publish(tx, writer, events).await?;
+        Ok(true)
     }
 
     #[expect(clippy::unnecessary_wraps, reason = "keeps the callers' `?` uniform")]
@@ -1995,7 +1910,9 @@ impl Store {
         next: Option<&Mandate>,
         (actor, at): (&str, i64),
         change: &str,
+        events: &[Outgoing],
     ) -> Result<(), sqlx::Error> {
+        let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "UPDATE mandates SET ended = $1, ended_by = $2 WHERE creditor = $3 AND account = $4 AND ended IS NULL",
@@ -2024,7 +1941,7 @@ impl Store {
             .await?;
         }
         log(&mut tx, creditor, account, (actor, at), "payment", change).await?;
-        tx.commit().await
+        self.publish(tx, writer, events).await
     }
 
     /// The ended mandates of an account, for audits and tests: `(reference, ended_by, ended)`.
@@ -2124,7 +2041,13 @@ impl Store {
     /// # Errors
     ///
     /// The database's error.
-    pub async fn erase(&self, creditor: &str, e: &Erasure) -> Result<(), sqlx::Error> {
+    pub async fn erase(
+        &self,
+        creditor: &str,
+        e: &Erasure,
+        events: &[Outgoing],
+    ) -> Result<(), sqlx::Error> {
+        let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await?;
         let account = e.account.as_str();
         for statement in [
@@ -2184,7 +2107,7 @@ impl Store {
         .bind(e.at)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await
+        self.publish(tx, writer, events).await
     }
 
     /// An erasure's document and its confirmations, by consumer.
@@ -2251,123 +2174,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const TWO: &[Migration] = &[
-        Migration {
-            name: "first",
-            statements: &["CREATE TABLE a (x BIGINT NOT NULL)"],
-        },
-        Migration {
-            name: "second",
-            statements: &["ALTER TABLE a ADD COLUMN y TEXT", "CREATE TABLE b (z TEXT)"],
-        },
-    ];
-
-    async fn pool(dir: &tempfile::TempDir) -> AnyPool {
-        install_default_drivers();
-        let url = format!("sqlite://{}?mode=rwc", dir.path().join("m.db").display());
-        AnyPoolOptions::new()
-            .max_connections(1)
-            .connect(&url)
-            .await
-            .unwrap()
-    }
-
-    async fn names(pool: &AnyPool) -> Vec<String> {
-        sqlx::query("SELECT name FROM schema_migrations ORDER BY version")
-            .fetch_all(pool)
-            .await
-            .unwrap()
-            .iter()
-            .map(|r| r.get(0))
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn a_database_is_brought_forward_one_migration_at_a_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let pool = pool(&dir).await;
-        assert_eq!(migrate(&pool, &TWO[..1]).await.unwrap(), 1);
-        sqlx::query("INSERT INTO a (x) VALUES (7)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        // A newer kontod finds version 1 and applies only the second; the data stays.
-        assert_eq!(migrate(&pool, TWO).await.unwrap(), 2);
-        assert_eq!(
-            migrate(&pool, TWO).await.unwrap(),
-            2,
-            "again is nothing to do"
-        );
-        let row = sqlx::query("SELECT x, y FROM a")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(
-            (row.get::<i64, _>(0), row.get::<Option<String>, _>(1)),
-            (7, None)
-        );
-        assert_eq!(names(&pool).await, ["first", "second"]);
-    }
-
-    #[tokio::test]
-    async fn an_older_kontod_refuses_a_newer_database_untouched() {
-        let dir = tempfile::tempdir().unwrap();
-        let pool = pool(&dir).await;
-        migrate(&pool, TWO).await.unwrap();
-        let refused = migrate(&pool, &TWO[..1]).await.unwrap_err();
-        assert!(
-            matches!(refused, OpenError::Newer { found: 2, known: 1 }),
-            "{refused}"
-        );
-        assert!(refused.to_string().contains("Schema 2"), "{refused}");
-        assert_eq!(names(&pool).await, ["first", "second"]);
-    }
-
-    #[tokio::test]
-    async fn a_database_of_another_schema_line_is_refused_untouched() {
-        const OLD: &[Migration] = &[Migration {
-            name: "the tables of kontod 0.1",
-            statements: &["CREATE TABLE a (x BIGINT NOT NULL)"],
-        }];
-        let dir = tempfile::tempdir().unwrap();
-        let pool = pool(&dir).await;
-        migrate(&pool, OLD).await.unwrap();
-        let refused = migrate(&pool, TWO).await.unwrap_err();
-        assert!(matches!(refused, OpenError::Foreign { .. }), "{refused}");
-        assert!(
-            refused.to_string().contains("bitte neu anlegen"),
-            "{refused}"
-        );
-        assert_eq!(names(&pool).await, ["the tables of kontod 0.1"]);
-    }
-
-    #[tokio::test]
-    async fn a_failed_migration_is_rolled_back_whole() {
-        const BROKEN: &[Migration] = &[
-            Migration {
-                name: "first",
-                statements: &["CREATE TABLE a (x BIGINT NOT NULL)"],
-            },
-            Migration {
-                name: "broken",
-                statements: &["CREATE TABLE half (x TEXT)", "THIS IS NOT SQL"],
-            },
-        ];
-        let dir = tempfile::tempdir().unwrap();
-        let pool = pool(&dir).await;
-        let failed = migrate(&pool, BROKEN).await.unwrap_err();
-        assert!(
-            matches!(failed, OpenError::Migration { version: 2, .. }),
-            "{failed}"
-        );
-        assert_eq!(version(&pool).await.unwrap(), 1);
-        let half = sqlx::query("SELECT name FROM sqlite_master WHERE name = 'half'")
-            .fetch_optional(&pool)
-            .await
-            .unwrap();
-        assert!(half.is_none(), "nothing of the failed migration remains");
-    }
+    use konto_service::migrate::version;
 
     #[tokio::test]
     async fn two_instances_starting_together_both_find_the_schema_current() {

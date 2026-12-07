@@ -23,9 +23,10 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   another creditor's account or bill answers like one that does not exist. A test removes
   that one rule and sees a token read another creditor's account, so the rule is proven to
   be what keeps tenants apart.
-- **Least privilege.** `producer`, `courier`, `portal` and a customer's session reach only
-  their routes, decided before the body is read; a producer pulls only its own engine's
-  orders, a delegate reads but does not change an account. Tests call every route with
+- **Least privilege.** `producer`, `courier`, `portal`, `adapter`, `subscriber` and a
+  customer's session reach only their routes, decided before the body is read; a producer
+  pulls only its own engine's orders and reads only its own engine's events, a delegate
+  reads but does not change an account. Tests call every route with
   every role and with a customer's session.
 - **Only hashes are configured.** kontod stores the SHA-256 of each token and compares
   every configured hash in constant time.
@@ -92,6 +93,13 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   content is refused `409`.
 - **Read tolerantly, kept strictly.** A field konto does not know is ignored, never stored
   or passed on; only the sector extensions of a product or a site are echoed into orders.
+- **Written with the fact, sent to whom it concerns.** konto's own events are written in
+  the transaction of their fact and carry ids, states and dates, never a name, an address,
+  an IBAN or an amount. Each is addressed to the operator, an engine or both: an engine
+  reads and receives only events about its own contracts, a bill never reaches an engine,
+  and no event reaches another creditor. Pushed events are signed with the subscriber's
+  key, go only to https (or this machine) and follow no redirect; probes and metrics are
+  on their own listener, and no metric label names a customer.
 
 ## Documents
 

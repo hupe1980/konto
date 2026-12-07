@@ -25,6 +25,16 @@ permit (
 )
 when { principal.role == "producer" && principal.engine != "" && resource.name == principal.engine };
 
+// A producer reads its own engine's events.
+@id("producer-feed")
+permit (principal, action == Konto::Action::"feed.read", resource is Konto::Feed)
+when { principal.role == "producer" && principal.engine != "" && resource.engine == principal.engine };
+
+// The operator's subscriber reads the operator's events; nothing else.
+@id("subscriber")
+permit (principal, action == Konto::Action::"feed.read", resource is Konto::Feed)
+when { principal.role == "subscriber" && resource.engine == "" };
+
 // The operator's adapter binds sites to accounts and reads the bindings; nothing else.
 @id("adapter")
 permit (

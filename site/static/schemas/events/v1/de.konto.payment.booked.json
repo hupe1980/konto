@@ -1,0 +1,41 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.payment.booked.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.payment.booked",
+  "description": "A payment was booked to an account.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "payment": {
+      "description": "The payment's id.",
+      "type": "string"
+    },
+    "value_date": {
+      "description": "Its value date.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "payment",
+    "value_date"
+  ],
+  "$defs": {
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

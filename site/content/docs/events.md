@@ -57,7 +57,7 @@ webhook-signature: v1,K5oZ…
 [{"specversion":"1.0","id":"e-4711","source":"https://estate.example/tenants/stadtwerke-musterstadt/mako",
   "type":"de.mako.product.changed","dataschema":"urn:open-utility-stack:product-lifecycle:1",
   "dataclassification":"confidential","dataregulation":"GDPR","datacategory":"standard",
-  "time":"2027-03-01T08:00:00Z","data":{"profile":"product-lifecycle@1", …}}]
+  "time":"2027-03-01T08:00:00Z","partitionkey":"p-77","data":{"profile":"product-lifecycle@1", …}}]
 ```
 
 The signature is `v1,` and the base64 HMAC-SHA-256 of `{webhook-id}.{webhook-timestamp}.{body}`
@@ -73,7 +73,8 @@ under the key decoded from `whsec_`. Every Standard Webhooks library signs this 
   every configured key, in constant time, and the timestamp against its clock: at most 5
   minutes apart. Anything else is `401 event_signature`, and nothing is read or stored.
 - **The envelope.** `specversion` `1.0`; `id` of 1 to 256 characters without control
-  characters; `source` within the sender's prefix; `type`; `dataschema` exactly as above;
+  characters; `source` within the sender's prefix; `type`; `dataschema` exactly as above; `time` in
+  UTC; `partitionkey`, which orders the events of one entity;
   `dataclassification` one of `public`, `internal`, `confidential`, `restricted`, and
   `datacategory` whenever `dataregulation` is set; `datacontenttype`, if given, JSON;
   `data` an object. A refusal (`event_invalid`) names the event's position and id.
@@ -88,7 +89,8 @@ konto keeps every event it applied by sender, `source` and `id`. The same event 
 a replay (`"outcome": "replayed"`); the same id with other content is refused `409
 event_conflict`, so a changed document needs a new id. A batch is applied in order: when
 one event is refused, those before it stay applied and the problem says how many; send the
-batch again and they come back as replays.
+batch again and they come back as replays. Every envelope of a batch is checked before
+the first is applied, so a malformed batch changes nothing.
 
 A product event older than the state konto keeps (by `time`) is `ignored`, so late
 deliveries cannot undo a newer state.

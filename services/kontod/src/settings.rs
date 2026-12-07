@@ -16,10 +16,13 @@ use time::Date;
 
 use crate::access::{name, stamp};
 use crate::auth::{Caller, Settings};
+use crate::emit::{Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::routes::{Body, Channel, postal};
 use crate::state::AppState;
 use crate::store::Mandate;
+use konto_events::MandateState;
+use konto_service::outbox::Outgoing;
 
 /// How long after signing in a customer may change payment or delivery.
 pub const STEP_UP_SECONDS: i64 = 15 * 60;
@@ -276,7 +279,7 @@ pub(crate) async fn payment(
     let at = (caller.actor.as_str(), now.unix_timestamp());
     match choice {
         PaymentChoice::Transfer => {
-            if current.is_some() {
+            if let Some(ended) = &current {
                 state
                     .store
                     .replace_mandate(
@@ -285,6 +288,12 @@ pub(crate) async fn payment(
                         None,
                         at,
                         r#"{"method":"transfer"}"#,
+                        &[changed(
+                            &state,
+                            (&caller, &account),
+                            &ended.reference,
+                            MandateState::Ended,
+                        )?],
                     )
                     .await
                     .map_err(|e| db(&e))?;
@@ -313,6 +322,21 @@ pub(crate) async fn payment(
                     "signed": mandate.signed,
                     "channel": mandate.channel,
                 });
+                let mut events = Vec::new();
+                if let Some(ended) = &current {
+                    events.push(changed(
+                        &state,
+                        (&caller, &account),
+                        &ended.reference,
+                        MandateState::Ended,
+                    )?);
+                }
+                events.push(changed(
+                    &state,
+                    (&caller, &account),
+                    &mandate.reference,
+                    MandateState::Active,
+                )?);
                 state
                     .store
                     .replace_mandate(
@@ -321,6 +345,7 @@ pub(crate) async fn payment(
                         Some(&mandate),
                         at,
                         &change.to_string(),
+                        &events,
                     )
                     .await
                     .map_err(|e| db(&e))?;
@@ -328,6 +353,25 @@ pub(crate) async fn payment(
         }
     }
     Ok(Json(view(&state, &caller, &account).await?))
+}
+
+/// A mandate granted or ended, for the operator.
+fn changed(
+    state: &AppState,
+    (caller, account): (&Caller, &AccountId),
+    reference: &str,
+    to_state: MandateState,
+) -> Result<Outgoing, Problem> {
+    Fact::by(caller, reference).own(
+        state,
+        &konto_events::mandate::Changed {
+            creditor: caller.creditor.to_string(),
+            account: account.to_string(),
+            mandate: reference.to_owned(),
+            state: to_state,
+        },
+        to(&[OPERATOR]),
+    )
 }
 
 /// A direct debit as the caller entered it.

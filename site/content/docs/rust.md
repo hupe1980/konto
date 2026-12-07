@@ -16,11 +16,11 @@ inputs.
 
 ```toml
 [dependencies]
-konto-core = "0.6"
-konto-bill = "0.6"
-konto-render = "0.6"    # documents
-konto-ledger = "0.6"    # books
-konto-collect = "0.6"   # collections
+konto-core = "0.7"
+konto-bill = "0.7"
+konto-render = "0.7"    # documents
+konto-ledger = "0.7"    # books
+konto-collect = "0.7"   # collections
 ```
 
 The minimum supported Rust version is 1.96. `konto-core`, `konto-bill` and
@@ -66,6 +66,12 @@ confirm; see [Ledger](@/docs/ledger.md).
 Every fallible function returns `konto_core::Refusal`: a stable `kind`, a German
 `message` and optionally the `subject` it concerns. `kind.code()` is the stable code and
 `kind.hint_de()` what to do ([Refusal codes](@/docs/refusals.md)).
+
+## Build a service
+
+`konto-events` names every event konto emits, with typed payloads and CloudEvents
+envelopes; `konto-service` is the shell kontod runs on: signed webhooks, inbox, outbox,
+migrations and the operations listener. See [Build your own service](@/docs/build-a-service.md).
 
 ## API documentation
 

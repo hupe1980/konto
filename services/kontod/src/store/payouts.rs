@@ -1,5 +1,6 @@
 //! Payout accounts, payout runs and their transfers.
 
+use konto_service::outbox::Outgoing;
 use serde::Serialize;
 use sqlx::Row;
 
@@ -303,8 +304,11 @@ impl Store {
         id: &str,
         on: &str,
         (actor, at): (&str, i64),
+        events: &[Outgoing],
     ) -> Result<bool, sqlx::Error> {
-        Ok(sqlx::query(
+        let writer = self.outbox.writer().await;
+        let mut tx = self.pool.begin().await?;
+        let done = sqlx::query(
             "UPDATE payouts SET state = 'executed', outcome_on = $1, outcome_by = $2, updated = $3 WHERE creditor = $4 AND id = $5 AND state = 'booked'",
         )
         .bind(on)
@@ -312,10 +316,14 @@ impl Store {
         .bind(at)
         .bind(creditor)
         .bind(id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?
-        .rows_affected()
-            == 1)
+        .rows_affected();
+        if done != 1 {
+            return Ok(false);
+        }
+        self.publish(tx, writer, events).await?;
+        Ok(true)
     }
 }
 

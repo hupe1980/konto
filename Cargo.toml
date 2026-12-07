@@ -6,13 +6,15 @@ members = [
     "crates/konto-collect",
     "crates/konto-ledger",
     "crates/konto-render",
+    "crates/konto-events",
+    "crates/konto-service",
     "services/kontod",
     "crates/konto",
     "web/konto-wasm",
 ]
 
 [workspace.package]
-version      = "0.6.0"
+version      = "0.7.0"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
@@ -22,11 +24,13 @@ rust-version = "1.96"
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.6.0" }
-konto-bill = { path = "crates/konto-bill", version = "0.6.0" }
-konto-collect = { path = "crates/konto-collect", version = "0.6.0" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.6.0" }
-konto-render = { path = "crates/konto-render", version = "0.6.0" }
+konto-core = { path = "crates/konto-core", version = "0.7.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.7.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.7.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.7.0" }
+konto-render = { path = "crates/konto-render", version = "0.7.0" }
+konto-events = { path = "crates/konto-events", version = "0.7.0" }
+konto-service = { path = "crates/konto-service", version = "0.7.0" }
 clap          = { version = "4.6", features = ["derive"] }
 
 billing    = { version = "0.20", default-features = false, features = ["serde"] }
@@ -47,7 +51,13 @@ hmac       = "0.13"
 rust_decimal = { version = "1.43", default-features = false, features = ["serde-with-str"] }
 serde      = { version = "1", default-features = false, features = ["derive", "std"] }
 sha2       = { version = "0.11", default-features = false }
-serde_json = "1"
+serde_json = "1.0.157"
+# Events: CloudEvents 1.0 envelopes, filters and receiver profiles; Standard Webhooks signatures;
+# the payloads' JSON Schemas; time-ordered event ids.
+cloudevents-kit = { version = "0.2", default-features = false }
+standardwebhooks = "1.4"
+schemars = { version = "1", default-features = false, features = ["std", "derive"] }
+uuid = { version = "1", default-features = false, features = ["v7", "std"] }
 time       = { version = "0.3.47", default-features = false }
 
 # The service shell (services/ only).

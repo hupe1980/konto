@@ -29,8 +29,10 @@ something is missing or invalid.
 | `KONTO_SIGNIN_OIDC_ISSUER` | the operator's OpenID Connect provider, `https://…`; customers [sign in with their customer login](@/docs/sign-in.md#sign-in-with-your-customer-login) |
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | konto's confidential client at the provider; required with the issuer |
 | `KONTO_SIGNIN_OIDC_NAME` | what the portal calls the login, default „Kunden-Login“ |
-| `KONTO_PUBLIC_URL` | where the contract engines reach kontod, such as `https://konto.example`; an erasure then tells the engines where to confirm |
+| `KONTO_PUBLIC_URL` | where kontod is reached, such as `https://konto.example`: the `source` of its [events](@/docs/subscribe.md), and where engines confirm an erasure; required with subscribers |
 | `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `source` an https URL or a URN, `keys` one or two `whsec_` keys of 24 to 64 bytes |
+| `KONTO_SUBSCRIBERS` | JSON list of where kontod [pushes its events](@/docs/subscribe.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http only to this machine) |
+| `KONTO_OPS_BIND` | the operations listener, default `127.0.0.1:9090` |
 
 ```sh
 export KONTO_DATABASE_URL='sqlite://konto.db?mode=rwc'
@@ -43,11 +45,25 @@ export KONTO_CREDITORS="{\"stadtwerke-musterstadt\":$(jq -c .request.seller $V)}
 cargo run -p kontod
 ```
 
-## Probes
+Every variable can come from a file instead: `KONTO_TOKENS_FILE=/run/secrets/tokens`
+reads `KONTO_TOKENS` from it, for Docker and Kubernetes secrets. Setting both is refused.
 
-`GET /livez` answers while the process runs; `GET /readyz` answers 200 while the database
-answers and 503 otherwise, with no detail (the reason goes to the log). `GET /health`
-answers like `/livez`.
+## Probes and metrics
+
+The operations listener (`KONTO_OPS_BIND`) is apart from the API, so probes and metrics
+are never public. `GET /livez` answers while the process runs; `GET /readyz` answers 200
+while the database answers and 503 otherwise, with no detail (the reason goes to the
+log). `GET /metrics` is OpenMetrics text:
+
+| Metric | |
+|---|---|
+| `konto_outbox_head` | the position of the newest event written |
+| `konto_events_delivered_total` | events pushed to subscribers |
+| `konto_delivery_failures_total` | failed push attempts |
+| `konto_subscriber_lag{subscriber}` | events a subscriber has not received yet |
+
+No label names a customer, an account or a person. `GET /health` on the API answers while
+the process runs, for a load balancer.
 
 ## Tokens and roles
 
@@ -58,10 +74,11 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 | Role | May |
 |---|---|
 | `clerk` (default) | everything for its creditor; verifying a payout account takes a second clerk |
-| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders and the claims behind them, and read its sites' bindings |
+| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders and the claims behind them, read its sites' bindings and its engine's [events](@/docs/subscribe.md) |
 | `courier` | list deliveries, fetch a bill's PDF and XRechnung, report sent or failed |
 | `portal` | read the overview, statement, items and a bill's JSON, HTML, PDF and XRechnung |
 | `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |
+| `subscriber` | read the operator's [events](@/docs/subscribe.md), nothing else |
 
 A customer who [signs in with a passkey](@/docs/sign-in.md) gets a session instead of a
 token, with the role `customer`: the same reads, limited to the accounts of their current
@@ -125,9 +142,10 @@ Nr. 4] and the books ten [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 1] [HGB § 257 Abs
 Abs. 1 Nr. 1], counted from the end of the year of the last bill or booking [AO § 147
 Abs. 4] [HGB § 257 Abs. 5].
 
-The answer is the `erasure@1` document to emit to the engines: it names every engine
-contract the account had, what konto keeps and until when, and with `KONTO_PUBLIC_URL`
-where to confirm. Engines confirm with `POST /v1/erasures/{id}/confirmations`; a clerk
+The answer is the `erasure@1` document, and konto emits it as `de.konto.account.erased`
+to the operator and to every engine that held a site of the account: it names every
+engine contract the account had, what konto keeps and until when, and with
+`KONTO_PUBLIC_URL` where to confirm. Engines confirm with `POST /v1/erasures/{id}/confirmations`; a clerk
 reads them at `GET /v1/erasures/{id}`.
 
 ## One clock, for the customer's own actions

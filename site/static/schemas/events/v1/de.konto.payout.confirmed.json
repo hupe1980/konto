@@ -1,0 +1,43 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.payout.confirmed.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.payout.confirmed",
+  "description": "A reviewed payout run was confirmed and its transfer file written.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "run": {
+      "description": "The run's id.",
+      "type": "string"
+    },
+    "count": {
+      "description": "How many transfers it holds.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "execution": {
+      "description": "The requested execution date.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "run",
+    "count",
+    "execution"
+  ],
+  "$defs": {
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

@@ -3,6 +3,7 @@
 //! and computes the profiles' digest.
 
 pub mod bill;
+pub mod catalogue;
 mod common;
 pub mod erasure;
 pub mod event;

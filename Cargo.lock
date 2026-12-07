@@ -790,6 +790,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "cloudevents-kit"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a693ac4efe97156f1cc1e62897cb5e729d6bcfb24bd79f722749d9001e6ad045"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2131,6 +2141,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hmac-sha256"
+version = "1.1.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad320b3b96fb2a455a0726d16efe0a5afdbd34b71dea5bc53b05ea057714d4e"
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2845,7 +2861,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "clap",
  "en16931-formats",
@@ -2858,7 +2874,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2871,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2884,7 +2900,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2896,8 +2912,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "konto-events"
+version = "0.7.0"
+dependencies = [
+ "cloudevents-kit",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "konto-ledger"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "doubleentry",
  "konto-bill",
@@ -2912,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2931,8 +2958,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "konto-service"
+version = "0.7.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "cloudevents-kit",
+ "http",
+ "konto-core",
+ "konto-events",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "standardwebhooks",
+ "tempfile",
+ "time",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "konto-wasm"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "konto-bill",
  "serde_json",
@@ -2940,12 +2988,13 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
  "cedar-policy",
+ "cloudevents-kit",
  "en16931-formats",
  "getrandom 0.4.3",
  "hmac",
@@ -2954,8 +3003,10 @@ dependencies = [
  "konto-bill",
  "konto-collect",
  "konto-core",
+ "konto-events",
  "konto-ledger",
  "konto-render",
+ "konto-service",
  "p256",
  "passkey-authenticator",
  "passkey-client",
@@ -2973,6 +3024,7 @@ dependencies = [
  "time",
  "tokio",
  "tower",
+ "uuid",
  "webauthn-rs",
 ]
 
@@ -4774,8 +4826,21 @@ checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
 dependencies = [
  "dyn-clone",
  "ref-cast",
+ "schemars_derive",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4883,6 +4948,17 @@ name = "serde_derive"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5364,6 +5440,20 @@ dependencies = [
  "libc",
  "psm",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "standardwebhooks"
+version = "1.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "438b3776c02ef4529dbee590761d576998854b2dc21b7686ce003d8c83701da8"
+dependencies = [
+ "base64 0.23.1",
+ "ed25519-dalek",
+ "hmac-sha256",
+ "http",
+ "thiserror 2.0.21",
+ "time",
 ]
 
 [[package]]

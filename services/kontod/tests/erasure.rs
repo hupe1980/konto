@@ -7,8 +7,8 @@ mod passkey;
 
 use axum::http::StatusCode;
 use common::{
-    A, ACCOUNT, ORIGIN, TOKEN_A, TOKEN_P, TOKEN_PORTAL, as_, call, holder, ok, seal_january,
-    service_with, sqlite,
+    A, ACCOUNT, ORIGIN, TOKEN_A, TOKEN_ADAPTER, TOKEN_P, TOKEN_PORTAL, TOKEN_SUBSCRIBER,
+    TOKEN_TELCO, as_, call, holder, ok, seal_january, service_with, sqlite,
 };
 use passkey::{Device, invite, kind, read, register};
 use serde_json::{Value, json};
@@ -103,6 +103,11 @@ async fn the_engines_confirmations_are_collected() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _, _) = service_with(&sqlite(&dir), &[]).await;
     holder(&app).await;
+    let site = json!({
+        "account": ACCOUNT, "engine": "mako", "contract": "mako:vertrag/V-77",
+        "component": "V-77/1", "product": "p-77",
+    });
+    call(&app, "POST", "/v1/sites", Some(TOKEN_ADAPTER), Some(&site)).await;
     let (status, erased, _) = call(
         &app,
         "POST",
@@ -113,6 +118,29 @@ async fn the_engines_confirmations_are_collected() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{erased}");
     let id = erased["id"].as_str().unwrap();
+    // The operator and the engine that held a site learn of it; telco never did.
+    for (token, told) in [
+        (TOKEN_SUBSCRIBER, true),
+        (TOKEN_P, true),
+        (TOKEN_TELCO, false),
+    ] {
+        let feed = as_(&app, token, "GET", "/v1/feed", None).await;
+        let event = feed["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "de.konto.account.erased");
+        assert_eq!(event.is_some(), told, "{token}");
+        if let Some(e) = event {
+            assert_eq!(e["subject"], id);
+            assert_eq!(e["dataschema"], "urn:open-utility-stack:erasure:1");
+            assert!(
+                e.get("partitionkey").is_none(),
+                "an erasure outlives its account's order"
+            );
+            assert_eq!(e["data"], erased["document"]);
+        }
+    }
     let confirmations = format!("/v1/erasures/{id}/confirmations");
     let (status, _, _) = call(
         &app,

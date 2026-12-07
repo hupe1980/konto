@@ -1,0 +1,39 @@
+[package]
+name = "konto-events"
+description = "The de.konto.* CloudEvents catalogue: event types, schema URIs and data classification (no_std, no dependencies), typed payloads, the envelope through cloudevents-kit, and JSON Schemas."
+keywords = ["cloudevents", "events", "billing", "utility", "no-std"]
+categories = ["no-std", "encoding", "finance"]
+readme = "README.md"
+include = ["/src", "/README.md"]
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# Without features: `no_std`, no dependencies, the catalogue alone.
+[features]
+default = []
+# The typed payloads (`payment::Booked`, …) and the `Event` trait.
+serde = ["dep:serde", "dep:serde_json", "dep:time"]
+# Build and open CloudEvents 1.0 envelopes through cloudevents-kit.
+envelope = ["serde", "dep:cloudevents-kit"]
+# Each payload's JSON Schema, its properties in declaration order.
+schema = ["serde", "dep:schemars", "schemars/preserve_order"]
+
+[dependencies]
+cloudevents-kit = { workspace = true, optional = true, features = ["json"] }
+schemars = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+time = { workspace = true, optional = true, features = ["formatting", "parsing", "macros"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

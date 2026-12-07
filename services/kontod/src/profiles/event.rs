@@ -1,8 +1,9 @@
 //! CloudEvents in structured mode, as the umbrella sends them over signed webhooks.
 //!
 //! The envelope is checked as the umbrella's conventions require: `dataschema` names a
-//! profile exactly (CE-3), `dataclassification` is one of the four values and a regulated
-//! event names its category (CE-6), `id` is at most 256 characters (CE-1). Which events
+//! profile exactly (CE-3), `time` is a UTC instant and `partitionkey` orders the events of
+//! one entity, `dataclassification` is one of the four values and a regulated event names
+//! its category (CE-6), `id` is at most 256 characters (CE-1). Which events
 //! konto consumes is the list in [`Profile`].
 
 use konto_core::{Refusal, RefusalKind};
@@ -48,6 +49,18 @@ impl Profile {
         }
     }
 
+    /// What konto does with it, in one sentence.
+    #[must_use]
+    pub const fn summary(self) -> &'static str {
+        match self {
+            Self::RatedCharge => "A priced charge for an account's next bill.",
+            Self::BillSection => "A contract's section of an account's bill.",
+            Self::CollectionTerms => "A contract's terms for dunning and suspension.",
+            Self::ProductLifecycle => "A product's state, which the account's sites follow.",
+            Self::Order => "What became of an order konto handed to the engine.",
+        }
+    }
+
     /// The profile of a `dataschema`, matched exactly.
     #[must_use]
     pub fn of(dataschema: &str) -> Option<Self> {
@@ -66,8 +79,8 @@ pub struct Event {
     pub kind: String,
     /// The profile `dataschema` names.
     pub profile: Profile,
-    /// `time`, when given: RFC 3339 in UTC.
-    pub time: Option<String>,
+    /// `time`: RFC 3339 in UTC.
+    pub time: String,
     /// `data`.
     pub data: Value,
 }
@@ -161,16 +174,13 @@ pub fn check(value: Value, index: usize) -> Result<Event, Refusal> {
     {
         return Err(invalid(index, about, "datacontenttype ist nicht JSON."));
     }
-    let time = match event.get("time") {
-        None => None,
-        Some(t) => {
-            let t = t
-                .as_str()
-                .filter(|t| instant(t))
-                .ok_or_else(|| invalid(index, about, "time ist kein Zeitpunkt in UTC."))?;
-            Some(t.to_owned())
-        }
-    };
+    let time = event
+        .get("time")
+        .and_then(Value::as_str)
+        .filter(|t| instant(t))
+        .ok_or_else(|| invalid(index, about, "time fehlt oder ist kein Zeitpunkt in UTC."))?
+        .to_owned();
+    text(&event, "partitionkey", 256, index, about)?;
     let Some(data @ Value::Object(_)) = event.remove("data") else {
         return Err(invalid(index, about, "data fehlt oder ist kein Objekt."));
     };
@@ -220,7 +230,8 @@ mod tests {
             "specversion": "1.0", "id": "e-1", "source": "https://estate.example/tenants/swm/mako",
             "type": "de.mako.product.changed", "dataschema": "urn:open-utility-stack:product-lifecycle:1",
             "dataclassification": "confidential", "dataregulation": "GDPR", "datacategory": "standard",
-            "time": "2026-11-29T10:15:00Z", "data": { "profile": "product-lifecycle@1" }
+            "time": "2026-11-29T10:15:00Z", "partitionkey": "p-77",
+            "data": { "profile": "product-lifecycle@1" }
         })
     }
 
@@ -244,7 +255,7 @@ mod tests {
     fn a_complete_event_is_read() {
         let e = check(event(), 0).unwrap();
         assert_eq!(e.profile, Profile::ProductLifecycle);
-        assert_eq!(e.time.as_deref(), Some("2026-11-29T10:15:00Z"));
+        assert_eq!(e.time, "2026-11-29T10:15:00Z");
     }
 
     #[test]
@@ -268,9 +279,15 @@ mod tests {
                 "{name}"
             );
         }
-        let mut e = event();
-        e.as_object_mut().unwrap().remove("dataclassification");
-        assert_eq!(check(e, 0).unwrap_err().kind, RefusalKind::EventInvalid);
+        for missing in ["dataclassification", "time", "partitionkey"] {
+            let mut e = event();
+            e.as_object_mut().unwrap().remove(missing);
+            assert_eq!(
+                check(e, 0).unwrap_err().kind,
+                RefusalKind::EventInvalid,
+                "{missing}"
+            );
+        }
         let mut e = event();
         e["dataschema"] = json!("urn:open-utility-stack:flex-settlement:1");
         assert_eq!(

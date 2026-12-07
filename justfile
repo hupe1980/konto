@@ -37,8 +37,9 @@ purity:
     set -uo pipefail
     fail=0
     for dir in crates/*/src; do
-        # The command line is a shell around the pure crates, as kontod is: it reads files.
-        [ "$dir" = crates/konto/src ] && continue
+        # The command line and the service toolkit are shells around the pure crates, as
+        # kontod is: they read files, the environment, the network and the clock.
+        case "$dir" in crates/konto/src|crates/konto-service/src) continue ;; esac
         hits="$(grep -rn --include='*.rs' -E \
             'SystemTime::now|Instant::now|OffsetDateTime::now|std::(fs|env|net|process)|\bunsafe\b|\bf(32|64)\b' \
             "$dir" 2>/dev/null | grep -vE ':[[:space:]]*(///|//!|//)' || true)"
@@ -69,7 +70,8 @@ boundary:
     # kontod (publish = false).
     names="$(grep -rnE '@1\b|urn:open-utility-stack|Open Utility Stack' \
         crates/konto-core/src crates/konto-bill/src crates/konto-collect/src \
-        crates/konto-ledger/src crates/konto-render/src crates/konto/src || true)"
+        crates/konto-ledger/src crates/konto-render/src crates/konto/src \
+        crates/konto-events/src crates/konto-service/src crates/konto-service/examples || true)"
     if [ -n "$names" ]; then
         echo "❌ a published crate names the umbrella:" >&2
         echo "$names" >&2
@@ -77,9 +79,10 @@ boundary:
     fi
     echo "🧱 boundary: no engine crate in the graph, no umbrella name in a published crate"
 
-# 🧪 Every test
+# 🧪 Every test, and the service example end to end
 test:
     cargo test --workspace --all-features
+    cargo run -q -p konto-service --example dunning_letters
 
 # The time budgets, measured on optimised code: a debug build on a busy machine says
 # nothing about them.

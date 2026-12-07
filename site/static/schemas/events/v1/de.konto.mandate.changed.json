@@ -1,0 +1,49 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.mandate.changed.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.mandate.changed",
+  "description": "An account's SEPA direct debit mandate was granted or ended.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "mandate": {
+      "description": "The mandate reference.",
+      "type": "string"
+    },
+    "state": {
+      "description": "Its state now.",
+      "$ref": "#/$defs/MandateState"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "mandate",
+    "state"
+  ],
+  "$defs": {
+    "MandateState": {
+      "description": "A mandate's state after the change.",
+      "oneOf": [
+        {
+          "description": "Granted and in use.",
+          "type": "string",
+          "const": "active"
+        },
+        {
+          "description": "Ended.",
+          "type": "string",
+          "const": "ended"
+        }
+      ]
+    }
+  }
+}

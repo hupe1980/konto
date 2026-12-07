@@ -1,0 +1,46 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.payout.returned.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.payout.returned",
+  "description": "The bank returned a payout; its credit is open again.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "payout": {
+      "description": "The payout's id (its end-to-end reference).",
+      "type": "string"
+    },
+    "run": {
+      "description": "Its run.",
+      "type": "string"
+    },
+    "on": {
+      "description": "The day the bank returned it.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "payout",
+    "run",
+    "on"
+  ],
+  "$defs": {
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

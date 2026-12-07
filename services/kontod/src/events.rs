@@ -1,12 +1,13 @@
 //! `POST /v1/events`: the umbrella's events over signed webhooks, in CloudEvents structured
 //! mode, one or a batch.
 //!
-//! A request is authenticated by its Standard Webhooks signature (`v1`, HMAC-SHA256 over
-//! `id.timestamp.body`) with a key of a configured sender, checked on the raw bytes before
-//! anything is parsed; the matching sender is the caller, with its creditor and engine. Each
-//! event is applied once per sender, `source` and `id` (CloudEvents CE-1): again with the same
-//! content is a replay, with other content a conflict. Events are applied in order; a refused
-//! event stops the batch and names itself, and those before it stay applied.
+//! A request is authenticated by its Standard Webhooks signature with a key of a configured
+//! sender, checked on the raw bytes before anything is parsed; the matching sender is the
+//! caller, with its creditor and engine. Every event of a batch is checked before any is
+//! applied, so a malformed batch changes nothing. Each event is applied once per sender,
+//! `source` and `id` (CloudEvents CE-1): again with the same content is a replay, with other
+//! content a conflict. Events are applied in order; one refused while applying stops the
+//! batch and names itself, and those before it stay applied.
 
 use crate::profiles::event::{self, Event, MAX_BATCH, Profile};
 use crate::profiles::rated::RatedCharge;
@@ -16,21 +17,16 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::header::CONTENT_TYPE;
-use base64::Engine as _;
-use hmac::{Hmac, KeyInit, Mac};
 use konto_core::{Refusal, RefusalKind};
+use konto_service::inbox::{self, Received, Seen};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::Sha256;
 
 use crate::config::Sender;
 use crate::problem::Problem;
 use crate::routes::store_charges;
 use crate::state::AppState;
 use crate::store::ProductRow;
-
-/// How far a webhook's timestamp may be from kontod's clock, in seconds.
-pub const TOLERANCE: i64 = 300;
 
 fn refused(kind: RefusalKind, message: impl Into<String>) -> Problem {
     Problem::Refused(Refusal::new(kind, message))
@@ -48,36 +44,13 @@ fn db(error: &sqlx::Error) -> Problem {
     Problem::Internal
 }
 
-/// The sender whose key signed `body`, if the timestamp is fresh.
+/// The sender whose key signed `body`, if the timestamp is within five minutes.
 fn signer<'a>(state: &'a AppState, headers: &HeaderMap, body: &[u8]) -> Option<&'a Sender> {
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    let id = header("webhook-id")?;
-    let timestamp = header("webhook-timestamp")?;
-    let at: i64 = timestamp.parse().ok()?;
-    if (state.now().unix_timestamp() - at).abs() > TOLERANCE {
-        return None;
-    }
-    let signatures: Vec<Vec<u8>> = header("webhook-signature")?
-        .split(' ')
-        .filter_map(|s| s.strip_prefix("v1,"))
-        .filter_map(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
-        .collect();
-    state.senders.iter().find(|sender| {
-        sender.keys.iter().any(|key| {
-            signatures.iter().any(|signature| {
-                let Ok(mut mac) = <Hmac<Sha256> as KeyInit>::new_from_slice(key) else {
-                    return false;
-                };
-                mac.update(id.as_bytes());
-                mac.update(b".");
-                mac.update(timestamp.as_bytes());
-                mac.update(b".");
-                mac.update(body);
-                // Constant time.
-                mac.verify_slice(signature).is_ok()
-            })
-        })
-    })
+    let now = state.now().unix_timestamp();
+    state
+        .senders
+        .iter()
+        .find(|sender| sender.keys.verify(headers, body, now))
 }
 
 /// `POST /v1/events`.
@@ -118,9 +91,14 @@ pub(crate) async fn receive(
             format!("Ein Stapel hat höchstens {MAX_BATCH} Ereignisse."),
         ));
     }
-    let mut outcomes = Vec::with_capacity(values.len());
-    for (index, value) in values.into_iter().enumerate() {
-        match one(&state, &sender, index, value).await {
+    let checked = values
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| checked(&sender, index, value))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut outcomes = Vec::with_capacity(checked.len());
+    for (digest, e) in checked {
+        match one(&state, &sender, &digest, &e).await {
             Ok(outcome) => outcomes.push(outcome),
             Err(Problem::Refused(mut r)) if !outcomes.is_empty() => {
                 r.message = format!(
@@ -145,13 +123,8 @@ fn parse(body: &[u8]) -> Result<Value, Problem> {
     })
 }
 
-/// Check, deduplicate and apply one event.
-async fn one(
-    state: &AppState,
-    sender: &Sender,
-    index: usize,
-    value: Value,
-) -> Result<Value, Problem> {
+/// Check one event of a batch and that its `source` is the sender's; with its digest.
+fn checked(sender: &Sender, index: usize, value: Value) -> Result<(String, Event), Problem> {
     let digest = crate::profiles::digest(&value)?;
     let e = event::check(value, index)?;
     let within = e
@@ -172,49 +145,45 @@ async fn one(
             .about(e.id.clone()),
         ));
     }
-    let seen = state
-        .store
-        .event(&sender.name, &e.source, &e.id)
-        .await
-        .map_err(|err| db(&err))?;
+    Ok((digest, e))
+}
+
+/// Deduplicate and apply one checked event.
+async fn one(state: &AppState, sender: &Sender, digest: &str, e: &Event) -> Result<Value, Problem> {
+    let pool = state.store.pool();
     let answer = |outcome: &str| json!({ "id": e.id, "source": e.source, "outcome": outcome });
-    if let Some((stored, _)) = seen {
-        return if stored == digest {
-            Ok(answer("replayed"))
-        } else {
-            Err(conflict(&e))
-        };
-    }
-    let outcome = apply(state, sender, &e).await?;
-    let recorded = state
-        .store
-        .record_event(
-            [
-                &sender.name,
-                &e.source,
-                &e.id,
-                sender.creditor.as_str(),
-                &e.kind,
-                e.profile.dataschema(),
-                &digest,
-                outcome,
-            ],
-            state.now().unix_timestamp(),
-        )
-        .await
-        .map_err(|err| db(&err))?;
-    if recorded {
-        return Ok(answer(outcome));
-    }
-    // Another delivery of the same event won; every effect is idempotent.
-    match state
-        .store
-        .event(&sender.name, &e.source, &e.id)
+    match inbox::seen(pool, &sender.name, &e.source, &e.id, digest)
         .await
         .map_err(|err| db(&err))?
     {
-        Some((stored, _)) if stored == digest => Ok(answer("replayed")),
-        _ => Err(conflict(&e)),
+        Seen::Fresh => {}
+        Seen::Replay(_) => return Ok(answer("replayed")),
+        Seen::Conflict => return Err(conflict(e)),
+    }
+    let outcome = apply(state, sender, e).await?;
+    let received = Received {
+        sender: &sender.name,
+        tenant: sender.creditor.as_str(),
+        source: &e.source,
+        id: &e.id,
+        kind: &e.kind,
+        dataschema: e.profile.dataschema(),
+        digest,
+        outcome,
+    };
+    if inbox::record(pool, &received, state.now().unix_timestamp())
+        .await
+        .map_err(|err| db(&err))?
+    {
+        return Ok(answer(outcome));
+    }
+    // Another delivery of the same event won; every effect is idempotent.
+    match inbox::seen(pool, &sender.name, &e.source, &e.id, digest)
+        .await
+        .map_err(|err| db(&err))?
+    {
+        Seen::Replay(_) => Ok(answer("replayed")),
+        _ => Err(conflict(e)),
     }
 }
 
@@ -320,8 +289,7 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
                 zone: p.zone,
                 energy: p.energy,
             };
-            // Without `time`, the event counts as of now.
-            let updated = e.time.clone().unwrap_or_else(|| now_utc(state));
+            let updated = e.time.clone();
             let kept = state
                 .store
                 .put_product(
@@ -335,18 +303,4 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
         }
         Profile::Order => crate::suspension::report(state, sender, e).await,
     }
-}
-
-/// kontod's clock as an RFC 3339 instant in UTC.
-pub(crate) fn now_utc(state: &AppState) -> String {
-    let now = state.now();
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        now.year(),
-        u8::from(now.month()),
-        now.day(),
-        now.hour(),
-        now.minute(),
-        now.second()
-    )
 }

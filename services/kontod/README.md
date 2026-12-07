@@ -1,7 +1,7 @@
 # kontod
 
 konto as an HTTP service: the bill, its documents and delivery, the ledger, payouts,
-collections and suspensions, the account screen, the umbrella's signed events and customer
+collections and suspensions, the account screen, signed events in and out, and customer
 sign-in, one tenant per creditor, every route decided by a Cedar policy
 (`policy/konto.cedar`).
 
@@ -18,7 +18,7 @@ TOKEN="$(openssl rand -hex 24)"
 hash() { printf %s "$1" | shasum -a 256 | cut -d' ' -f1; }
 export KONTO_TOKENS="[{\"sha256\":\"$(hash "$TOKEN")\",\"creditor\":\"stadtwerke-musterstadt\",\"actor\":\"clerk:anna\"}]"
 export KONTO_CREDITORS="{\"stadtwerke-musterstadt\":$(jq -c .request.seller crates/konto-bill/tests/fixtures/household.json)}"
-cargo run -p kontod                                         # listens on 127.0.0.1:8080
+cargo run -p kontod                       # the API on 127.0.0.1:8080, probes and metrics on :9090
 ```
 
 Every variable is in [Run kontod](https://hupe1980.github.io/konto/docs/kontod/#configure).
@@ -31,6 +31,7 @@ equal to the router.
 - [Run kontod](https://hupe1980.github.io/konto/docs/kontod/): configuration, roles, tenancy, persistence
 - [Deliver charges](https://hupe1980.github.io/konto/docs/charge-inbox/): producers, the inbox, preview, review, confirm
 - [Send events](https://hupe1980.github.io/konto/docs/events/): signed CloudEvents from the engines
+- [Receive konto's events](https://hupe1980.github.io/konto/docs/subscribe/): the feed, push delivery, the catalogue
 - [Collections](https://hupe1980.github.io/konto/docs/collections/): assessment, and a suspension from proposal to the engine's outcome
 - [Feed-in and payouts](https://hupe1980.github.io/konto/docs/payouts/): Gutschrift, payout accounts, runs, returns
 - [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): consent, the outbox, the courier

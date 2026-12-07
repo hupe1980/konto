@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use time::Date;
 
 use crate::auth::{Caller, Payer, Settings};
+use crate::emit::{Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::routes::Body;
 use crate::settings::{iban, masked, recent};
@@ -539,6 +540,7 @@ pub(crate) async fn confirm(
         review: review.clone(),
     };
     let answer = run_json(&run, &rows);
+    let confirmed = confirmed(&state, &caller, &run, body.execution)?;
     state
         .commit(
             &caller.creditor,
@@ -548,10 +550,30 @@ pub(crate) async fn confirm(
             |w| {
                 w.review = Some((review.id.as_str().to_owned(), "payout".to_owned()));
                 w.payout_run = Some((run, rows));
+                w.events = vec![confirmed];
             },
         )
         .await?;
     Ok(Json(answer))
+}
+
+/// A confirmed run, for the operator: its id, size and execution date, never an amount.
+fn confirmed(
+    state: &AppState,
+    caller: &Caller,
+    run: &RunRow,
+    execution: Date,
+) -> Result<konto_service::outbox::Outgoing, Problem> {
+    Fact::by(caller, &run.id).own(
+        state,
+        &konto_events::payout::Confirmed {
+            creditor: caller.creditor.to_string(),
+            run: run.id.clone(),
+            count: u32::try_from(run.count).unwrap_or(u32::MAX),
+            execution,
+        },
+        to(&[OPERATOR]),
+    )
 }
 
 fn payout_json(p: &PayoutRow) -> Value {
@@ -708,6 +730,17 @@ pub(crate) async fn outcome(
                     &id,
                     &on,
                     (&caller.actor, state.now().unix_timestamp()),
+                    &[Fact::by(&caller, &payout.id).own(
+                        &state,
+                        &konto_events::payout::Executed {
+                            creditor: creditor.to_owned(),
+                            account: payout.account.clone(),
+                            payout: payout.id.clone(),
+                            run: payout.run.clone(),
+                            on: body.on,
+                        },
+                        to(&[OPERATOR]),
+                    )?],
                 )
                 .await
                 .map_err(|e| db(&e))?
@@ -739,6 +772,17 @@ pub(crate) async fn outcome(
                 amount,
                 on: body.on,
             };
+            let returned = Fact::by(&caller, &payout.id).own(
+                &state,
+                &konto_events::payout::Returned {
+                    creditor: creditor.to_owned(),
+                    account: payout.account.clone(),
+                    payout: payout.id.clone(),
+                    run: payout.run.clone(),
+                    on: body.on,
+                },
+                to(&[OPERATOR]),
+            )?;
             state
                 .commit(
                     &caller.creditor,
@@ -748,6 +792,7 @@ pub(crate) async fn outcome(
                     |w| {
                         w.payout_return =
                             Some((payout.id.clone(), on.clone(), body.reason.clone()));
+                        w.events = vec![returned];
                     },
                 )
                 .await?;

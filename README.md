@@ -5,6 +5,9 @@ one ledger and one SEPA mandate, whether they buy electricity, water, broadband,
 or all of them, and every bill recomputes to the cent from its own inputs, in the
 customer's browser too.
 
+`kontod` is the reference implementation: run it as it is, or build your own service on
+the published crates.
+
 [Documentation](https://hupe1980.github.io/konto/docs/) ·
 [Live bill](https://hupe1980.github.io/konto/#demo) ·
 [Get started](https://hupe1980.github.io/konto/docs/getting-started/) ·
@@ -37,6 +40,9 @@ customer's browser too.
   belongs to, hands engines suspensions that name each site, decided by a person, and
   lifts them once the customer has paid. Every write takes an `Idempotency-Key`, and one Cedar
   policy decides who may do what.
+- **Events you can build on.** Every payment, bill, suspension and payout writes a
+  CloudEvent with its fact: read by cursor or pushed signed with Standard Webhooks, in order,
+  to the operator or the engine it concerns, never with a name, an IBAN or an amount.
 - **Passkeys or your own login.** Customers sign in with one tap, or with the login your
   OpenID Connect provider already gives them; share an account read-only with a partner or
   a Betreuer until a date, grant their SEPA mandate and choose e-mail.
@@ -65,12 +71,15 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, payouts, Kontoauszug, claims |
 | `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
-| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, inbox, events, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
+| `crates/konto-events` | the `de.konto.*` event types, payloads, envelopes and JSON Schemas |
+| `crates/konto-service` | the service shell: migrations, problems, webhooks, inbox, outbox, delivery, probes |
+| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, the event feed, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
 | `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 | `site/` | the website and documentation (Zola) |
 
-The domain crates are pure: no clock, network, files, randomness or floats. konto depends on the
+The domain crates are pure: no clock, network, files, randomness or floats; `konto` and
+`konto-service` are the shells around them. konto depends on the
 money layer (`doubleentry`, `billing`, `en16931`, `sepa`, `rutmf`) and never on an engine.
 
 ## Develop
@@ -90,8 +99,7 @@ Nothing is done until `just ci` passes. Report vulnerabilities privately as desc
 
 konto is the platform for the customer account: ledger, payments, dunning and one bill in
 the [Open Utility Stack](https://hupe1980.github.io/open-utility-stack/), open source for
-energy, e-mobility and telco. Its services are a reference implementation: run them as
-they are, or build your own on its published crates. It speaks the umbrella's role contracts
+energy, e-mobility and telco. It speaks the umbrella's role contracts
 (`bill@1`, `bill-section@1`, `rated-charge@1`, `order@1`, `collection-terms@1`), so any
 system that speaks them can work beside it or take its place. See the
 [platforms](https://hupe1980.github.io/open-utility-stack/docs/platforms/) and the

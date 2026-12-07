@@ -149,6 +149,23 @@ pub fn items_at(suspend: &Value, component: &str) -> Vec<String> {
         .collect()
 }
 
+/// The engine's site components of `items` of an order, each once, in order.
+#[must_use]
+pub fn components(order: &Value, items: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in order["items"].as_array().into_iter().flatten() {
+        let named = item["id"]
+            .as_str()
+            .is_some_and(|id| items.iter().any(|i| i == id));
+        if let (true, Some(component)) = (named, item["site"]["component"].as_str())
+            && !out.iter().any(|c| c == component)
+        {
+            out.push(component.to_owned());
+        }
+    }
+    out
+}
+
 /// The ids of every item of an order.
 #[must_use]
 pub fn item_ids(order: &Value) -> Vec<String> {

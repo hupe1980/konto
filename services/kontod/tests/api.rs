@@ -282,6 +282,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/orders",
                 "/v1/orders/claims",
                 "GET /v1/sites",
+                "/v1/feed",
             ][..],
         ),
         (
@@ -308,6 +309,7 @@ async fn every_role_reaches_only_its_routes() {
             ][..],
         ),
         (TOKEN_ADAPTER, &["/v1/sites", "/v1/sites/{id}"][..]),
+        (TOKEN_SUBSCRIBER, &["/v1/feed"][..]),
     ];
     for (token, allowed) in roles {
         for (method, route) in ROUTES
@@ -950,6 +952,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
                 "/v1/orders/claims",
+                "/v1/feed",
             ]
             .contains(p)
             && (*p != "/v1/sites" || *m != "GET")

@@ -3,6 +3,36 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.7.0
+
+konto's facts become events other systems build on, and the shell kontod runs on is
+published for services of your own.
+
+- **Events:** every payment, sealed and delivered bill, mandate change, suspension
+  decision and lift, site binding, payout and erasure writes a CloudEvent in the
+  transaction of its fact. Each is addressed to the operator, an engine or both; an engine
+  also receives its orders (`de.konto.order.requested`) and erasures as events. Read them
+  by cursor at `GET /v1/feed` (`subscriber` token, or a producer for its engine), or have kontod push them, signed with Standard Webhooks and in
+  order, to `KONTO_SUBSCRIBERS`. `GET /v1/subscriptions` shows how far each got,
+  `GET /v1/event-types` lists every type.
+- **Operations:** `/livez`, `/readyz` and the new `/metrics` (OpenMetrics) answer on their
+  own listener, `KONTO_OPS_BIND` (default `127.0.0.1:9090`); SIGTERM shuts down gracefully.
+  Every variable can come from a file as `KONTO_<NAME>_FILE`.
+- **`konto-events`:** the `de.konto.*` types with schema URIs and data classification
+  (`no_std`, no dependencies), typed payloads, envelopes through cloudevents-kit, and the
+  JSON Schemas published at each type's `dataschema`.
+- **`konto-service`:** migrations, configuration, RFC 9457 problems, Standard Webhooks,
+  inbox, transactional outbox, delivery and the operations listener, with a complete
+  example service (`examples/dunning_letters.rs`).
+- **Inbox:** every envelope of a batch is checked before the first is applied, and needs
+  `time` and `partitionkey`.
+- **Breaking:** `/livez` and `/readyz` left the API port. New role `subscriber`, Cedar
+  entity `Feed` and actions `feed.read` and `subscription.read`. `KONTO_PUBLIC_URL` is
+  required with subscribers. `kontod::problem` re-exports `konto_service::problem`; the
+  store's writes take the events they write, `Sender.keys` is `konto_service::webhook::Keys`.
+  The schema baseline gained the `outbox` and `subscriptions` tables: a 0.6 database is
+  recreated.
+
 ## 0.6.0
 
 konto pays out: a generator's feed-in is billed as a Gutschrift and paid by SEPA credit

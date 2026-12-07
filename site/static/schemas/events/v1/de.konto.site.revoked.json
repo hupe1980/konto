@@ -1,0 +1,32 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.site.revoked.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.site.revoked",
+  "description": "A site's binding to an account ended.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "site": {
+      "description": "The binding's id.",
+      "type": "string"
+    },
+    "engine": {
+      "description": "The engine.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "site",
+    "engine"
+  ]
+}

@@ -30,10 +30,13 @@
 pub mod access;
 pub mod auth;
 pub mod config;
+mod emit;
 pub mod erasure;
 pub mod events;
+pub mod feed;
 pub mod idempotency;
 pub mod oidc;
+pub mod operations;
 pub mod payouts;
 pub mod policy;
 pub mod problem;
@@ -168,8 +171,9 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/payouts/{id}/outcome", post(payouts::outcome))
         .route("/v1/payout-runs/{run}", get(payouts::run))
         .route("/v1/payout-runs/{run}/pain.001", get(payouts::file))
-        .route("/livez", get(routes::livez))
-        .route("/readyz", get(routes::readyz))
+        .route("/v1/feed", get(feed::feed))
+        .route("/v1/subscriptions", get(feed::subscriptions))
+        .route("/v1/event-types", get(feed::event_types))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             idempotency::layer,

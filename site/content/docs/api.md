@@ -19,15 +19,13 @@ it, and this page, equal to the router.
 |---|---|---|
 | `GET /health` | none | liveness |
 | `GET /openapi.json` | none | the OpenAPI document |
-| `GET /livez` | none | liveness |
-| `GET /readyz` | none | readiness: 503 while the database does not answer |
 | `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT |
 | `POST /v1/events` | a configured sender (signature) | the umbrella's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
 | `POST /v1/bills/preview` | producer, clerk | preview an explicit bill request |
 | `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict |
 | `GET /v1/bills/{number}/document` | clerk, portal, customer | the sealed bill as the umbrella's `bill@1` document |
-| `POST /v1/accounts/{account}/erasure` | clerk | erase the account's personal data that no law requires konto to keep; answers the `erasure@1` to emit |
+| `POST /v1/accounts/{account}/erasure` | clerk | erase the account's personal data that no law requires konto to keep; answers the `erasure@1` document and emits it to the operator and the engines |
 | `GET /v1/erasures/{id}` | clerk | an erasure and the engines' confirmations |
 | `POST /v1/erasures/{id}/confirmations` | producer, clerk | an engine confirms it erased its copies |
 | `GET /v1/bills/{number}/xrechnung` | clerk, courier, portal, customer | the XRechnung, `?syntax=cii` (default) or `ubl` |
@@ -74,6 +72,9 @@ it, and this page, equal to the router.
 | `POST /v1/payouts/{id}/outcome` | clerk | what the bank did: `executed`, or `returned` (booked back as credit) |
 | `GET /v1/payout-runs/{run}` | clerk | a run and its transfers |
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | the run's SEPA credit transfer file |
+| `GET /v1/feed` | subscriber, producer (its engine's), clerk | [konto's events](@/docs/subscribe.md) for the caller, by cursor (`after`, `limit` up to 500, `filter`) |
+| `GET /v1/subscriptions` | clerk | where the events are pushed and how far each subscriber got; never a key |
+| `GET /v1/event-types` | none | every event type konto emits and every document it takes |
 | `GET /v1/signin` | none | which ways of signing in are on, and the provider's name |
 | `POST /v1/signin` | none | start a passkey sign-in |
 | `POST /v1/signin/finish` | none | finish it; sets the session cookie |
@@ -130,6 +131,7 @@ German. [Refusal codes](@/docs/refusals.md) lists every code.
 | 403 | the body names another creditor, the role may not use the route, or a customer call from another origin |
 | 404 | an unknown bill or delivery, a payment with nothing open, or an account or bill outside a customer's grants |
 | 409 | a stale or used review, a number that is not the next one, a charge reference delivered with other content, a delivery already reported otherwise, an event id seen with other content, an `Idempotency-Key` whose first request still runs |
+| 410 | a feed cursor older than the events konto keeps; the detail says where to continue |
 | 413 | a body or a delivery above its limit |
 | 422 | an invalid field, or any other refusal |
 | 503 | stored commands do not replay to their recorded state, or customer sign-in is not available |

@@ -1,0 +1,39 @@
+[package]
+name = "konto-service"
+description = "Build a konto-compatible service on axum and SQLite or PostgreSQL: migrations, RFC 9457 problems, configuration with _FILE secrets, Standard Webhooks signing and verification, an inbox, a transactional outbox with a CloudEvents feed and webhook delivery, and an operations listener."
+keywords = ["cloudevents", "webhooks", "outbox", "axum", "billing"]
+categories = ["web-programming::http-server", "database"]
+readme = "README.md"
+include = ["/src", "/examples", "/README.md"]
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+cloudevents-kit = { workspace = true, features = ["json"] }
+http = "1"
+konto-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+standardwebhooks.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+
+[dev-dependencies]
+tower.workspace = true
+konto-events = { workspace = true, features = ["envelope"] }
+tempfile.workspace = true
+time.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

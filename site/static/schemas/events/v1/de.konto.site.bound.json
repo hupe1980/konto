@@ -1,0 +1,64 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.site.bound.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.site.bound",
+  "description": "A site of an engine's contract was bound to an account.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "site": {
+      "description": "The binding's id.",
+      "type": "string"
+    },
+    "engine": {
+      "description": "The engine.",
+      "type": "string"
+    },
+    "contract": {
+      "description": "The engine's contract.",
+      "type": "string"
+    },
+    "component": {
+      "description": "The engine's id of the site in the contract.",
+      "type": "string"
+    },
+    "purpose": {
+      "description": "Which way the money goes.",
+      "$ref": "#/$defs/Purpose"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "site",
+    "engine",
+    "contract",
+    "component",
+    "purpose"
+  ],
+  "$defs": {
+    "Purpose": {
+      "description": "Which way the money of a site goes.",
+      "oneOf": [
+        {
+          "description": "The creditor supplies the holder.",
+          "type": "string",
+          "const": "supply"
+        },
+        {
+          "description": "The holder supplies the creditor and is credited.",
+          "type": "string",
+          "const": "feed-in"
+        }
+      ]
+    }
+  }
+}

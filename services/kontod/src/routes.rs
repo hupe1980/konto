@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use time::Date;
 
 use crate::auth::{Caller, Collector, Courier, Documents, Ledger, Producer, Reader, Sealer};
+use crate::emit::{Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::profiles::Context;
 use crate::profiles::rated::{Rated, RatedCharge};
@@ -33,10 +34,8 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 70] = [
+pub const ROUTES: [(&str, &str); 71] = [
     ("GET", "/health"),
-    ("GET", "/livez"),
-    ("GET", "/readyz"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
     ("POST", "/v1/sections"),
@@ -104,12 +103,16 @@ pub const ROUTES: [(&str, &str); 70] = [
     ("POST", "/v1/payouts/{id}/outcome"),
     ("GET", "/v1/payout-runs/{run}"),
     ("GET", "/v1/payout-runs/{run}/pain.001"),
+    ("GET", "/v1/feed"),
+    ("GET", "/v1/subscriptions"),
+    ("GET", "/v1/event-types"),
 ];
 
 /// The routes that take no bearer token or session: a sign-in is how a customer gets one,
 /// and an event is signed by its sender's webhook key instead.
-pub const PUBLIC: [&str; 7] = [
+pub const PUBLIC: [&str; 8] = [
     "/v1/events",
+    "/v1/event-types",
     "/v1/signin",
     "/v1/signin/oidc",
     "/v1/signin/oidc/callback",
@@ -169,26 +172,6 @@ fn db(error: &sqlx::Error) -> Problem {
 /// `GET /health`.
 pub(crate) async fn health() -> Json<Value> {
     Json(json!({ "status": "ok" }))
-}
-
-/// `GET /livez`: the process answers.
-pub(crate) async fn livez() -> Json<Value> {
-    Json(json!({ "status": "ok" }))
-}
-
-/// `GET /readyz`: the database answers. Why it does not stays in the server's log.
-pub(crate) async fn readyz(State(state): State<AppState>) -> Response {
-    match state.store.ping().await {
-        Ok(()) => Json(json!({ "status": "ok" })).into_response(),
-        Err(e) => {
-            eprintln!("kontod: not ready: {e}");
-            (
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({ "status": "unavailable" })),
-            )
-                .into_response()
-        }
-    }
 }
 
 /// `GET /openapi.json`: the published contract.
@@ -261,6 +244,16 @@ pub(crate) async fn payment(
     let posted = tenant.books.receive(&payment)?;
     if !posted.replayed {
         let payment_json = serde_json::to_string(&payment).map_err(|_| Problem::Internal)?;
+        let booked = Fact::by(&caller, payment.id.as_str()).own(
+            &state,
+            &konto_events::payment::Booked {
+                creditor: caller.creditor.to_string(),
+                account: payment.account.to_string(),
+                payment: payment.id.to_string(),
+                value_date: payment.date,
+            },
+            to(&[OPERATOR]),
+        )?;
         state
             .commit(
                 &caller.creditor,
@@ -275,6 +268,7 @@ pub(crate) async fn payment(
                         payment.account.to_string(),
                         payment_json,
                     ));
+                    w.events = vec![booked];
                 },
             )
             .await?;
@@ -1315,10 +1309,9 @@ pub(crate) async fn account_confirm(
         bill: Box::new(bill.clone()),
         review: review.clone(),
     };
-    let bill_json = serde_json::to_string(&bill).map_err(|_| Problem::Internal)?;
-    let context_json = serde_json::to_string(&context).map_err(|_| Problem::Internal)?;
-    let references: Vec<String> = request.charges.iter().map(|c| c.id.to_string()).collect();
-    let delivery = delivery_of(&bill, &account, &channel);
+    let row = bill_row(&bill, &context, &account)?;
+    let references = request.charges.iter().map(|c| c.id.to_string()).collect();
+    let sealed = sealed(&state, &caller, (&bill, &context), (&number, &account))?;
     state
         .commit(
             &caller.creditor,
@@ -1327,16 +1320,11 @@ pub(crate) async fn account_confirm(
             &command,
             |w| {
                 w.series = Some((series.clone(), last, last + 1));
-                w.bill = Some(BillRow {
-                    number: number.to_string(),
-                    account: account.to_string(),
-                    digest: bill.digest.to_string(),
-                    body: bill_json,
-                    context: context_json,
-                });
+                w.bill = Some(row);
                 w.review = Some((review.id.as_str().to_owned(), "seal".to_owned()));
                 w.billed = Some((number.to_string(), references));
-                w.delivery = Some(delivery);
+                w.delivery = Some(delivery_of(&bill, &account, &channel));
+                w.events = vec![sealed];
             },
         )
         .await?;
@@ -1494,6 +1482,37 @@ fn delivery_of(bill: &Bill, account: &AccountId, channel: &Channel) -> Delivery 
         reference: None,
         reason: None,
     }
+}
+
+/// A sealed bill as stored, with what its `bill@1` document needs.
+fn bill_row(bill: &Bill, context: &Context, account: &AccountId) -> Result<BillRow, Problem> {
+    Ok(BillRow {
+        number: bill
+            .number()
+            .map(ToString::to_string)
+            .ok_or(Problem::Internal)?,
+        account: account.to_string(),
+        digest: bill.digest.to_string(),
+        body: serde_json::to_string(bill).map_err(|_| Problem::Internal)?,
+        context: serde_json::to_string(context).map_err(|_| Problem::Internal)?,
+    })
+}
+
+/// A sealed bill as `bill@1`, for the operator's own systems only.
+fn sealed(
+    state: &AppState,
+    caller: &Caller,
+    (bill, context): (&Bill, &Context),
+    (number, account): (&InvoiceNumber, &AccountId),
+) -> Result<konto_service::outbox::Outgoing, Problem> {
+    let number = number.to_string();
+    Fact::by(caller, &number).role(
+        state,
+        &crate::profiles::catalogue::BILL_SEALED,
+        &crate::profiles::document(bill, context)?,
+        (&number, Some(account.as_str())),
+        to(&[OPERATOR]),
+    )
 }
 
 async fn sealed_bill(state: &AppState, caller: &Caller, number: &str) -> Result<Bill, Problem> {
@@ -1701,9 +1720,27 @@ async fn advance(
     if current.status != from {
         return Err(settled(number, &current.status));
     }
+    let mut events = Vec::new();
+    if next.status == "sent" {
+        events.push(Fact::by(caller, number).own(
+            state,
+            &konto_events::bill::Delivered {
+                creditor: creditor.to_owned(),
+                account: next.account.clone(),
+                bill: number.to_owned(),
+                channel: if next.channel == "post" {
+                    konto_events::Channel::Post
+                } else {
+                    konto_events::Channel::Email
+                },
+                on: state.now().date(),
+            },
+            to(&[OPERATOR]),
+        )?);
+    }
     if state
         .store
-        .move_delivery(creditor, number, from, &next)
+        .move_delivery(creditor, number, from, &next, &events)
         .await
         .map_err(|e| db(&e))?
     {

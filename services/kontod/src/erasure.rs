@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 
 use crate::access::{hex, random, stamp};
 use crate::auth::{Producer, Steward, unknown_account};
+use crate::emit::{self, Fact, OPERATOR};
 use crate::problem::Problem;
+use crate::profiles::catalogue::ACCOUNT_ERASED;
 use crate::routes::Body;
 use crate::state::AppState;
 use crate::store::Erasure;
@@ -101,9 +103,24 @@ pub(crate) async fn erase(
         document: doc.to_string(),
         at,
     };
+    // The operator and every engine that ever held a site of the account erase their copies.
+    let mut engines: Vec<String> = state
+        .store
+        .bindings_of(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+        .into_iter()
+        .map(|b| emit::engine(&b.engine))
+        .collect();
+    engines.sort_unstable();
+    engines.dedup();
+    let mut audience = vec![OPERATOR.to_owned()];
+    audience.extend(engines);
+    let erased =
+        Fact::by(&caller, &id).role(&state, &ACCOUNT_ERASED, &doc, (&id, None), audience)?;
     state
         .store
-        .erase(creditor, &erasure)
+        .erase(creditor, &erasure, &[erased])
         .await
         .map_err(|e| db(&e))?;
     crate::sites::revoke_all(&state, &caller, &account).await?;

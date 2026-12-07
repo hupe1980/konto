@@ -25,6 +25,8 @@ pub const TOKEN_C: &str = "token-of-courier";
 pub const TOKEN_PORTAL: &str = "token-of-portal";
 pub const TOKEN_TELCO: &str = "token-of-telco";
 pub const TOKEN_ADAPTER: &str = "token-of-adapter";
+/// The operator's event subscriber at creditor A.
+pub const TOKEN_SUBSCRIBER: &str = "token-of-subscriber";
 pub const ACCOUNT: &str = "VK-1000123";
 
 /// mako's and telco's webhook keys, and where their events come from.
@@ -57,7 +59,7 @@ pub fn cloud(id: &str, source: &str, profile: &str, data: &Value) -> Value {
         "specversion": "1.0", "id": id, "source": source, "type": format!("de.test.{profile}.sent"),
         "dataschema": format!("urn:open-utility-stack:{profile}:1"),
         "dataclassification": "confidential", "dataregulation": "GDPR", "datacategory": "standard",
-        "time": "2027-03-01T08:00:00Z", "data": data,
+        "time": "2027-03-01T08:00:00Z", "partitionkey": "VK-1000123", "data": data,
     })
 }
 
@@ -385,6 +387,16 @@ pub async fn service_on(
     extra: &[(&str, &str)],
     clock: std::sync::Arc<dyn kontod::state::Clock>,
 ) -> (Router, Store) {
+    let state = state_on(url, extra, clock).await;
+    (app(state.clone()), state.store.clone())
+}
+
+/// kontod's state with `extra` configuration on `clock`, for what runs beside the router.
+pub async fn state_on(
+    url: &str,
+    extra: &[(&str, &str)],
+    clock: std::sync::Arc<dyn kontod::state::Clock>,
+) -> AppState {
     let tokens = json!([
         { "sha256": Digest::of(TOKEN_A.as_bytes()).to_string(), "creditor": A, "actor": "clerk:anna" },
         { "sha256": Digest::of(TOKEN_D.as_bytes()).to_string(), "creditor": A, "actor": "clerk:dora" },
@@ -392,6 +404,7 @@ pub async fn service_on(
         { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer", "engine": "mako" },
         { "sha256": Digest::of(TOKEN_TELCO.as_bytes()).to_string(), "creditor": A, "actor": "engine:telco", "role": "producer", "engine": "telco" },
         { "sha256": Digest::of(TOKEN_ADAPTER.as_bytes()).to_string(), "creditor": A, "actor": "adapter:crm", "role": "adapter" },
+        { "sha256": Digest::of(TOKEN_SUBSCRIBER.as_bytes()).to_string(), "creditor": A, "actor": "subscriber:erp", "role": "subscriber" },
         { "sha256": Digest::of(TOKEN_C.as_bytes()).to_string(), "creditor": A, "actor": "courier:mail", "role": "courier" },
         { "sha256": Digest::of(TOKEN_PORTAL.as_bytes()).to_string(), "creditor": A, "actor": "portal:web", "role": "portal" },
     ]);
@@ -411,14 +424,7 @@ pub async fn service_on(
         vars.insert((*k).to_owned(), (*v).to_owned());
     }
     let store = Store::open(url).await.unwrap();
-    (
-        app(AppState::with_clock(
-            store.clone(),
-            Config::from_vars(&vars).unwrap(),
-            clock,
-        )),
-        store,
-    )
+    AppState::with_clock(store, Config::from_vars(&vars).unwrap(), clock)
 }
 
 /// A kontod deciding by `policy` instead of the shipped one.

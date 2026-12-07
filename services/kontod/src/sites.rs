@@ -14,10 +14,12 @@ use serde_json::{Map, Value, json};
 
 use crate::access::{hex, random};
 use crate::auth::{Binder, Caller};
+use crate::emit::{self, Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::routes::Body;
 use crate::state::AppState;
 use crate::store::{BindingRow, Bound};
+use konto_service::outbox::Outgoing;
 
 /// The largest sector detail of a site, in bytes of its JSON.
 pub const MAX_EXTENSIONS: usize = 4_096;
@@ -187,9 +189,27 @@ pub(crate) async fn bind(
         revoked_at: None,
         revoked_by: None,
     };
+    let fact = Fact::by(&caller, &row.id);
+    let bound = fact.own(
+        &state,
+        &konto_events::site::Bound {
+            creditor: creditor.to_owned(),
+            account: row.account.clone(),
+            site: row.id.clone(),
+            engine: row.engine.clone(),
+            contract: row.contract.clone(),
+            component: row.component.clone(),
+            purpose: if row.purpose == "feed-in" {
+                konto_events::Purpose::FeedIn
+            } else {
+                konto_events::Purpose::Supply
+            },
+        },
+        to(&[OPERATOR, &emit::engine(&row.engine)]),
+    )?;
     match state
         .store
-        .bind_site(creditor, &row)
+        .bind_site(creditor, &row, &[bound])
         .await
         .map_err(|e| db(&e))?
     {
@@ -224,7 +244,12 @@ pub(crate) async fn revoke(
         .ok_or_else(unknown)?;
     let revoked = state
         .store
-        .revoke_site(creditor, &id, (&caller.actor, state.now().unix_timestamp()))
+        .revoke_site(
+            creditor,
+            &id,
+            (&caller.actor, state.now().unix_timestamp()),
+            &[revoked(&state, &caller, &row)?],
+        )
         .await
         .map_err(|e| db(&e))?;
     if revoked {
@@ -237,6 +262,20 @@ pub(crate) async fn revoke(
         .map_err(|e| db(&e))?
         .ok_or_else(unknown)?;
     Ok(Json(json!({ "site": view(&row) })))
+}
+
+/// What a revocation writes: the site gone, for the operator and its engine.
+fn revoked(state: &AppState, caller: &Caller, row: &BindingRow) -> Result<Outgoing, Problem> {
+    Fact::by(caller, &row.id).own(
+        state,
+        &konto_events::site::Revoked {
+            creditor: caller.creditor.to_string(),
+            account: row.account.clone(),
+            site: row.id.clone(),
+            engine: row.engine.clone(),
+        },
+        to(&[OPERATOR, &emit::engine(&row.engine)]),
+    )
 }
 
 /// Revoke every binding of `account`, as its erasure does, lifting their sites.
@@ -257,7 +296,12 @@ pub(crate) async fn revoke_all(
         let at = state.now().unix_timestamp();
         if state
             .store
-            .revoke_site(creditor, &row.id, (&caller.actor, at))
+            .revoke_site(
+                creditor,
+                &row.id,
+                (&caller.actor, at),
+                &[revoked(state, caller, &row)?],
+            )
             .await
             .map_err(|e| db(&e))?
         {

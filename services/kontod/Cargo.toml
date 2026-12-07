@@ -14,11 +14,13 @@ publish = false
 axum.workspace = true
 base64.workspace = true
 cedar-policy.workspace = true
+cloudevents-kit = { workspace = true, features = ["json"] }
 getrandom.workspace = true
-hmac.workspace = true
 jsonwebtoken.workspace = true
 konto-bill.workspace = true
 konto-collect.workspace = true
+konto-events = { workspace = true, features = ["envelope"] }
+konto-service.workspace = true
 konto-core.workspace = true
 konto-ledger.workspace = true
 konto-render.workspace = true
@@ -31,9 +33,11 @@ sha2.workspace = true
 sqlx.workspace = true
 time.workspace = true
 tokio.workspace = true
+uuid.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
+hmac.workspace = true
 en16931-formats.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true

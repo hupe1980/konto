@@ -2,7 +2,7 @@
 # `doc_markdown` must not demand backticks for them. Code still gets backticks.
 doc-valid-idents = [
     "EnWG", "StromGVV", "GasGVV", "TKG", "BGB", "AO", "HGB", "UStG", "UStDV", "GoBD",
-    "BDEW", "BNetzA", "OpenID", "MaLo", "XRechnung", "ZUGFeRD", "CloudEvents", "GiroCode",
+    "BDEW", "BNetzA", "OpenID", "MaLo", "XRechnung", "ZUGFeRD", "CloudEvents", "OpenMetrics", "GiroCode",
     "Abschlag", "Sperrung", "Stadtwerk", "Stadtwerke", "Konzessionsabgabe",
     "..",
 ]

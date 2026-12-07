@@ -1,7 +1,7 @@
 {
   "name": "konto-portal",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "description": "konto's Kundenportal: sign-in with a passkey, the accounts of every company, the bill that recomputes itself in the browser, sharing, payment and delivery.",
   "engines": {

@@ -159,6 +159,27 @@ impl Caller {
         }
     }
 
+    /// The audience whose events the caller reads: a producer its engine's, every other
+    /// caller the operator's. Refused unless the policy allows it.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::RoleForbidden`].
+    pub fn feed(&self, policy: &Policy) -> Result<String, Problem> {
+        let engine = (self.role == Role::Producer)
+            .then_some(())
+            .and(self.engine.as_deref());
+        let resource = Resource::Feed {
+            creditor: self.creditor.as_str(),
+            engine,
+        };
+        if policy.allows(self, Action::FeedRead, resource) {
+            Ok(engine.map_or_else(|| crate::emit::OPERATOR.to_owned(), crate::emit::engine))
+        } else {
+            Err(self.forbidden())
+        }
+    }
+
     /// Refuse unless the policy lets the caller pull `engine`'s orders.
     ///
     /// # Errors
@@ -203,6 +224,7 @@ impl Caller {
             Role::Courier => "nur Rechnungen zustellen",
             Role::Portal => "nur lesen",
             Role::Adapter => "nur Lieferstellen Vertragskonten zuordnen",
+            Role::Subscriber => "nur die Ereignisse des Betreibers lesen",
             Role::Customer => "nur die eigenen Konten lesen und teilen",
         };
         Problem::Refused(Refusal::new(
@@ -432,6 +454,10 @@ action_extractor!(
 action_extractor!(
     /// Binds sites to accounts and revokes them: the adapter, or a clerk.
     Binder: SiteBind
+);
+action_extractor!(
+    /// Reads where the creditor's events are pushed and how far each got: a clerk.
+    Watcher: SubscriptionRead
 );
 action_extractor!(
     /// Verifies payout accounts, runs payouts and records what the bank did: a clerk.

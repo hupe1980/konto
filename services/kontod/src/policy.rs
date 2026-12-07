@@ -53,11 +53,15 @@ pub enum Action {
     SiteRead,
     /// Verify payout accounts, run payouts and record their outcome.
     PayoutRelease,
+    /// Read the state of the push subscriptions.
+    SubscriptionRead,
+    /// Read one audience's events.
+    FeedRead,
 }
 
 impl Action {
     /// Every action.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::ChargeDeliver,
         Self::BillSeal,
         Self::AccountsRead,
@@ -74,6 +78,8 @@ impl Action {
         Self::SiteBind,
         Self::SiteRead,
         Self::PayoutRelease,
+        Self::SubscriptionRead,
+        Self::FeedRead,
     ];
 
     /// The action's name in the policy.
@@ -96,6 +102,8 @@ impl Action {
             Self::SiteBind => "site.bind",
             Self::SiteRead => "site.read",
             Self::PayoutRelease => "payout.release",
+            Self::SubscriptionRead => "subscription.read",
+            Self::FeedRead => "feed.read",
         }
     }
 }
@@ -111,6 +119,13 @@ pub enum Resource<'a> {
         creditor: &'a str,
         /// The account.
         id: &'a str,
+    },
+    /// One audience's events at a creditor.
+    Feed {
+        /// The creditor.
+        creditor: &'a str,
+        /// The engine whose events they are; the operator's when `None`.
+        engine: Option<&'a str>,
     },
     /// One engine's orders at a creditor.
     Engine {
@@ -158,6 +173,7 @@ pub const fn role(role: Role) -> &'static str {
         Role::Courier => "courier",
         Role::Portal => "portal",
         Role::Adapter => "adapter",
+        Role::Subscriber => "subscriber",
         Role::Customer => "customer",
     }
 }
@@ -236,6 +252,13 @@ impl Policy {
                 HashMap::from([
                     ("creditor".to_owned(), text(creditor)),
                     ("id".to_owned(), text(id)),
+                ]),
+            ),
+            Resource::Feed { creditor, engine } => (
+                uid("Konto::Feed", engine.unwrap_or("operator")),
+                HashMap::from([
+                    ("creditor".to_owned(), text(creditor)),
+                    ("engine".to_owned(), text(engine.unwrap_or_default())),
                 ]),
             ),
             Resource::Engine { creditor, name } => (

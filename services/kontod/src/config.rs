@@ -3,8 +3,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use cloudevents_kit::filter::Filters;
 use konto_bill::Seller;
 use konto_core::{CreditorId, Digest, ReviewKey};
+use konto_service::delivery::Subscriber;
+use konto_service::webhook::Keys;
 use serde::Deserialize;
 
 /// What a token may do.
@@ -23,6 +26,8 @@ pub enum Role {
     /// The operator's integration between account administration and the contract
     /// services: binds sites to accounts and revokes them, nothing else.
     Adapter,
+    /// One of the operator's systems reading the event feed; nothing else.
+    Subscriber,
     /// A signed-in customer: their own accounts only. Never configured, only signed in.
     #[serde(skip_deserializing)]
     Customer,
@@ -46,6 +51,26 @@ pub struct TokenEntry {
     pub engine: Option<String>,
 }
 
+/// One configured push subscriber, as `KONTO_SUBSCRIBERS` lists it.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubscriberEntry {
+    /// Its name: lower-case, unique; the key of its cursor.
+    pub name: String,
+    /// The creditor whose events it receives.
+    pub creditor: CreditorId,
+    /// The engine it is, to receive that engine's events; the operator's events when absent.
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// Where events are posted: https, or http to this machine.
+    pub url: String,
+    /// One or two Standard Webhooks keys it issued (`whsec_` and base64), two while rotating.
+    pub keys: Vec<String>,
+    /// A Subscriptions API filter list, such as `[{"prefix": {"type": "de.konto.bill."}}]`.
+    #[serde(default)]
+    pub filter: Option<serde_json::Value>,
+}
+
 /// One configured event sender: an engine's webhook, its tenant and its signing keys.
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +89,7 @@ pub struct SenderEntry {
 }
 
 /// A sender with its keys decoded.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Sender {
     /// The name.
     pub name: String,
@@ -74,8 +99,8 @@ pub struct Sender {
     pub engine: String,
     /// The source prefix.
     pub source: String,
-    /// The decoded keys, 24 to 64 bytes each.
-    pub keys: Vec<Vec<u8>>,
+    /// Its keys: one, or two while rotating.
+    pub keys: Keys,
 }
 
 impl fmt::Debug for Sender {
@@ -85,7 +110,7 @@ impl fmt::Debug for Sender {
             .field("creditor", &self.creditor)
             .field("engine", &self.engine)
             .field("source", &self.source)
-            .field("keys", &format_args!("<{} redacted>", self.keys.len()))
+            .field("keys", &self.keys)
             .finish()
     }
 }
@@ -129,27 +154,8 @@ impl Sender {
                     .into(),
             ));
         }
-        if entry.keys.is_empty() || entry.keys.len() > 2 {
-            return Err(wrong("ein oder zwei Schlüssel (zwei beim Wechsel).".into()));
-        }
-        let keys = entry
-            .keys
-            .iter()
-            .enumerate()
-            .map(|(i, k)| {
-                use base64::Engine as _;
-                k.strip_prefix("whsec_")
-                    .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
-                    .filter(|bytes| (24..=64).contains(&bytes.len()))
-                    // The key itself is never printed.
-                    .ok_or_else(|| {
-                        wrong(format!(
-                            "Schlüssel {} ist kein whsec_-Schlüssel von 24 bis 64 Byte.",
-                            i + 1
-                        ))
-                    })
-            })
-            .collect::<Result<_, _>>()?;
+        // The key itself is never printed.
+        let keys = Keys::parse(&entry.keys).map_err(|k| wrong(format!("{k}.")))?;
         Ok(Self {
             name: entry.name,
             creditor: entry.creditor,
@@ -183,6 +189,10 @@ pub struct Config {
     pub public_url: Option<String>,
     /// `KONTO_SENDERS`: the engines whose signed events the inbox accepts.
     pub senders: Vec<Sender>,
+    /// `KONTO_SUBSCRIBERS`: where konto posts its events.
+    pub subscribers: Vec<Subscriber>,
+    /// `KONTO_OPS_BIND`, default `127.0.0.1:9090`: `/livez`, `/readyz` and `/metrics`.
+    pub ops_bind: String,
 }
 
 /// Where customers sign in: the page origin their passkeys are bound to.
@@ -374,6 +384,8 @@ impl fmt::Debug for Config {
             .field("signin", &self.signin.as_ref().map(|s| s.origin.as_str()))
             .field("oidc", &self.signin.as_ref().and_then(|s| s.oidc.as_ref()))
             .field("senders", &self.senders)
+            .field("subscribers", &self.subscribers)
+            .field("ops_bind", &self.ops_bind)
             .finish_non_exhaustive()
     }
 }
@@ -416,25 +428,7 @@ impl Config {
             .ok_or_else(|| {
                 ConfigError("KONTO_REVIEW_KEY muss 32 Byte als 64 Hex-Zeichen sein.".into())
             })?;
-        let tokens: Vec<TokenEntry> =
-            serde_json::from_str(get("KONTO_TOKENS").ok_or_else(|| missing("KONTO_TOKENS"))?)
-                .map_err(|e| ConfigError(format!("KONTO_TOKENS ist keine gültige Liste: {e}.")))?;
-        if tokens.is_empty() {
-            return Err(ConfigError("KONTO_TOKENS enthält keinen Zugang.".into()));
-        }
-        let tokens = tokens
-            .into_iter()
-            .map(|t| {
-                Digest::from_hex(&t.sha256)
-                    .map(|d| (d, t.clone()))
-                    .ok_or_else(|| {
-                        ConfigError(format!(
-                            "Der Zugang für {} hat keinen SHA-256-Wert.",
-                            t.actor
-                        ))
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let tokens = Self::tokens(get("KONTO_TOKENS"))?;
         let years = match get("KONTO_YEARS") {
             None => (2026, 2030),
             Some(text) => {
@@ -469,6 +463,50 @@ impl Config {
                 missing.creditor
             )));
         }
+        let senders = Self::senders(get("KONTO_SENDERS"), &sellers)?;
+        let public_url = get("KONTO_PUBLIC_URL").map(|u| u.trim().trim_end_matches('/').to_owned());
+        let subscribers = Self::subscribers(get("KONTO_SUBSCRIBERS"), &sellers)?;
+        if !subscribers.is_empty() && public_url.is_none() {
+            return Err(ConfigError(
+                "KONTO_SUBSCRIBERS braucht KONTO_PUBLIC_URL: sie nennt die Quelle jedes Ereignisses."
+                    .into(),
+            ));
+        }
+        Ok(Self {
+            database_url,
+            bind,
+            review_key,
+            tokens,
+            years,
+            sellers,
+            signin,
+            public_url,
+            senders,
+            subscribers,
+            ops_bind: get("KONTO_OPS_BIND").unwrap_or("127.0.0.1:9090").to_owned(),
+        })
+    }
+
+    fn tokens(text: Option<&str>) -> Result<Vec<(Digest, TokenEntry)>, ConfigError> {
+        let tokens: Vec<TokenEntry> =
+            serde_json::from_str(text.ok_or_else(|| missing("KONTO_TOKENS"))?)
+                .map_err(|e| ConfigError(format!("KONTO_TOKENS ist keine gültige Liste: {e}.")))?;
+        if tokens.is_empty() {
+            return Err(ConfigError("KONTO_TOKENS enthält keinen Zugang.".into()));
+        }
+        let tokens = tokens
+            .into_iter()
+            .map(|t| {
+                Digest::from_hex(&t.sha256)
+                    .map(|d| (d, t.clone()))
+                    .ok_or_else(|| {
+                        ConfigError(format!(
+                            "Der Zugang für {} hat keinen SHA-256-Wert.",
+                            t.actor
+                        ))
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         if let Some((_, t)) = tokens
             .iter()
             .find(|(_, t)| t.engine.as_deref().is_some_and(|e| !plain_name(e)))
@@ -478,18 +516,79 @@ impl Config {
                 t.actor
             )));
         }
-        let senders = Self::senders(get("KONTO_SENDERS"), &sellers)?;
-        Ok(Self {
-            database_url,
-            bind,
-            review_key,
-            tokens,
-            years,
-            sellers,
-            signin,
-            public_url: get("KONTO_PUBLIC_URL").map(|u| u.trim().trim_end_matches('/').to_owned()),
-            senders,
-        })
+        if let Some((_, t)) = tokens
+            .iter()
+            .find(|(_, t)| t.role == Role::Subscriber && t.engine.is_some())
+        {
+            return Err(ConfigError(format!(
+                "Der Zugang {} ist ein Abonnent und nennt keinen Erzeuger; ein Erzeuger liest seine Ereignisse mit seinem producer-Zugang.",
+                t.actor
+            )));
+        }
+        Ok(tokens)
+    }
+
+    fn subscribers(
+        text: Option<&str>,
+        sellers: &BTreeMap<CreditorId, Seller>,
+    ) -> Result<Vec<Subscriber>, ConfigError> {
+        let Some(text) = text else {
+            return Ok(Vec::new());
+        };
+        // serde's message names the field, never the value: a key does not reach the log.
+        let entries: Vec<SubscriberEntry> = serde_json::from_str(text).map_err(|e| {
+            ConfigError(format!(
+                "KONTO_SUBSCRIBERS ist ungültig (Zeile {}, Spalte {}).",
+                e.line(),
+                e.column()
+            ))
+        })?;
+        let mut out: Vec<Subscriber> = Vec::with_capacity(entries.len());
+        for e in entries {
+            let wrong = |why: &str| ConfigError(format!("KONTO_SUBSCRIBERS, {}: {why}", e.name));
+            if !plain_name(&e.name) || e.engine.as_deref().is_some_and(|n| !plain_name(n)) {
+                return Err(wrong(
+                    "Name und Erzeuger sind kleingeschrieben: a-z, 0-9 und Bindestrich.",
+                ));
+            }
+            if out.iter().any(|s| s.name == e.name) {
+                return Err(wrong("der Name kommt zweimal vor."));
+            }
+            if !sellers.contains_key(&e.creditor) {
+                return Err(wrong(&format!(
+                    "Für {} fehlt das Rechnungssteller-Profil in KONTO_CREDITORS.",
+                    e.creditor
+                )));
+            }
+            let url = webauthn_rs::prelude::Url::parse(&e.url)
+                .ok()
+                .filter(|u| secure_url(u) && u.fragment().is_none() && u.username().is_empty())
+                .ok_or_else(|| {
+                    wrong("url ist eine https-Adresse (http nur für diesen Rechner) ohne Zugangsdaten.")
+                })?;
+            let url = reqwest::Url::parse(url.as_str()).map_err(|_| wrong("url ist ungültig."))?;
+            let keys = Keys::parse(&e.keys).map_err(|k| wrong(&k.to_string()))?;
+            let filter = e
+                .filter
+                .as_ref()
+                .map(|f| {
+                    Filters::parse(&f.to_string())
+                        .map_err(|why| wrong(&format!("filter ist ungültig: {why}.")))
+                })
+                .transpose()?;
+            out.push(Subscriber {
+                audience: e
+                    .engine
+                    .as_deref()
+                    .map_or_else(|| crate::emit::OPERATOR.to_owned(), crate::emit::engine),
+                name: e.name,
+                tenant: e.creditor.to_string(),
+                url,
+                keys,
+                filter,
+            });
+        }
+        Ok(out)
     }
 
     fn senders(
@@ -555,16 +654,11 @@ impl Config {
     /// # Errors
     ///
     /// As [`Config::from_vars`].
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the shell reads its configuration from the environment"
-    )]
+    /// Every variable can come from a file instead: `KONTO_TOKENS_FILE` names a file
+    /// holding `KONTO_TOKENS`.
     pub fn from_env() -> Result<Self, ConfigError> {
-        Self::from_vars(
-            &std::env::vars()
-                .filter(|(k, _)| k.starts_with("KONTO_"))
-                .collect(),
-        )
+        let vars = konto_service::config::environment("KONTO_").map_err(|e| ConfigError(e.0))?;
+        Self::from_vars(&vars)
     }
 }
 
@@ -586,6 +680,51 @@ mod tests {
     const TOKENS: &str = r#"[{"sha256":"0000000000000000000000000000000000000000000000000000000000000000","creditor":"sw","actor":"clerk:anna"}]"#;
 
     #[test]
+    fn subscribers_are_checked_and_their_keys_never_printed() {
+        let key = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+        let subscriber = |url: &str, filter: &str| {
+            format!(r#"[{{"name":"erp","creditor":"sw","url":"{url}","keys":["{key}"]{filter}}}]"#)
+        };
+        let mut v = vars(&"ab".repeat(32), TOKENS);
+        v.insert("KONTO_PUBLIC_URL".into(), "https://konto.example".into());
+        for good in [
+            "https://erp.example/hook",
+            "http://127.0.0.1:8081/hook",
+            "http://localhost/h",
+        ] {
+            v.insert("KONTO_SUBSCRIBERS".into(), subscriber(good, ""));
+            let config = Config::from_vars(&v).unwrap();
+            assert_eq!(config.subscribers[0].audience, "operator", "{good}");
+            assert!(!format!("{config:?}").contains("MfKQ9r8"));
+        }
+        for (url, filter) in [
+            ("http://erp.example/hook", ""),
+            ("https://user:pw@erp.example/hook", ""),
+            ("ftp://erp.example/hook", ""),
+            ("https://erp.example/hook", r#","filter":[{"nonsense":{}}]"#),
+        ] {
+            v.insert("KONTO_SUBSCRIBERS".into(), subscriber(url, filter));
+            let error = Config::from_vars(&v).unwrap_err();
+            assert!(
+                error.0.starts_with("KONTO_SUBSCRIBERS, erp:"),
+                "{url}: {error}"
+            );
+            assert!(!error.0.contains("MfKQ9r8"));
+        }
+        v.insert(
+            "KONTO_SUBSCRIBERS".into(),
+            subscriber("https://erp.example/hook", ""),
+        );
+        v.remove("KONTO_PUBLIC_URL");
+        assert!(
+            Config::from_vars(&v)
+                .unwrap_err()
+                .0
+                .contains("KONTO_PUBLIC_URL")
+        );
+    }
+
+    #[test]
     fn senders_are_checked_and_their_keys_never_printed() {
         let key = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
         let mut v = vars(&"ab".repeat(32), TOKENS);
@@ -599,7 +738,7 @@ mod tests {
             sender("https://estate.example/tenants/sw/mako", key),
         );
         let config = Config::from_vars(&v).unwrap();
-        assert_eq!(config.senders[0].keys[0].len(), 24);
+        assert_eq!(config.senders[0].keys.count(), 1);
         assert!(!format!("{config:?}").contains("MfKQ9r8"));
         for (source, bad) in [
             ("http://estate.example/x", key),
