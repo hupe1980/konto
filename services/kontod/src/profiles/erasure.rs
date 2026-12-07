@@ -106,7 +106,7 @@ pub fn document(e: &Erased<'_>) -> Result<Value, Refusal> {
     Ok(Value::Object(doc))
 }
 
-/// An engine's confirmation of an erasure (`erasure@1#/$defs/Confirmation`).
+/// An engine's confirmation of an erasure (`erasure@1`'s confirmation).
 #[derive(Debug, Deserialize)]
 pub struct Confirmation {
     /// Always `erasure@1`.

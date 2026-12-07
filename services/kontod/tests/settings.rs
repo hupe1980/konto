@@ -255,6 +255,50 @@ async fn an_invalid_or_unagreed_mandate_is_refused_and_nothing_changes() {
 }
 
 #[tokio::test]
+async fn a_holder_enters_a_payout_account_and_sees_it_masked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _, clock) = signin_service(&sqlite(&dir)).await;
+    let (mut phone, cookie) = signed_in_holder(&app).await;
+    let body = json!({ "iban": OTHER_IBAN, "name": "Erika Mustermann" });
+
+    let (status, entered) = put(&app, &cookie, "payout-account", &body).await;
+    assert_eq!(status, StatusCode::OK, "{entered}");
+    assert_eq!(
+        entered["payout_account"],
+        json!({ "iban": "DE02 … 2051", "name": "Erika Mustermann", "verified": false })
+    );
+    let (_, read, _) = web(&app, "GET", &settings_path(), Some(&cookie), None, None).await;
+    assert_eq!(read["payout_account"]["iban"], "DE02 … 2051");
+    assert!(!read.to_string().contains(OTHER_IBAN));
+
+    // The clerk sees it whole, with who entered it; the holder's change needs a fresh sign-in.
+    let clerk = ok(&app, "GET", &settings_path(), None).await;
+    assert_eq!(clerk["payout_account"]["iban"], OTHER_IBAN);
+    assert!(
+        clerk["payout_account"]["entered_by"]
+            .as_str()
+            .unwrap()
+            .starts_with("person:")
+    );
+    clock.advance(time::Duration::minutes(16));
+    let (status, refused) = put(&app, &cookie, "payout-account", &body).await;
+    assert_eq!(
+        (status, kind(&refused)),
+        (StatusCode::FORBIDDEN, "urn:konto:refusal:reauth_required")
+    );
+    let fresh = sign_in(&app, &mut phone).await;
+    let named = json!({ "iban": OTHER_IBAN, "name": "Erika <script>" });
+    let (status, refused) = put(&app, &fresh, "payout-account", &named).await;
+    assert_eq!(
+        (status, kind(&refused)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:konto:refusal:invalid_text"
+        )
+    );
+}
+
+#[tokio::test]
 async fn an_old_session_must_confirm_with_its_passkey_first() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _, clock) = signin_service(&sqlite(&dir)).await;

@@ -20,7 +20,7 @@ namespace Konto {
 
   action "charge.deliver", "bill.seal", "accounts.read", "document.read", "delivery.send",
     "ledger.write", "collections.decide", "access.manage", "settings.use", "me.use",
-    "site.bind"
+    "site.bind", "payout.release"
     appliesTo { principal: Caller, resource: Creditor };
   action "account.read", "account.manage"
     appliesTo { principal: Caller, resource: Account };

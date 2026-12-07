@@ -19,6 +19,8 @@ pub enum EntryKind {
     Bill,
     /// A payment received.
     Payment,
+    /// A credit paid out by transfer, or its return.
+    Payout,
     /// Any other booking.
     Booking,
 }
@@ -137,6 +139,11 @@ impl Books {
                     })
             };
             let (kind, reference, text_de) = match kind.as_str() {
+                "gutschrift" => {
+                    let bill = dim("bill");
+                    let text = format!("Gutschrift {}", bill.as_deref().unwrap_or_default());
+                    (EntryKind::Bill, bill, text)
+                }
                 "bill" | "statement" => {
                     let bill = dim("bill");
                     let title = if kind == "bill" {
@@ -154,6 +161,19 @@ impl Books {
                         |t| format!("Zahlung: {t}"),
                     );
                     (EntryKind::Payment, payment, text)
+                }
+                "payout" => {
+                    let id = dim("payout");
+                    let text = format!("Auszahlung {}", id.as_deref().unwrap_or_default());
+                    (EntryKind::Payout, id, text)
+                }
+                "payout-return" => {
+                    let id = dim("payout-return");
+                    let text = format!(
+                        "Auszahlung {} zurückgekommen",
+                        id.as_deref().unwrap_or_default()
+                    );
+                    (EntryKind::Payout, id, text)
                 }
                 _ => (EntryKind::Booking, None, "Buchung".to_owned()),
             };

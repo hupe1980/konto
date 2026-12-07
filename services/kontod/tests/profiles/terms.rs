@@ -1,9 +1,9 @@
-//! The stack's `collection-terms@1` example becomes konto's terms; what konto does not
+//! The umbrella's `collection-terms@1` example becomes konto's terms; what konto does not
 //! evaluate is refused with the contract named.
 
 use konto_collect::{ClaimState, LeadUnit};
 use konto_core::RefusalKind;
-use konto_stack::terms::TermsDocument;
+use kontod::profiles::terms::TermsDocument;
 use rust_decimal::Decimal;
 
 const EXAMPLE: &str = include_str!("fixtures/collection-terms@1.example.json");

@@ -1,6 +1,6 @@
 [package]
 name = "kontod"
-description = "konto as an HTTP service: bills and their documents, delivery, the ledger, collections and customer sign-in with passkeys or the operator's OpenID Connect provider, one tenant per creditor."
+description = "konto as an HTTP service: bills and their documents, delivery, the ledger, collections, payouts and customer sign-in with passkeys or the operator's OpenID Connect provider, one tenant per creditor."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -22,7 +22,6 @@ konto-collect.workspace = true
 konto-core.workspace = true
 konto-ledger.workspace = true
 konto-render.workspace = true
-konto-stack.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true

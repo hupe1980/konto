@@ -20,7 +20,7 @@ use crate::allocate::{Allocation, Purpose, Target, allocate};
 use crate::items::bill_items;
 
 const RECEIVABLES: &str = "Assets:Receivables";
-const BANK: &str = "Assets:Bank";
+pub(crate) const BANK: &str = "Assets:Bank";
 
 /// The review action name for an allocation.
 pub const ALLOCATE: &str = "allocate";
@@ -58,7 +58,7 @@ pub struct Item {
 
 /// One creditor's books.
 pub struct Books {
-    journal: Journal,
+    pub(crate) journal: Journal,
     creditor: CreditorId,
     first: Date,
     last: Date,
@@ -86,7 +86,7 @@ fn segment(text: &str) -> String {
         .replace(' ', "%20")
 }
 
-fn amount(value: Decimal) -> Result<Amount, Refusal> {
+pub(crate) fn amount(value: Decimal) -> Result<Amount, Refusal> {
     let mut v = value.abs();
     if v.normalize().scale() > 2 {
         return Err(Refusal::new(
@@ -102,7 +102,7 @@ pub(crate) fn decimal(amount: Amount) -> Decimal {
     amount.to_string().parse().unwrap_or(Decimal::ZERO)
 }
 
-fn receivable(account: &AccountId) -> String {
+pub(crate) fn receivable(account: &AccountId) -> String {
     format!("{RECEIVABLES}:{}", segment(account.as_str()))
 }
 
@@ -164,7 +164,7 @@ impl Books {
         &self.journal
     }
 
-    fn within(&self, date: Date) -> Result<(), Refusal> {
+    pub(crate) fn within(&self, date: Date) -> Result<(), Refusal> {
         if date < self.first || date > self.last {
             return Err(Refusal::new(
                 RefusalKind::OutsideBooks,
@@ -256,8 +256,11 @@ impl Books {
             .map_err(|e| value(&e, "Die Rechnungsnummer"))?
             .dated(request.issue_date)
             .with_sha256(*bill.digest.as_bytes());
-        // A statement of charges not subject to VAT is booked like a bill and named apart.
-        let kind = if bill.out_of_scope() {
+        // A Gutschrift and a statement of charges not subject to VAT are booked like a bill
+        // and named apart.
+        let kind = if bill.self_billed() {
+            "gutschrift"
+        } else if bill.out_of_scope() {
             "statement"
         } else {
             "bill"
@@ -445,10 +448,11 @@ impl Books {
                     .collect();
                 let bill = dims.get("bill").map(|b| (*b).to_owned());
                 let payment = dims.get("payment").and_then(|p| PaymentId::new(*p).ok());
-                let key = match (&bill, &payment) {
-                    (Some(b), _) => format!("{b}#{}", o.posting),
-                    (None, Some(p)) => format!("payment/{p}"),
-                    (None, None) => format!("{}#{}", o.entry, o.posting),
+                let key = match (&bill, &payment, dims.get("payout-return")) {
+                    (Some(b), _, _) => format!("{b}#{}", o.posting),
+                    (None, Some(p), _) => format!("payment/{p}"),
+                    (None, None, Some(r)) => format!("payout-return/{r}"),
+                    (None, None, None) => format!("{}#{}", o.entry, o.posting),
                 };
                 Item {
                     key,

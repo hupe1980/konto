@@ -67,7 +67,7 @@ pub(crate) fn masked(iban: &str) -> String {
 }
 
 /// A typed IBAN, normalised and checked as a SEPA IBAN.
-fn iban(text: &str) -> Result<String, Problem> {
+pub(crate) fn iban(text: &str) -> Result<String, Problem> {
     let compact: String = text
         .chars()
         .filter(|c| !c.is_whitespace())
@@ -104,7 +104,7 @@ fn email(text: &str) -> Result<String, Problem> {
 }
 
 /// A customer's change needs a recent sign-in.
-fn recent(state: &AppState, caller: &Caller) -> Result<(), Problem> {
+pub(crate) fn recent(state: &AppState, caller: &Caller) -> Result<(), Problem> {
     match &caller.customer {
         Some(c) if state.now().unix_timestamp() - c.authenticated > STEP_UP_SECONDS => {
             Err(refused(
@@ -190,10 +190,16 @@ async fn view(state: &AppState, caller: &Caller, account: &AccountId) -> Result<
         (Some(id), Some(next)) => Some(mandate_text(&seller.name, id, next)),
         _ => None,
     };
+    let payout = state
+        .store
+        .payout_account(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
     let mut out = json!({
         "account": account,
         "holder": buyer.name,
         "payment": payment,
+        "payout_account": crate::payouts::view(payout.as_ref(), clerk),
         "delivery": delivery,
         "creditor": { "name": seller.name, "creditor_id": seller.creditor_id },
         "direct_debit_offered": text.is_some(),

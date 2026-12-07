@@ -51,11 +51,13 @@ pub enum Action {
     SiteBind,
     /// Read the bindings of an engine's sites.
     SiteRead,
+    /// Verify payout accounts, run payouts and record their outcome.
+    PayoutRelease,
 }
 
 impl Action {
     /// Every action.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::ChargeDeliver,
         Self::BillSeal,
         Self::AccountsRead,
@@ -71,6 +73,7 @@ impl Action {
         Self::OrderPull,
         Self::SiteBind,
         Self::SiteRead,
+        Self::PayoutRelease,
     ];
 
     /// The action's name in the policy.
@@ -92,6 +95,7 @@ impl Action {
             Self::OrderPull => "order.pull",
             Self::SiteBind => "site.bind",
             Self::SiteRead => "site.read",
+            Self::PayoutRelease => "payout.release",
         }
     }
 }

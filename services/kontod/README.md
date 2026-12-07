@@ -1,8 +1,9 @@
 # kontod
 
-konto as an HTTP service: the bill, its documents and delivery, the ledger, collections and
-suspensions, the account screen, the stack's signed events and customer sign-in, one tenant
-per creditor, every route decided by a Cedar policy (`policy/konto.cedar`).
+konto as an HTTP service: the bill, its documents and delivery, the ledger, payouts,
+collections and suspensions, the account screen, the umbrella's signed events and customer
+sign-in, one tenant per creditor, every route decided by a Cedar policy
+(`policy/konto.cedar`).
 
 ```sh
 just portal   # the sandbox: in memory, two household bills, passkey sign-in on localhost
@@ -31,6 +32,7 @@ equal to the router.
 - [Deliver charges](https://hupe1980.github.io/konto/docs/charge-inbox/): producers, the inbox, preview, review, confirm
 - [Send events](https://hupe1980.github.io/konto/docs/events/): signed CloudEvents from the engines
 - [Collections](https://hupe1980.github.io/konto/docs/collections/): assessment, and a suspension from proposal to the engine's outcome
+- [Feed-in and payouts](https://hupe1980.github.io/konto/docs/payouts/): Gutschrift, payout accounts, runs, returns
 - [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): consent, the outbox, the courier
 - [Customer sign-in](https://hupe1980.github.io/konto/docs/sign-in/): passkeys, sharing, locking a lost device out
 - [Payment and delivery](https://hupe1980.github.io/konto/docs/self-service/): the SEPA mandate, e-mail or post

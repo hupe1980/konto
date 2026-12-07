@@ -195,3 +195,94 @@ fn a_household_billed_by_post_gets_an_en16931_invoice_not_xrechnung() {
             .contains("xrechnung")
     );
 }
+
+fn gutschrift() -> BillRequest {
+    let mut r = household();
+    r.buyer.mandate = None;
+    r.buyer.iban = None;
+    r.buyer.electronic_address = None;
+    r.payments.clear();
+    for charge in &mut r.charges {
+        charge.amount = match &charge.amount {
+            ChargeAmount::Metered {
+                quantity,
+                unit,
+                unit_price,
+            } => ChargeAmount::Metered {
+                quantity: -*quantity,
+                unit: unit.clone(),
+                unit_price: *unit_price,
+            },
+            ChargeAmount::Fixed { net } => ChargeAmount::Fixed { net: -*net },
+        };
+    }
+    r.self_billing = Some(konto_bill::SelfBilling {
+        agreed_on: konto_core::day::parse("2026-12-01").unwrap(),
+        tax_number: None,
+        vat_id: Some("DE987654321".into()),
+        small_business_id: None,
+        payee_iban: "DE02120300000000202051".into(),
+    });
+    r
+}
+
+#[test]
+fn a_gutschrift_is_the_generators_invoice_paid_to_its_account() {
+    let bill = sealed(&gutschrift());
+    assert!(
+        bill.computed.gross_total < Decimal::ZERO,
+        "a credit in konto's books"
+    );
+    assert!(!konto_render::is_xrechnung(&bill));
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let back = read_back(&xrechnung(&bill, syntax).unwrap());
+        assert!(
+            en16931::profiles::EN16931.validate(&back).is_valid(),
+            "{syntax:?}"
+        );
+        assert_eq!(
+            back.type_code.as_ref().map(en16931::invoice::Code::as_str),
+            Some("389")
+        );
+        assert_eq!(
+            back.totals.gross_total.to_string(),
+            (-bill.computed.gross_total).to_string(),
+            "{syntax:?}"
+        );
+        assert_eq!(back.seller.name.as_deref(), Some("Erika Mustermann"));
+        assert_eq!(back.seller.vat_identifier.as_deref(), Some("DE987654321"));
+        assert_eq!(
+            back.buyer.name.as_deref(),
+            Some("Stadtwerke Musterstadt GmbH")
+        );
+        let payment = back.payment.unwrap();
+        assert_eq!(payment.means_code.as_ref().unwrap().as_str(), "58");
+    }
+    let page = konto_render::html(&bill, None);
+    assert!(page.contains("Gutschrift R-2027-000001"));
+    assert!(page.contains("Gutschrift im Sinne des § 14 Abs. 2 Satz 5 UStG"));
+    assert!(page.contains("Wir zahlen Ihnen"));
+    assert!(
+        konto_render::pdf_text(&bill)
+            .unwrap()
+            .contains("Gutschrift im Sinne des § 14 Abs. 2 Satz 5 UStG")
+    );
+}
+
+#[test]
+fn a_gutschrift_needs_the_generators_tax_identification() {
+    let mut r = gutschrift();
+    if let Some(a) = r.self_billing.as_mut() {
+        a.vat_id = None;
+    }
+    let refused = konto_bill::seal(
+        &r,
+        InvoiceNumber {
+            series: "R-2027".into(),
+            sequence: 1,
+        },
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(refused.kind, konto_core::RefusalKind::SelfBillingMissing);
+}

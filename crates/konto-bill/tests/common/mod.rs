@@ -113,6 +113,7 @@ pub fn request(
         charges,
         payments,
         preceding: vec![],
+        self_billing: None,
     }
 }
 

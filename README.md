@@ -26,11 +26,13 @@ customer's browser too.
   households by post) in CII or UBL, validated before it is written; a correction names the
   bill it corrects, and fees outside the scope of VAT get their own statement; one PDF that is
   PDF/A-3b, PDF/UA-1 and ZUGFeRD, with a GiroCode for transfers.
-- **Exact money.** Decimals, never floats; VAT derived once per group; payments allocated
-  in the order of § 366 BGB; review, then confirm for every booking.
+- **Exact money, both ways.** Decimals, never floats; VAT derived once per group; payments
+  allocated in the order of § 366 BGB; review, then confirm for every booking. A
+  generator's feed-in is billed as a Gutschrift, and credit is paid out in reviewed runs as
+  one SEPA pain.001 file, to an account a second person verified.
 - **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at
   WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
-- **The stack's account system.** Engines send rated charges, sections, dunning terms,
+- **The engines' account system.** Engines send rated charges, sections, dunning terms,
   products and order outcomes as signed CloudEvents; konto knows which account each site
   belongs to, hands engines suspensions that name each site, decided by a person, and
   lifts them once the customer has paid. Every write takes an `Idempotency-Key`, and one Cedar
@@ -60,11 +62,10 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 |---|---|
 | `crates/konto-core` | identifiers, periods, German money, refusals, the canonical digest, review-then-confirm |
 | `crates/konto-bill` | composition, sealing, recompute and variance |
-| `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, Kontoauszug, claims |
+| `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, payouts, Kontoauszug, claims |
 | `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
-| `crates/konto-stack` | the Open Utility Stack's profiles mapped onto konto's types, and the stack's digest; not published |
-| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, inbox, events, suspensions, delivery, account screen |
+| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, inbox, events, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
 | `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 | `site/` | the website and documentation (Zola) |
@@ -90,7 +91,7 @@ Nothing is done until `just ci` passes. Report vulnerabilities privately as desc
 konto is the platform for the customer account: ledger, payments, dunning and one bill in
 the [Open Utility Stack](https://hupe1980.github.io/open-utility-stack/), open source for
 energy, e-mobility and telco. Its services are a reference implementation: run them as
-they are, or build your own on its published crates. It speaks the stack's role contracts
+they are, or build your own on its published crates. It speaks the umbrella's role contracts
 (`bill@1`, `bill-section@1`, `rated-charge@1`, `order@1`, `collection-terms@1`), so any
 system that speaks them can work beside it or take its place. See the
 [platforms](https://hupe1980.github.io/open-utility-stack/docs/platforms/) and the

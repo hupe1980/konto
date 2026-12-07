@@ -1,4 +1,4 @@
-//! `POST /v1/events`: the stack's events over signed webhooks, in CloudEvents structured
+//! `POST /v1/events`: the umbrella's events over signed webhooks, in CloudEvents structured
 //! mode, one or a batch.
 //!
 //! A request is authenticated by its Standard Webhooks signature (`v1`, HMAC-SHA256 over
@@ -8,6 +8,9 @@
 //! content is a replay, with other content a conflict. Events are applied in order; a refused
 //! event stops the batch and names itself, and those before it stay applied.
 
+use crate::profiles::event::{self, Event, MAX_BATCH, Profile};
+use crate::profiles::rated::RatedCharge;
+use crate::profiles::terms::TermsDocument;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -16,9 +19,6 @@ use axum::http::header::CONTENT_TYPE;
 use base64::Engine as _;
 use hmac::{Hmac, KeyInit, Mac};
 use konto_core::{Refusal, RefusalKind};
-use konto_stack::event::{self, Event, MAX_BATCH, Profile};
-use konto_stack::rated::RatedCharge;
-use konto_stack::terms::TermsDocument;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -152,7 +152,7 @@ async fn one(
     index: usize,
     value: Value,
 ) -> Result<Value, Problem> {
-    let digest = konto_stack::digest(&value)?;
+    let digest = crate::profiles::digest(&value)?;
     let e = event::check(value, index)?;
     let within = e
         .source
@@ -263,11 +263,11 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
     match e.profile {
         Profile::RatedCharge => {
             let rated: RatedCharge = data(e)?;
-            store_charges(state, creditor, None, &[rated]).await?;
+            store_charges(state, (creditor, Some(&sender.engine)), None, &[rated]).await?;
             Ok("applied")
         }
         Profile::BillSection => {
-            let received = konto_stack::section::receive(&e.data).map_err(about)?;
+            let received = crate::profiles::section::receive(&e.data).map_err(about)?;
             if received.section.producer != sender.engine {
                 return Err(foreign_engine(e, &received.section.producer, sender));
             }
@@ -294,7 +294,7 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
                 return Err(foreign_engine(e, &terms.producer, sender));
             }
             let body = serde_json::to_string(&e.data).map_err(|_| Problem::Internal)?;
-            let digest = konto_stack::digest(&e.data)?;
+            let digest = crate::profiles::digest(&e.data)?;
             state
                 .store
                 .put_terms(
@@ -308,7 +308,7 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
             Ok("applied")
         }
         Profile::ProductLifecycle => {
-            let p = konto_stack::product::receive(&e.data).map_err(about)?;
+            let p = crate::profiles::product::receive(&e.data).map_err(about)?;
             let row = ProductRow {
                 engine: sender.engine.clone(),
                 product: p.id.clone(),

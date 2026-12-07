@@ -1,6 +1,6 @@
 //! The golden bills: every case of `golden/corpus.json` is assembled from its inputs,
 //! sealed, mapped to `bill@1` and digested, and every digest must be the recorded one. The
-//! household bill is also the stack's `bill@1` example, byte for byte, and digests to the
+//! household bill is also the umbrella's `bill@1` example, byte for byte, and digests to the
 //! umbrella's catalogue.
 
 use konto_bill::{
@@ -8,15 +8,15 @@ use konto_bill::{
     seal,
 };
 use konto_core::{AccountId, CreditorId, Period, SectionKey, day};
-use konto_stack::rated::RatedCharge;
-use konto_stack::{Context, digest, document};
+use kontod::profiles::rated::RatedCharge;
+use kontod::profiles::{Context, digest, document};
 use serde_json::Value;
 
 const CORPUS: &str = include_str!("golden/corpus.json");
 
 fn household() -> Value {
     serde_json::from_str(include_str!(
-        "../../konto-bill/tests/fixtures/household.json"
+        "../../../../crates/konto-bill/tests/fixtures/household.json"
     ))
     .unwrap()
 }
@@ -60,7 +60,7 @@ fn household_digest(corpus: &Value, context: &Context) -> String {
     example["kind"] = "invoice".into();
     assert_eq!(
         doc, example,
-        "konto's bill@1 is the stack's example with its kind"
+        "konto's bill@1 is the umbrella's example with its kind"
     );
     digest(&doc).unwrap()
 }

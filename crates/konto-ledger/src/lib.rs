@@ -11,6 +11,9 @@
 //!   [BGB § 366 Abs. 1, 2] [TKG § 62 Abs. 3], the rest an open credit.
 //! - [`Books::statement`] is the Kontoauszug, one line per entry with a running balance;
 //!   [`Books::claims`] hands the open items to `konto-collect`.
+//! - [`Books::review_payouts`] and [`Books::confirm_payouts`] pay an account's open credit,
+//!   net of its open debits, in one reviewed run; [`Books::return_payout`] books a returned
+//!   transfer back as an open credit.
 //!
 //! The books are in memory and need no clock; the service runs the same drafts against
 //! persistent `doubleentry` storage. konto writes no memos, so the ledger draws no
@@ -22,11 +25,13 @@ mod allocate;
 mod books;
 mod claims;
 mod items;
+mod payout;
 mod statement;
 
 pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
 pub use books::{ALLOCATE, Books, Item, Posted};
 pub use items::{ItemDraft, bill_items};
+pub use payout::{MAX_PAYOUTS, PAYOUT, Payee, Payout};
 pub use statement::{EntryKind, Statement, StatementLine};
 
 /// The side of an open item (debit: owed by the customer).

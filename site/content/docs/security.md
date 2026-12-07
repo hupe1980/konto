@@ -67,8 +67,13 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   reason, naming sites bound to the account at the contract's engine, creates a suspension
   order; no other code path can construct one. Bindings are written only by the `adapter`
   and clerks; a bound site is refused to another account until it is revoked, and an engine
-  reads only its own sites. Revoking a site, or a payment that clears the arrears, lifts it. The reason stays in konto; the engine gets the reviewer, the
-  decision date and the evidence digest.
+  reads only its own sites. Revoking a site, or a payment that clears the arrears, lifts it,
+  each site once. The reason stays in konto; the engine gets the reviewer, the decision
+  date, the evidence digest and, on request, the claims decided on.
+- **Money out takes two people.** A payout account is entered by the holder (signed in
+  within 15 minutes) or a clerk and paid to only after another clerk verified that exact
+  revision; a change is unverified again. A payout run is reviewed, then confirmed, and pays
+  each credit once; its transfer file is rebuilt from the stored run, byte for byte.
 - **Writes are idempotent on request.** An `Idempotency-Key` belongs to the token or session
   that sent it; a retry gets the first answer, a concurrent one `409`, so a payment is never
   booked twice.

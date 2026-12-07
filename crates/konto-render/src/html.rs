@@ -205,8 +205,8 @@ pub fn html(bill: &Bill, change: Option<&Variance>) -> String {
         r#"<h1>{heading}</h1><p class="meta">{}</p>"#,
         escape(&v.meta)
     );
-    for corrects in &v.corrects {
-        let _ = write!(out, r#"<p class="meta">{}</p>"#, escape(corrects));
+    for note in &v.notes {
+        let _ = write!(out, r#"<p class="meta">{}</p>"#, escape(note));
     }
     out.push_str(&due_block(&v));
     if let Some(change) = &v.change {

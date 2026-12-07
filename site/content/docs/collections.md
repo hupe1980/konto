@@ -93,6 +93,11 @@ with who revoked them and when; an account's erasure revokes its bindings. The e
 `GET /v1/sites?component=V-77/1` with its producer token before it acts on an order, and
 sees only its own sites.
 
+A binding's `purpose` is `supply` (the default: the creditor supplies the holder) or
+`feed-in` (the holder supplies the creditor, see [feed-in and payouts](@/docs/payouts.md)).
+An account holds sites of one purpose; binding the other is refused `409
+site_purpose_mixed`.
+
 ## A suspension, from proposal to the engine's outcome
 
 The engine sends its terms (`collection-terms@1`) and its products (`product-lifecycle@1`)
@@ -110,8 +115,8 @@ contract's engine and contract whose product, where konto knows its state, is ac
 contract without a bound site cannot be suspended. The person deciding names the sites:
 `POST …/suspensions/decision` with the proposal, `"decision": "approve"`, the reason and the
 `sites` re-assesses the case and, when nothing changed, hands the engine one `order@1` with
-one `suspend` item per site: the product, the site's `extensions` as bound, and the binding
-under `extensions["de.konto"]`. The reviewer is the caller; the reason stays in konto.
+one `suspend` item per site: the product, the site as `site {component, contract}` and its
+`extensions` as bound. The reviewer is the caller; the reason stays in konto.
 
 The engine pulls its open orders with its producer token, `GET /v1/orders`, and answers
 with `order@1` events. konto correlates them on `data.client_reference`, keeps an order
@@ -128,3 +133,15 @@ the supply where it has. Revoking a site of an open suspension lifts that site t
 way. `GET …/suspensions` shows each decision with its orders (`suspend`, `resume`) and their
 state per site, in German, with the German text of the profile's reason code; an engine's
 own words are not shown.
+
+Each `resume` item names the suspend item it ends, as
+`extensions["de.konto"].lifts {client_reference, item}`, and each item is lifted once: a
+payment after a revocation resumes only the sites still suspended.
+
+## The claims behind an order
+
+The engine may show why a site is suspended. `GET /v1/orders/claims?client_reference=…`
+with its producer token answers the claims the reviewer decided on, as they stood at the
+decision: each claim with its bill, the charges' `source` references, due date, open amount
+and `matched` (false for a claim konto could not tie to a bill). The reviewer and the
+reason stay in konto; an order of another engine or creditor answers 404.

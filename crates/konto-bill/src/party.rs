@@ -88,6 +88,62 @@ pub struct Buyer {
     pub iban: Option<String>,
 }
 
+/// The generator's side of a Gutschrift: the bill is the recipient's self-billing of the
+/// generator's supply, issued under their prior agreement [UStG § 14 Abs. 2 Satz 5], naming
+/// the generator's tax number or VAT ID [UStG § 14 Abs. 4 Satz 1 Nr. 2] or, for a small
+/// business, its identification number [UStDV § 34a Satz 1 Nr. 2].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelfBilling {
+    /// The day the generator agreed to self-billing.
+    #[serde(with = "konto_core::day")]
+    pub agreed_on: time::Date,
+    /// The generator's tax number (Steuernummer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tax_number: Option<String>,
+    /// The generator's VAT ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vat_id: Option<String>,
+    /// A small business's identification number (Kleinunternehmer-Identifikationsnummer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small_business_id: Option<String>,
+    /// The verified IBAN the remuneration is paid to.
+    pub payee_iban: String,
+}
+
+impl SelfBilling {
+    /// The agreement's rules: one tax identification of the generator and a payee IBAN.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::SelfBillingMissing`] without a tax identification or IBAN; the first
+    /// invalid text otherwise.
+    pub fn validate(&self) -> Result<(), Refusal> {
+        if self.tax_number.is_none() && self.vat_id.is_none() && self.small_business_id.is_none() {
+            return Err(Refusal::new(
+                RefusalKind::SelfBillingMissing,
+                "Für die Gutschrift fehlt die Steuernummer, USt-IdNr. oder \
+                 Kleinunternehmer-Identifikationsnummer des Erzeugers (§ 14 Abs. 4 Satz 1 Nr. 2 UStG).",
+            ));
+        }
+        optional("Die Steuernummer des Erzeugers", self.tax_number.as_ref())?;
+        vat_id("Die USt-IdNr. des Erzeugers", self.vat_id.as_ref())?;
+        optional(
+            "Die Kleinunternehmer-Identifikationsnummer",
+            self.small_business_id.as_ref(),
+        )?;
+        filled("Die IBAN des Erzeugers", &self.payee_iban)
+    }
+
+    pub(crate) fn encode(&self, c: &mut Canon) {
+        c.text("self-billing").date(self.agreed_on);
+        encode_option(c, self.tax_number.as_ref());
+        encode_option(c, self.vat_id.as_ref());
+        encode_option(c, self.small_business_id.as_ref());
+        c.text(&self.payee_iban);
+    }
+}
+
 const MAX: usize = 256;
 
 fn missing(what: &str) -> Refusal {

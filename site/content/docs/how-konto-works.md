@@ -37,11 +37,10 @@ konto meets the engines through the Open Utility Stack's profiles only:
 | `rated-charge@1` | engine → konto | one priced line: contract, product, service period with its zone, net amount, quantity and unit price, VAT category, rate and exemption, the line it corrects, evidence digest |
 | `bill-section@1` | engine → konto | per contract: the section's title, the norms it implements, its mandatory figures and texts |
 | `collection-terms@1` | engine → konto | per contract: minimum arrears, exclusions, leads, whether it suspends, plan ranges, letter texts, legal basis |
-| `bill@1` | konto → anyone | the sealed bill, with the stack's digest |
+| `bill@1` | konto → anyone | the sealed bill, with its digest |
 | `erasure@1` | konto → engines | an erased account, with every engine contract it had |
 
-The published crates know konto's own types only; `konto-stack`, which only kontod uses,
-maps the profiles onto them. Because the profiles are the only coupling, either side can
+The published crates know konto's own types only; kontod maps the profiles onto them. Because the profiles are the only coupling, either side can
 be replaced: a utility can keep its existing billing system and send the same charges.
 
 ## The pieces
@@ -54,8 +53,7 @@ be replaced: a utility can keep its existing billing system and send the same ch
 | `konto-collect` | evaluates collection terms, proposes and decides, plans instalments |
 | `konto-render` | XRechnung, the PDF, the HTML bill and the delivery notice |
 | `konto` | the command line: check, render and compare bills offline (`cargo install konto`) |
-| `konto-stack` | the stack's profiles mapped onto konto's types, and the stack's digest; not published |
-| `kontod` | the HTTP service: tenancy, persistence, roles, customer sign-in, the charge inbox, delivery, erasure |
+| `kontod` | the HTTP service: tenancy, persistence, roles, customer sign-in, the charge inbox, delivery, erasure, and the profiles mapped onto konto's types |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 
 The crates are **pure**: no clock, no network, no files, no randomness and no

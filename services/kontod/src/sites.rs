@@ -41,7 +41,29 @@ pub(crate) struct Binding {
     component: String,
     product: String,
     #[serde(default)]
+    purpose: Purpose,
+    #[serde(default)]
     extensions: Option<Map<String, Value>>,
+}
+
+/// Which way the money goes at a site.
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Purpose {
+    /// The creditor supplies the holder and bills them.
+    #[default]
+    Supply,
+    /// The holder supplies the creditor (feed-in), who credits and pays them.
+    FeedIn,
+}
+
+impl Purpose {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Supply => "supply",
+            Self::FeedIn => "feed-in",
+        }
+    }
 }
 
 /// An id of 1 to 128 characters without control characters.
@@ -96,6 +118,7 @@ pub(crate) fn view(b: &BindingRow) -> Value {
         "contract": b.contract,
         "component": b.component,
         "product": b.product,
+        "purpose": b.purpose,
         "extensions": b.extensions.as_deref().and_then(|e| serde_json::from_str::<Value>(e).ok()),
         "active": b.revoked_at.is_none(),
         "bound_at": b.bound_at,
@@ -129,6 +152,27 @@ pub(crate) async fn bind(
     }
     id("Die Lieferstelle (component)", &body.component)?;
     id("Das Produkt (product)", &body.product)?;
+    let creditor = caller.creditor.as_str();
+    // An account holds sites of one purpose, so its bill is an invoice or a Gutschrift.
+    if let Some(other) = state
+        .store
+        .bindings_of(creditor, body.account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+        .into_iter()
+        .find(|b| b.revoked_at.is_none() && b.purpose != body.purpose.as_str())
+    {
+        return Err(Problem::Refused(
+            Refusal::new(
+                RefusalKind::SitePurposeMixed,
+                format!(
+                    "Das Vertragskonto {} hat bereits die Lieferstelle {} mit dem Zweck {}.",
+                    body.account, other.component, other.purpose
+                ),
+            )
+            .about(other.id),
+        ));
+    }
     let row = BindingRow {
         id: hex(&random::<16>()?),
         account: body.account.to_string(),
@@ -136,6 +180,7 @@ pub(crate) async fn bind(
         contract: body.contract.to_string(),
         component: body.component,
         product: body.product,
+        purpose: body.purpose.as_str().to_owned(),
         extensions: extensions(body.extensions)?,
         bound_at: state.now().unix_timestamp(),
         bound_by: caller.actor.clone(),
@@ -144,7 +189,7 @@ pub(crate) async fn bind(
     };
     match state
         .store
-        .bind_site(caller.creditor.as_str(), &row)
+        .bind_site(creditor, &row)
         .await
         .map_err(|e| db(&e))?
     {

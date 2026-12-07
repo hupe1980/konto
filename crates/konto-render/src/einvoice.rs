@@ -6,6 +6,13 @@
 //! The amounts come from the same `billing` document the bill was composed from, through
 //! `en16931`'s billing adapter, so the e-invoice cannot state another amount than the bill.
 //! Only an invoice that passes its profile is written.
+//!
+//! A Gutschrift (self-billing, BT-3 `389`) is the generator's invoice issued by its
+//! customer: the generator is the seller, the creditor the buyer, the amounts are the
+//! generator's (the bill's negated) and payment goes to the generator's account. It is the
+//! core EN 16931, since XRechnung asks a seller's phone number a household generator has
+//! not given. A correction between two German parties is BT-3 `384` (XRechnung BR-DE-17;
+//! Peppol BIS 3.1 allows it only then) and names the bills it corrects in BG-3.
 
 use en16931::billing_adapter::from_billing;
 use en16931::invoice::{
@@ -15,7 +22,7 @@ use en16931::{
     Date, DocumentReference, En16931, Identifier, Invoice, Profile, Validated, XRechnung, profiles,
 };
 use en16931_formats::{Syntax as Wire, write};
-use konto_bill::{Address, Bill, BillStatus, Buyer, Seller, document};
+use konto_bill::{Address, Bill, BillStatus, Buyer, SelfBilling, Seller, document};
 use konto_core::{Refusal, RefusalKind, day};
 
 /// Which XML syntax.
@@ -80,12 +87,53 @@ fn buyer(b: &Buyer) -> Result<Party, Refusal> {
     Ok(party)
 }
 
+/// The generator as the Gutschrift's seller: its name and address, the tax identification
+/// of the agreement and its account at the creditor (BT-29).
+fn generator(b: &Buyer, agreement: &SelfBilling, account: &str) -> Result<Party, Refusal> {
+    let mut party = Party::new(b.name.clone(), address(&b.address)?);
+    party.identifiers.push(Identifier::new(account));
+    party.vat_identifier.clone_from(&agreement.vat_id);
+    party.tax_registration = agreement
+        .tax_number
+        .clone()
+        .or_else(|| agreement.small_business_id.clone());
+    if let Some(e) = &b.electronic_address {
+        party = party.with_electronic_address(Identifier::email(e));
+    }
+    Ok(party)
+}
+
+/// The creditor as the Gutschrift's buyer.
+fn operator(s: &Seller) -> Result<Party, Refusal> {
+    let mut party = Party::new(s.name.clone(), address(&s.address)?)
+        .with_electronic_address(Identifier::email(&s.electronic_address));
+    party.vat_identifier.clone_from(&s.vat_id);
+    Ok(party)
+}
+
+/// BT-3: `389` for a Gutschrift, `384` for a correction between German parties, else `380`.
+#[must_use]
+pub fn type_code(bill: &Bill) -> &'static str {
+    let r = &bill.request;
+    if r.self_billing.is_some() {
+        "389"
+    } else if !r.preceding.is_empty()
+        && r.seller.address.country == "DE"
+        && r.buyer.address.country == "DE"
+    {
+        "384"
+    } else {
+        "380"
+    }
+}
+
 /// Whether the bill's e-invoice is an XRechnung, for a buyer with an electronic address;
-/// else it is the core EN 16931.
+/// else it is the core EN 16931. A Gutschrift is always the core EN 16931.
 #[must_use]
 pub fn is_xrechnung(bill: &Bill) -> bool {
     let b = &bill.request.buyer;
-    b.electronic_address.is_some() || b.leitweg_id.is_some()
+    bill.request.self_billing.is_none()
+        && (b.electronic_address.is_some() || b.leitweg_id.is_some())
 }
 
 /// The profile the bill's e-invoice follows.
@@ -110,27 +158,40 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
         ));
     };
     let r = &bill.request;
-    let doc = document(r)?;
+    let own;
+    let (doc, seller_party, buyer_party, payment) = if let Some(agreement) = &r.self_billing {
+        own = crate::view::generator_side(r);
+        (
+            document(&own)?,
+            generator(&r.buyer, agreement, r.account.as_str())?,
+            operator(&r.seller)?,
+            PaymentInstructions::sepa_credit_transfer(agreement.payee_iban.clone(), None),
+        )
+    } else {
+        // `Buyer::validate` refuses a mandate without the debited IBAN (BR-DE-31).
+        let payment = match (&r.buyer.mandate, &r.seller.creditor_id, &r.buyer.iban) {
+            (Some(mandate), Some(creditor_id), Some(iban)) => {
+                PaymentInstructions::sepa_direct_debit(
+                    mandate.clone(),
+                    creditor_id.clone(),
+                    iban.clone(),
+                )
+            }
+            _ => PaymentInstructions::sepa_credit_transfer(r.seller.iban.clone(), None),
+        };
+        (document(r)?, seller(&r.seller)?, buyer(&r.buyer)?, payment)
+    };
     let last_day = r
         .period
         .end()
         .previous_day()
         .ok_or_else(Refusal::overflow)?;
-    // `Buyer::validate` refuses a mandate without the debited IBAN (BR-DE-31).
-    let payment = match (&r.buyer.mandate, &r.seller.creditor_id, &r.buyer.iban) {
-        (Some(mandate), Some(creditor_id), Some(iban)) => PaymentInstructions::sepa_direct_debit(
-            mandate.clone(),
-            creditor_id.clone(),
-            iban.clone(),
-        ),
-        _ => PaymentInstructions::sepa_credit_transfer(r.seller.iban.clone(), None),
-    };
     // The profile sets BT-24, and for XRechnung the Peppol billing process (BT-23).
-    let header = Invoice::builder(
+    let mut builder = Invoice::builder(
         profile(bill),
         number.to_string(),
         date(r.issue_date)?,
-        "380",
+        type_code(bill),
         r.currency.clone(),
     )
     .due_date(date(r.due_date)?)
@@ -144,14 +205,17 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
             .clone()
             .unwrap_or_else(|| r.account.to_string()),
     )
-    .seller(seller(&r.seller)?)
-    .buyer(buyer(&r.buyer)?)
+    .seller(seller_party)
+    .buyer(buyer_party)
     .payment(payment)
     .payment_terms(format!(
         "Fällig am {}.",
         konto_core::format_date_de(r.due_date)
-    ))
-    .build();
+    ));
+    if r.self_billing.is_some() {
+        builder = builder.note(crate::view::GUTSCHRIFT);
+    }
+    let header = builder.build();
     let mut invoice = from_billing(&doc, header).map_err(refuse)?;
     // BG-3: the earlier bills whose charges this one corrects. CII carries one reference, so
     // its writer keeps the first; UBL and the documents a person reads carry all.

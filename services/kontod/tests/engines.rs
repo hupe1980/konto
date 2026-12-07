@@ -1,4 +1,4 @@
-//! konto as the stack's account system: charges not subject to VAT on their own document,
+//! konto as the umbrella's account system: charges not subject to VAT on their own document,
 //! corrections naming the bill they correct, the signed event inbox, the suspension with its
 //! sites, `Idempotency-Key`, and the policy's tenant rule.
 
@@ -11,11 +11,9 @@ use serde_json::{Value, json};
 /// Why, the webhook headers, and the body of a request the inbox must refuse.
 type Attempt<'a> = (&'a str, Vec<(&'a str, String)>, Vec<u8>);
 
-const UMBRELLA_NOT_SUBJECT: &str = include_str!(
-    "../../../crates/konto-stack/tests/fixtures/rated-charge@1.not-subject.example.json"
-);
-const UMBRELLA_PRODUCT: &str =
-    include_str!("../../../crates/konto-stack/tests/fixtures/product-lifecycle@1.example.json");
+const UMBRELLA_NOT_SUBJECT: &str =
+    include_str!("profiles/fixtures/rated-charge@1.not-subject.example.json");
+const UMBRELLA_PRODUCT: &str = include_str!("profiles/fixtures/product-lifecycle@1.example.json");
 
 fn kind(problem: &Value) -> String {
     problem["type"]
@@ -252,7 +250,7 @@ async fn a_correction_names_the_bill_it_corrects_on(url: &str) {
             "{id}"
         );
     }
-    // Another account's charge is unknown to this account (SR-011).
+    // Another account's charge is unknown to this account.
     let mut c = base.clone();
     c["client_reference"] = json!("fix-foreign");
     let (status, problem, _) = call(
@@ -325,10 +323,9 @@ async fn every_profile_arrives_once_through_the_signed_inbox_on(url: &str) {
     let (app, store) = service(url).await;
     let charge = &rated()[0];
     let section = &sections()[0];
-    let order = serde_json::from_str::<Value>(include_str!(
-        "../../../crates/konto-stack/tests/fixtures/order@1.example.json"
-    ))
-    .unwrap();
+    let order =
+        serde_json::from_str::<Value>(include_str!("profiles/fixtures/order@1.example.json"))
+            .unwrap();
     let mut charge = charge.clone();
     charge["account"] = json!(ACCOUNT);
     let batch = [
@@ -382,7 +379,7 @@ async fn every_profile_arrives_once_through_the_signed_inbox_on(url: &str) {
         (StatusCode::CONFLICT, "event_conflict".to_owned())
     );
 
-    // What is not a signed event of a configured sender changes nothing (SR-001, SR-012).
+    // What is not a signed event of a configured sender changes nothing.
     let events_before = sqlx::query("SELECT COUNT(*) FROM events")
         .fetch_one(store.pool())
         .await
@@ -469,7 +466,7 @@ async fn every_profile_arrives_once_through_the_signed_inbox_on(url: &str) {
         .unwrap();
     assert_eq!(events_before, events_after, "nothing stored");
 
-    // A source outside the sender's tenant, an id with a newline, too many events (SR-003, SR-013).
+    // A source outside the sender's tenant, an id with a newline, too many events.
     let foreign = cloud(
         "e-10",
         "https://estate.example/tenants/andere-gmbh/mako",
@@ -517,7 +514,7 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
     holder(&app).await;
     seal_january(&app).await;
     // mako's contract V-77 is one product with two supply points; a field konto does not know
-    // rides along and must leave no trace (SR-007 of 015).
+    // rides along and must leave no trace.
     let mut contract = product("p-77", "active", "unused");
     contract["contract"] = json!("mako:vertrag/V-77");
     contract["added_in_a_minor_version"] = json!("smuggled");
@@ -632,7 +629,8 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
     let items = orders[0]["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["product"]["id"], "p-77");
-    assert_eq!(items[1]["extensions"]["de.konto"]["component"], "V-77/2");
+    assert_eq!(items[1]["site"]["component"], "V-77/2");
+    assert!(items[1]["extensions"].get("de.konto").is_none());
     assert_eq!(
         items[1]["extensions"]["energy"]["marktlokation"], "<script>51238696799</script>",
         "the site's detail comes back as the same JSON text, never interpreted"
@@ -807,7 +805,7 @@ async fn a_retried_write_takes_effect_once_on(url: &str) {
             "idempotency_key_invalid".to_owned()
         )
     );
-    // Another credential with the same key runs its own request (SR-009).
+    // Another credential with the same key runs its own request.
     let other = send_payment(
         "pay-7",
         TOKEN_B,
@@ -816,7 +814,7 @@ async fn a_retried_write_takes_effect_once_on(url: &str) {
     .await;
     assert!(!other.1, "not another caller's answer");
 
-    // 100 concurrent sends of one payment under one key: one booking (SR-010, SC-007).
+    // 100 concurrent sends of one payment under one key: one booking.
     let next = json!({ "id": "pay-8", "account": ACCOUNT, "creditor": A, "date": "2027-02-21", "description": "Überweisung", "amount": "1.00" });
     let all = futures_join(
         (0..100)
@@ -861,7 +859,7 @@ async fn the_policys_tenant_rule_is_what_keeps_creditors_apart() {
     let (status, _, _) = call(&app, "GET", &overview, Some(TOKEN_B), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "the shipped policy refuses");
 
-    // Without its tenant rule, the same request reads another creditor's account (SR-008).
+    // Without its tenant rule, the same request reads another creditor's account.
     let start = kontod::policy::POLICIES.find("@id(\"tenant\")").unwrap();
     let end = start + kontod::policy::POLICIES[start..].find(';').unwrap() + 1;
     let mutated = format!(
@@ -937,7 +935,7 @@ async fn a_retried_write_takes_effect_once() {
     clippy::disallowed_methods,
     reason = "the database for this test comes from the environment"
 )]
-async fn the_stack_scenarios_on_postgres() {
+async fn the_engine_scenarios_on_postgres() {
     let Ok(url) = std::env::var("KONTO_TEST_POSTGRES") else {
         eprintln!("KONTO_TEST_POSTGRES not set: skipped");
         return;

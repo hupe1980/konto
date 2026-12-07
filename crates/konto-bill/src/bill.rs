@@ -85,6 +85,12 @@ impl Bill {
             .iter()
             .all(|c| matches!(c.vat, crate::VatTreatment::OutOfScope { .. }))
     }
+
+    /// Whether the bill is a Gutschrift: the creditor self-bills the holder's supply.
+    #[must_use]
+    pub const fn self_billed(&self) -> bool {
+        self.request.self_billing.is_some()
+    }
 }
 
 fn encode_request(c: &mut Canon, request: &BillRequest) {
@@ -117,6 +123,10 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
     c.len(request.preceding.len());
     for p in &request.preceding {
         c.text(&p.number.to_string()).date(p.issue_date);
+    }
+    // Appended only when present, so every bill without it keeps its digest.
+    if let Some(agreement) = &request.self_billing {
+        agreement.encode(c);
     }
 }
 
@@ -252,6 +262,9 @@ fn seal_request(
     c.len(sections.len());
     for section in sections {
         section.encode(&mut c);
+    }
+    if let Some(agreement) = &request.self_billing {
+        agreement.encode(&mut c);
     }
     c.digest()
 }

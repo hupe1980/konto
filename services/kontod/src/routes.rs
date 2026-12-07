@@ -25,15 +25,15 @@ use time::Date;
 
 use crate::auth::{Caller, Collector, Courier, Documents, Ledger, Producer, Reader, Sealer};
 use crate::problem::Problem;
+use crate::profiles::Context;
+use crate::profiles::rated::{Rated, RatedCharge};
+use crate::profiles::terms::TermsDocument;
 use crate::state::{AppState, Command, Tenant};
-use konto_stack::Context;
-use konto_stack::rated::{Rated, RatedCharge};
-use konto_stack::terms::TermsDocument;
 
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 60] = [
+pub const ROUTES: [(&str, &str); 70] = [
     ("GET", "/health"),
     ("GET", "/livez"),
     ("GET", "/readyz"),
@@ -94,6 +94,16 @@ pub const ROUTES: [(&str, &str); 60] = [
     ("POST", "/v1/sites"),
     ("GET", "/v1/sites"),
     ("DELETE", "/v1/sites/{id}"),
+    ("GET", "/v1/orders/claims"),
+    ("PUT", "/v1/accounts/{account}/payout-account"),
+    ("DELETE", "/v1/accounts/{account}/payout-account"),
+    ("POST", "/v1/accounts/{account}/payout-account/verification"),
+    ("POST", "/v1/payouts/review"),
+    ("POST", "/v1/payouts"),
+    ("GET", "/v1/payouts"),
+    ("POST", "/v1/payouts/{id}/outcome"),
+    ("GET", "/v1/payout-runs/{run}"),
+    ("GET", "/v1/payout-runs/{run}/pain.001"),
 ];
 
 /// The routes that take no bearer token or session: a sign-in is how a customer gets one,
@@ -206,7 +216,7 @@ pub(crate) async fn bill_read(
     Path(number): Path<String>,
 ) -> Result<Json<Value>, Problem> {
     let bill = sealed_bill(&state, &caller, &number).await?;
-    let digest = konto_stack::digest(&bill_document(&state, &caller, &bill).await?)?;
+    let digest = crate::profiles::digest(&bill_document(&state, &caller, &bill).await?)?;
     let verdict = recompute(&bill);
     let message = verdict.message_de();
     let matches = verdict == Verdict::Matches;
@@ -215,8 +225,8 @@ pub(crate) async fn bill_read(
     ))
 }
 
-/// `GET /v1/bills/{number}/document`: the sealed bill as the stack's `bill@1`.
-pub(crate) async fn bill_stack_document(
+/// `GET /v1/bills/{number}/document`: the sealed bill as the umbrella's `bill@1`.
+pub(crate) async fn bill_profile_document(
     State(state): State<AppState>,
     Reader(caller): Reader,
     Path(number): Path<String>,
@@ -229,14 +239,14 @@ pub(crate) async fn bill_stack_document(
 /// sealing.
 async fn bill_document(state: &AppState, caller: &Caller, bill: &Bill) -> Result<Value, Problem> {
     let number = bill.number().ok_or(Problem::Internal)?.to_string();
-    let stack = state
+    let context = state
         .store
-        .bill_stack(caller.creditor.as_str(), &number)
+        .bill_context(caller.creditor.as_str(), &number)
         .await
         .map_err(|e| db(&e))?
         .ok_or(Problem::Internal)?;
-    let context: Context = serde_json::from_str(&stack).unwrap_or_default();
-    Ok(konto_stack::document(bill, &context)?)
+    let context: Context = serde_json::from_str(&context).unwrap_or_default();
+    Ok(crate::profiles::document(bill, &context)?)
 }
 
 /// `POST /v1/payments`.
@@ -629,7 +639,7 @@ pub(crate) async fn deliver_charges(
     }
     let (received, replayed) = store_charges(
         &state,
-        &caller.creditor,
+        (&caller.creditor, caller.engine.as_deref()),
         body.account.as_ref(),
         &body.charges,
     )
@@ -641,14 +651,19 @@ pub(crate) async fn deliver_charges(
 /// and the event inbox's one way in. Answers `(received, replayed)`.
 pub(crate) async fn store_charges(
     state: &AppState,
-    creditor: &konto_core::CreditorId,
+    (creditor, engine): (&konto_core::CreditorId, Option<&str>),
     account: Option<&AccountId>,
     delivered: &[RatedCharge],
 ) -> Result<(usize, usize), Problem> {
     let mut rows = Vec::with_capacity(delivered.len());
     let mut charges = Vec::with_capacity(delivered.len());
     for rated in delivered {
-        let Rated { charge, zone } = rated.to_charge(account, creditor.clone())?;
+        let resolved = match engine {
+            Some(engine) => feed_in_account(state, (creditor, engine), account, rated).await?,
+            None => None,
+        };
+        let Rated { charge, zone } =
+            rated.to_charge(resolved.as_ref().or(account), creditor.clone())?;
         charge.validate()?;
         rows.push(ChargeRow {
             reference: charge.id.to_string(),
@@ -669,6 +684,57 @@ pub(crate) async fn store_charges(
             .about(reference),
         )),
         Err(ChargeError::Database(e)) => Err(db(&e)),
+    }
+}
+
+/// The generator account a charge of a feed-in site books to: the one account of the
+/// engine's active feed-in bindings for the charge's contract or site. A charge naming an
+/// account must agree with them; one naming none must find exactly one.
+async fn feed_in_account(
+    state: &AppState,
+    (creditor, engine): (&konto_core::CreditorId, &str),
+    delivered_for: Option<&AccountId>,
+    rated: &RatedCharge,
+) -> Result<Option<AccountId>, Problem> {
+    let named = rated
+        .account
+        .as_deref()
+        .or(delivered_for.map(AccountId::as_str));
+    let bindings = state
+        .store
+        .bindings_matching(creditor.as_str(), engine, &rated.source_reference)
+        .await
+        .map_err(|e| db(&e))?;
+    let mut feed_in: Vec<&str> = bindings
+        .iter()
+        .filter(|b| b.purpose == crate::sites::Purpose::FeedIn.as_str())
+        .map(|b| b.account.as_str())
+        .collect();
+    feed_in.dedup();
+    let reference = &rated.source_reference;
+    let unresolved = |why: String| {
+        Problem::Refused(
+            Refusal::new(RefusalKind::AccountUnresolved, why).about(rated.client_reference.clone()),
+        )
+    };
+    match (named, feed_in.as_slice()) {
+        (Some(named), []) => Ok(Some(AccountId::new(named)?)),
+        (Some(named), [one]) if *one == named => Ok(Some(AccountId::new(named)?)),
+        (Some(named), _) => Err(unresolved(format!(
+            "Die Position nennt {named}; die Einspeisestelle {reference} ist an {} gebunden.",
+            feed_in.join(", ")
+        ))),
+        (None, [one]) => Ok(Some(AccountId::new(*one)?)),
+        (None, []) if bindings.is_empty() => Err(unresolved(format!(
+            "Die Position nennt kein Konto, und {reference} ist an kein Konto gebunden."
+        ))),
+        (None, []) => Err(unresolved(format!(
+            "Die Position nennt kein Konto; {reference} ist nur als Bezugsstelle gebunden, nicht als Einspeisestelle."
+        ))),
+        (None, _) => Err(unresolved(format!(
+            "Die Position nennt kein Konto; {reference} ist als Einspeisestelle an mehrere Konten gebunden ({}).",
+            feed_in.join(", ")
+        ))),
     }
 }
 
@@ -748,7 +814,7 @@ pub(crate) async fn sections(
         .sections
         .iter()
         .map(|document| {
-            let received = konto_stack::section::receive(document)?;
+            let received = crate::profiles::section::receive(document)?;
             Ok((
                 received.contract.to_string(),
                 received.section.key.to_string(),
@@ -910,7 +976,7 @@ async fn assembled(
         .get(&caller.creditor)
         .ok_or(Problem::Internal)?;
     let (buyer, channel) = buyer_of(state, creditor, account).await?;
-    let request = assemble(
+    let mut request = assemble(
         account,
         &caller.creditor,
         body.period,
@@ -922,6 +988,7 @@ async fn assembled(
         &payments,
         (scope, &preceding),
     )?;
+    request.self_billing = self_billing(state, creditor, account).await?;
     Ok(Assembled {
         request,
         channel,
@@ -931,6 +998,50 @@ async fn assembled(
         },
         waiting,
     })
+}
+
+/// For an account of feed-in sites, the Gutschrift's agreement with the verified payout
+/// account as payee; `None` for any other account.
+async fn self_billing(
+    state: &AppState,
+    creditor: &str,
+    account: &AccountId,
+) -> Result<Option<konto_bill::SelfBilling>, Problem> {
+    let feed_in = state
+        .store
+        .bindings_of(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+        .iter()
+        .any(|b| b.revoked_at.is_none() && b.purpose == crate::sites::Purpose::FeedIn.as_str());
+    if !feed_in {
+        return Ok(None);
+    }
+    let missing =
+        |why: String| Problem::Refused(Refusal::new(RefusalKind::SelfBillingMissing, why));
+    let agreement: Agreement = state
+        .store
+        .self_billing(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+        .and_then(|a| serde_json::from_str(&a).ok())
+        .ok_or_else(|| {
+            missing(format!(
+                "{account} speist ein; für die Gutschrift fehlt die Vereinbarung des Erzeugers (PUT /v1/accounts/{account}/holder, self_billing)."
+            ))
+        })?;
+    let payout = state
+        .store
+        .payout_account(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+        .filter(|p| p.verified.is_some())
+        .ok_or_else(|| {
+            missing(format!(
+                "{account} speist ein; für die Gutschrift fehlt ein geprüftes Auszahlungskonto."
+            ))
+        })?;
+    Ok(Some(agreement.with_payee(payout.iban)))
 }
 
 /// The account's holder as the bill's buyer, with the mandate current at sealing, and how
@@ -1205,7 +1316,7 @@ pub(crate) async fn account_confirm(
         review: review.clone(),
     };
     let bill_json = serde_json::to_string(&bill).map_err(|_| Problem::Internal)?;
-    let stack_json = serde_json::to_string(&context).map_err(|_| Problem::Internal)?;
+    let context_json = serde_json::to_string(&context).map_err(|_| Problem::Internal)?;
     let references: Vec<String> = request.charges.iter().map(|c| c.id.to_string()).collect();
     let delivery = delivery_of(&bill, &account, &channel);
     state
@@ -1221,7 +1332,7 @@ pub(crate) async fn account_confirm(
                     account: account.to_string(),
                     digest: bill.digest.to_string(),
                     body: bill_json,
-                    stack: stack_json,
+                    context: context_json,
                 });
                 w.review = Some((review.id.as_str().to_owned(), "seal".to_owned()));
                 w.billed = Some((number.to_string(), references));
@@ -1253,6 +1364,36 @@ pub(crate) enum Channel {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Holder {
     buyer: Buyer,
+    /// A generator's agreement that the creditor self-bills its supply (Gutschrift).
+    #[serde(default)]
+    self_billing: Option<Agreement>,
+}
+
+/// A holder's self-billing agreement [UStG § 14 Abs. 2 Satz 5], kept with the holder; the
+/// payee IBAN joins it at sealing from the verified payout account.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Agreement {
+    #[serde(with = "day")]
+    agreed_on: Date,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tax_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    small_business_id: Option<String>,
+}
+
+impl Agreement {
+    pub(crate) fn with_payee(self, payee_iban: String) -> konto_bill::SelfBilling {
+        konto_bill::SelfBilling {
+            agreed_on: self.agreed_on,
+            tax_number: self.tax_number,
+            vat_id: self.vat_id,
+            small_business_id: self.small_business_id,
+            payee_iban,
+        }
+    }
 }
 
 /// `PUT /v1/accounts/{account}/holder`: who the account's bills are addressed to. The
@@ -1265,6 +1406,14 @@ pub(crate) async fn holder(
     Body(holder): Body<Holder>,
 ) -> Result<Json<Value>, Problem> {
     holder.buyer.validate()?;
+    let agreement = match &holder.self_billing {
+        Some(a) => {
+            // The payee IBAN joins at sealing; any placeholder lets the rest be checked now.
+            a.clone().with_payee("-".into()).validate()?;
+            Some(serde_json::to_string(a).map_err(|_| Problem::Internal)?)
+        }
+        None => None,
+    };
     if holder.buyer.mandate.is_some() || holder.buyer.iban.is_some() {
         return Err(Problem::Refused(Refusal::new(
             RefusalKind::InvalidText,
@@ -1299,7 +1448,7 @@ pub(crate) async fn holder(
         .put_holder(
             caller.creditor.as_str(),
             account.as_str(),
-            &body,
+            (&body, agreement.as_deref()),
             (&caller.actor, at),
         )
         .await

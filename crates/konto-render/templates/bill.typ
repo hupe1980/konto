@@ -43,7 +43,7 @@
   v(0.7cm)
   heading(level: 1, d.heading)
   text(fill: muted, d.meta)
-  for c in d.corrects { par(text(fill: muted, c)) }
+  for c in d.notes { par(text(fill: muted, c)) }
   v(0.4cm)
 
   let due = block(width: 100%, inset: 12pt, radius: 4pt, stroke: 1.5pt + accent, {

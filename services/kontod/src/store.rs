@@ -9,9 +9,11 @@ use serde::Serialize;
 use sqlx::any::{AnyPoolOptions, install_default_drivers};
 use sqlx::{AnyPool, Row};
 
-mod stack;
+mod payouts;
+mod profiles;
 
-pub use stack::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
+pub use payouts::{PayoutAccount, PayoutRow, RunRow};
+pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
 
 /// One step of the schema: its statements, applied together in one transaction with the
 /// record of its version.
@@ -32,12 +34,12 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
         "CREATE TABLE series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
-        "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, stack TEXT NOT NULL, PRIMARY KEY (creditor, number))",
+        "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, context TEXT NOT NULL, PRIMARY KEY (creditor, number))",
         "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
         "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, PRIMARY KEY (creditor, reference))",
         "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
         "CREATE TABLE payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
-        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, PRIMARY KEY (creditor, account))",
+        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, PRIMARY KEY (creditor, account))",
         "CREATE TABLE deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
         "CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
         "CREATE TABLE passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
@@ -55,12 +57,19 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE events (sender TEXT NOT NULL, source TEXT NOT NULL, id TEXT NOT NULL, creditor TEXT NOT NULL, type TEXT NOT NULL, dataschema TEXT NOT NULL, digest TEXT NOT NULL, outcome TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (sender, source, id))",
         "CREATE TABLE collection_terms (creditor TEXT NOT NULL, contract TEXT NOT NULL, producer TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, contract))",
         "CREATE TABLE products (creditor TEXT NOT NULL, engine TEXT NOT NULL, product TEXT NOT NULL, account TEXT, contract TEXT, state TEXT NOT NULL, sector TEXT NOT NULL, number TEXT, zone TEXT NOT NULL, energy TEXT, updated TEXT NOT NULL, client_reference TEXT, PRIMARY KEY (creditor, engine, product))",
-        "CREATE TABLE suspensions (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, engine TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT, decided_on TEXT NOT NULL, evidence TEXT NOT NULL, earliest TEXT, client_reference TEXT, lifted TEXT, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE suspensions (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, engine TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT, decided_on TEXT NOT NULL, evidence TEXT NOT NULL, earliest TEXT, client_reference TEXT, lifted TEXT, claims TEXT, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        // Each suspended item is lifted by one resume order at most, whatever lifts it first.
+        "CREATE TABLE order_lifts (creditor TEXT NOT NULL, suspend TEXT NOT NULL, item TEXT NOT NULL, resume TEXT NOT NULL, PRIMARY KEY (creditor, suspend, item))",
         "CREATE TABLE orders (creditor TEXT NOT NULL, client_reference TEXT NOT NULL, suspension TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, finished BIGINT NOT NULL, reason_code TEXT, items TEXT NOT NULL, created BIGINT NOT NULL, updated BIGINT NOT NULL, last_event TEXT, PRIMARY KEY (creditor, client_reference))",
         // Which account a site of an engine's contract belongs to; at most one active binding
         // per site, revoked bindings stay on record.
-        "CREATE TABLE site_bindings (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, contract TEXT NOT NULL, component TEXT NOT NULL, product TEXT NOT NULL, extensions TEXT, bound_at BIGINT NOT NULL, bound_by TEXT NOT NULL, revoked_at BIGINT, revoked_by TEXT)",
+        "CREATE TABLE site_bindings (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, account TEXT NOT NULL, engine TEXT NOT NULL, contract TEXT NOT NULL, component TEXT NOT NULL, product TEXT NOT NULL, purpose TEXT NOT NULL, extensions TEXT, bound_at BIGINT NOT NULL, bound_by TEXT NOT NULL, revoked_at BIGINT, revoked_by TEXT)",
         "CREATE UNIQUE INDEX site_bindings_active ON site_bindings (creditor, engine, component) WHERE revoked_at IS NULL",
+        // Where an account's credit is paid out: a change is a new row, verified by a second person.
+        "CREATE TABLE payout_accounts (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, iban TEXT NOT NULL, name TEXT NOT NULL, entered_by TEXT NOT NULL, entered BIGINT NOT NULL, verified_by TEXT, verified BIGINT, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, account, seq))",
+        // A confirmed payout run and its credit transfer file, written once.
+        "CREATE TABLE payout_runs (creditor TEXT NOT NULL, id TEXT NOT NULL, on_date TEXT NOT NULL, execution TEXT NOT NULL, created TEXT NOT NULL, confirmed_by TEXT NOT NULL, count BIGINT NOT NULL, total TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE payouts (creditor TEXT NOT NULL, id TEXT NOT NULL, run TEXT NOT NULL, account TEXT NOT NULL, amount TEXT NOT NULL, iban TEXT NOT NULL, name TEXT NOT NULL, remittance TEXT NOT NULL, state TEXT NOT NULL, outcome_on TEXT, reason TEXT, outcome_by TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
         // Idempotency-Key records, by the hash of the credential that sent them.
         "CREATE TABLE idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, status BIGINT, content_type TEXT, body TEXT, created BIGINT NOT NULL, PRIMARY KEY (scope, key))",
     ],
@@ -78,7 +87,7 @@ const MIGRATIONS_TABLE: &str =
     "CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)";
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 29] = [
+pub const TABLES: [&str; 33] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -106,6 +115,10 @@ pub const TABLES: [&str; 29] = [
     "products",
     "suspensions",
     "orders",
+    "order_lifts",
+    "payout_accounts",
+    "payout_runs",
+    "payouts",
     "idempotency",
     "site_bindings",
 ];
@@ -271,6 +284,12 @@ pub struct Write {
     pub billed: Option<(String, Vec<String>)>,
     /// The sealed bill's delivery, queued with the seal.
     pub delivery: Option<Delivery>,
+    /// A confirmed payout run and its transfers.
+    pub payout_run: Option<(RunRow, Vec<PayoutRow>)>,
+    /// `(payout, day, reason)` of a returned transfer.
+    pub payout_return: Option<(String, String, Option<String>)>,
+    /// When it is written, Unix seconds.
+    pub at: i64,
 }
 
 /// A sealed bill as stored.
@@ -284,8 +303,8 @@ pub struct BillRow {
     pub digest: String,
     /// The bill as JSON.
     pub body: String,
-    /// What the stack's `bill@1` needs beyond the bill: the zone and the section digests.
-    pub stack: String,
+    /// What the umbrella's `bill@1` needs beyond the bill: the zone and the section digests.
+    pub context: String,
 }
 
 /// One received charge, with the zone its dates are in.
@@ -379,7 +398,7 @@ async fn keep_bill(
     row: &BillRow,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO bills (creditor, number, account, seq, digest, body, stack) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO bills (creditor, number, account, seq, digest, body, context) VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(&w.creditor)
     .bind(&row.number)
@@ -387,7 +406,7 @@ async fn keep_bill(
     .bind(int(w.seq))
     .bind(&row.digest)
     .bind(&row.body)
-    .bind(&row.stack)
+    .bind(&row.context)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -536,17 +555,17 @@ impl Store {
         Ok(row.map(|r| r.get(0)))
     }
 
-    /// A sealed bill's stack context as JSON: the zone and the section digests.
+    /// A sealed bill's `bill@1` context as JSON: the zone and the section digests.
     ///
     /// # Errors
     ///
     /// The database's error.
-    pub async fn bill_stack(
+    pub async fn bill_context(
         &self,
         creditor: &str,
         number: &str,
     ) -> Result<Option<String>, sqlx::Error> {
-        let row = sqlx::query("SELECT stack FROM bills WHERE creditor = $1 AND number = $2")
+        let row = sqlx::query("SELECT context FROM bills WHERE creditor = $1 AND number = $2")
             .bind(creditor)
             .bind(number)
             .fetch_optional(&self.pool)
@@ -695,6 +714,7 @@ impl Store {
         if let Some(d) = &w.delivery {
             queue(&mut tx, w, d).await.map_err(conflict)?;
         }
+        payouts::keep(&mut tx, w).await?;
         tx.commit().await.map_err(db)
     }
 
@@ -883,28 +903,36 @@ impl Store {
         &self,
         creditor: &str,
         account: &str,
-        body: &str,
+        (body, self_billing): (&str, Option<&str>),
         (actor, at): (&str, i64),
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let kept = sqlx::query("UPDATE holders SET body = $1 WHERE creditor = $2 AND account = $3")
-            .bind(body)
-            .bind(creditor)
-            .bind(account)
-            .execute(&mut *tx)
-            .await?;
+        let kept = sqlx::query(
+            "UPDATE holders SET body = $1, self_billing = $2 WHERE creditor = $3 AND account = $4",
+        )
+        .bind(body)
+        .bind(self_billing)
+        .bind(creditor)
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
         if kept.rows_affected() == 0 {
             sqlx::query(
-                "INSERT INTO holders (creditor, account, body, delivery) VALUES ($1, $2, $3, $4)",
+                "INSERT INTO holders (creditor, account, body, delivery, self_billing) VALUES ($1, $2, $3, $4, $5)",
             )
             .bind(creditor)
             .bind(account)
             .bind(body)
             .bind(r#"{"channel":"post"}"#)
+            .bind(self_billing)
             .execute(&mut *tx)
             .await?;
         }
-        log(&mut tx, creditor, account, (actor, at), "holder", body).await?;
+        let change = match self_billing {
+            Some(agreement) => format!(r#"{{"buyer":{body},"self_billing":{agreement}}}"#),
+            None => body.to_owned(),
+        };
+        log(&mut tx, creditor, account, (actor, at), "holder", &change).await?;
         tx.commit().await
     }
 
@@ -965,6 +993,25 @@ impl Store {
                 .fetch_optional(&self.pool)
                 .await?;
         Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// The holder's self-billing agreement, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn self_billing(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let row =
+            sqlx::query("SELECT self_billing FROM holders WHERE creditor = $1 AND account = $2")
+                .bind(creditor)
+                .bind(account)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.and_then(|r| r.get(0)))
     }
 
     /// Deliveries in one status, oldest first, at most `limit`.
@@ -1823,7 +1870,7 @@ async fn insert_session(
 }
 
 /// Append one change to an account's log, in the caller's transaction.
-async fn log(
+pub(crate) async fn log(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     creditor: &str,
     account: &str,

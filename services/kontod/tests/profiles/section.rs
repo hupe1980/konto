@@ -1,6 +1,6 @@
-//! The stack's `bill-section@1` example becomes konto's section, digested as received.
+//! The umbrella's `bill-section@1` example becomes konto's section, digested as received.
 
-use konto_stack::{digest, section::receive};
+use kontod::profiles::{digest, section::receive};
 use serde_json::Value;
 
 const EXAMPLE: &str = include_str!("fixtures/bill-section@1.example.json");

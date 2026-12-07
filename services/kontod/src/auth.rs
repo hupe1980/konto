@@ -433,3 +433,7 @@ action_extractor!(
     /// Binds sites to accounts and revokes them: the adapter, or a clerk.
     Binder: SiteBind
 );
+action_extractor!(
+    /// Verifies payout accounts, runs payouts and records what the bank did: a clerk.
+    Payer: PayoutRelease
+);

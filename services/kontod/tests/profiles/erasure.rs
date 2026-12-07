@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use konto_stack::erasure::{Confirmation, Erased, document};
+use kontod::profiles::erasure::{Confirmation, Erased, document};
 use serde_json::json;
 
 fn erased() -> Erased<'static> {

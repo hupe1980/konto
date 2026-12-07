@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use crate::jcs;
+use super::jcs;
 
 /// The profile name.
 pub const BILL_SECTION: &str = "bill-section@1";

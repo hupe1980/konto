@@ -280,6 +280,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
+                "/v1/orders/claims",
                 "GET /v1/sites",
             ][..],
         ),
@@ -948,6 +949,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
+                "/v1/orders/claims",
             ]
             .contains(p)
             && (*p != "/v1/sites" || *m != "GET")
@@ -1516,7 +1518,7 @@ async fn a_guthaben_needs_nothing_paid() {
 }
 
 #[tokio::test]
-async fn a_sealed_bill_is_the_stacks_bill_document_with_its_digest() {
+async fn a_sealed_bill_is_the_profiles_bill_document_with_its_digest() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
     holder(&app).await;
@@ -1525,7 +1527,7 @@ async fn a_sealed_bill_is_the_stacks_bill_document_with_its_digest() {
     let answer = ok(&app, "GET", "/v1/bills/R-2027-000001", None).await;
     assert_eq!(
         answer["digest"],
-        konto_stack::digest(&doc).unwrap(),
+        kontod::profiles::digest(&doc).unwrap(),
         "the answer names the document's digest"
     );
     // Each section names the digest of the bill-section@1 the producer delivered.
@@ -1542,18 +1544,16 @@ async fn a_sealed_bill_is_the_stacks_bill_document_with_its_digest() {
             .unwrap();
         assert_eq!(
             digest,
-            konto_stack::digest(delivered).unwrap(),
+            kontod::profiles::digest(delivered).unwrap(),
             "{}",
             placed["key"]
         );
     }
-    // Apart from its number, it is the stack's example of this household's January.
+    // Apart from its number, it is the umbrella's example of this household's January.
     doc["number"] = json!({ "series": "R-2027", "sequence": 42 });
     doc["previous"] = json!({ "series": "R-2027", "sequence": 41 });
-    let mut example: Value = serde_json::from_str(include_str!(
-        "../../../crates/konto-stack/tests/fixtures/bill@1.household.json"
-    ))
-    .unwrap();
+    let mut example: Value =
+        serde_json::from_str(include_str!("profiles/fixtures/bill@1.household.json")).unwrap();
     // konto names the kind on every bill; the umbrella's example predates the field.
     example["kind"] = json!("invoice");
     assert_eq!(doc, example);

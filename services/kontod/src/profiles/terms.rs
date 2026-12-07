@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use crate::rated::Money;
+use super::rated::Money;
 
 /// The profile name.
 pub const COLLECTION_TERMS: &str = "collection-terms@1";

@@ -382,9 +382,9 @@ dependencies = [
 
 [[package]]
 name = "billing"
-version = "0.17.0"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4422249c8d367ec4d5f0dcb46991240224cc6a2095900e6533642951ed2a0d6a"
+checksum = "5ee24668a6649ab245539cd7be78fea191bd5ca42a2279cdf9845c344eaf7796"
 dependencies = [
  "rust_decimal",
  "serde",
@@ -1455,9 +1455,9 @@ dependencies = [
 
 [[package]]
 name = "en16931"
-version = "0.11.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a42397294e79781901a608277205c34d43014b558dea9bb1841ad027d40392a3"
+checksum = "bb57df8949be9615b85eff730c77fb33711efdecec80ef412fdc5b0bad6f5022"
 dependencies = [
  "billing",
  "rust_decimal",
@@ -1467,9 +1467,9 @@ dependencies = [
 
 [[package]]
 name = "en16931-formats"
-version = "0.11.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a11e052234d5af41f8ba05701ab831cfe4dfd03826867f567315384f22f0cef9"
+checksum = "95bc426ece631361a8cc7ba56b2cf0529fc4029dc31a05bfddca9c4279052e21"
 dependencies = [
  "en16931",
  "flate2",
@@ -2845,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "en16931-formats",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2884,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2897,7 +2897,7 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "doubleentry",
  "konto-bill",
@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2931,21 +2931,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "konto-stack"
-version = "0.5.0"
-dependencies = [
- "konto-bill",
- "konto-collect",
- "konto-core",
- "rust_decimal",
- "serde",
- "serde_json",
- "time",
-]
-
-[[package]]
 name = "konto-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "konto-bill",
  "serde_json",
@@ -2953,7 +2940,7 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2969,7 +2956,6 @@ dependencies = [
  "konto-core",
  "konto-ledger",
  "konto-render",
- "konto-stack",
  "p256",
  "passkey-authenticator",
  "passkey-client",
@@ -4905,9 +4891,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap 2.14.2",

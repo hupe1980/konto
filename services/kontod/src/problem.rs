@@ -53,6 +53,9 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::DeliverySettled
         | RefusalKind::EventConflict
         | RefusalKind::SiteBound
+        | RefusalKind::SitePurposeMixed
+        | RefusalKind::PayoutAccountUnverified
+        | RefusalKind::FourEyes
         | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
         RefusalKind::IdempotencyKeyInvalid | RefusalKind::IdempotencyKeyMismatch => {
             StatusCode::BAD_REQUEST

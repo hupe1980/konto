@@ -54,7 +54,7 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
     );
     assert_eq!(again["site"]["id"], one.as_str());
 
-    // A stale reassignment: the site is bound elsewhere until revoked (SR-002).
+    // A stale reassignment: the site is bound elsewhere until revoked.
     let (status, problem) = bind(&app, &site(OTHER, "V-77/1", "51238696781")).await;
     assert_eq!(
         (status, kind(&problem)),
@@ -67,7 +67,7 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
         "other content too"
     );
 
-    // mako looks the site up before it acts; telco cannot (SR-003).
+    // mako looks the site up before it acts; telco cannot.
     let found = as_(&app, TOKEN_P, "GET", "/v1/sites?component=V-77/1", None).await;
     assert_eq!(found["site"]["account"], ACCOUNT);
     assert_eq!(
@@ -96,7 +96,7 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
     .await;
     assert_eq!(listed["sites"].as_array().unwrap().len(), 2);
 
-    // Revoke, then the site moves (SR-010: who and when stay on record).
+    // Revoke, then the site moves; who and when stay on record.
     let revoked = as_(
         &app,
         TOKEN_ADAPTER,
@@ -123,7 +123,7 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
         "the revoked binding stays readable to a clerk"
     );
 
-    // Only the adapter and clerks bind (SR-001).
+    // Only the adapter and clerks bind.
     for token in [TOKEN_P, TOKEN_C, TOKEN_PORTAL] {
         let (status, problem, _) = call(
             &app,
@@ -166,7 +166,7 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
         "another creditor's token reaches nothing"
     );
 
-    // What a binding must not carry (SR-008).
+    // What a binding must not carry.
     let mut large = site(ACCOUNT, "V-77/5", "x");
     large["extensions"]["energy"]["notiz"] = json!("x".repeat(5 * 1024));
     let mut newline = site(ACCOUNT, "V-77/\n5", "x");
@@ -227,7 +227,7 @@ async fn suspended(app: &axum::Router) -> (String, String, String) {
     holder(app).await;
     seal_january(app).await;
     let mut contract: Value = serde_json::from_str(include_str!(
-        "../../../crates/konto-stack/tests/fixtures/product-lifecycle@1.example.json"
+        "profiles/fixtures/product-lifecycle@1.example.json"
     ))
     .unwrap();
     contract["product"] = json!({ "id": "p-77", "account": ACCOUNT });
@@ -343,7 +343,8 @@ async fn one_of_two_sites_is_suspended_and_completed_on(url: &str) {
     let pulled = as_(&app, TOKEN_P, "GET", "/v1/orders", None).await;
     let items = pulled["orders"][0]["items"].as_array().unwrap();
     assert_eq!(items.len(), 1, "only the authorised site");
-    assert_eq!(items[0]["extensions"]["de.konto"]["component"], "V-77/1");
+    assert_eq!(items[0]["site"]["component"], "V-77/1");
+    assert_eq!(items[0]["site"]["contract"], "mako:vertrag/V-77");
     // mako reports in progress, then the physical interruption.
     let report = |state: &str, item: &str| json!({ "profile": "order@1", "client_reference": reference, "state": state, "items": [{ "id": "1", "action": "suspend", "state": item }] });
     send(
@@ -459,6 +460,111 @@ async fn revoking_a_site_of_an_open_suspension_lifts_it_on(url: &str) {
     );
 }
 
+async fn a_lift_names_what_it_ends_and_lifts_each_site_once_on(url: &str) {
+    let (app, _) = service(url).await;
+    let (_, b, reference) = suspended(&app).await;
+
+    // Site 2 is revoked, which lifts it, and bound to another account.
+    as_(
+        &app,
+        TOKEN_ADAPTER,
+        "DELETE",
+        &format!("/v1/sites/{b}"),
+        None,
+    )
+    .await;
+    let (status, moved) = bind(&app, &site(OTHER, "V-77/2", "51238696799")).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+
+    // The first account pays: the lift names site 1 only.
+    pay(&app, "p-all", "31.00", "2027-04-03").await;
+    let pulled = as_(&app, TOKEN_P, "GET", "/v1/orders", None).await;
+    let resumes: Vec<&Value> = pulled["orders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| o["items"][0]["action"] == "resume")
+        .collect();
+    assert_eq!(resumes.len(), 2, "one per revocation, one per payment");
+    let mut lifts: Vec<(Value, Value)> = resumes
+        .iter()
+        .flat_map(|o| o["items"].as_array().unwrap().iter())
+        .map(|i| {
+            (
+                i["site"]["component"].clone(),
+                i["extensions"]["de.konto"]["lifts"].clone(),
+            )
+        })
+        .collect();
+    lifts.sort_by_key(|(component, _)| component.to_string());
+    assert_eq!(
+        lifts,
+        vec![
+            (
+                json!("V-77/1"),
+                json!({ "client_reference": reference, "item": "1" })
+            ),
+            (
+                json!("V-77/2"),
+                json!({ "client_reference": reference, "item": "2" })
+            ),
+        ],
+        "each suspended item lifted once, each naming the order and item it ends"
+    );
+    pay(&app, "p-again", "5.00", "2027-04-04").await;
+    assert_eq!(orders_of(&app).await.len(), 3, "nothing more");
+}
+
+async fn the_engine_reads_the_claims_behind_its_order_on(url: &str) {
+    let (app, _) = service(url).await;
+    let (_, _, reference) = suspended(&app).await;
+    let path = format!("/v1/orders/claims?client_reference={reference}");
+
+    let claims = as_(&app, TOKEN_P, "GET", &path, None).await;
+    assert_eq!(claims["account"], ACCOUNT);
+    assert_eq!(claims["contract"], "mako:vertrag/V-77");
+    assert!(claims["evidence"].as_str().unwrap().starts_with("sha256:"));
+    let list = claims["claims"].as_array().unwrap();
+    assert_ne!(list.len(), 0);
+    for claim in list {
+        assert_eq!(claim["matched"], true, "{claim}");
+        assert!(claim["bill"].as_str().is_some_and(|b| !b.is_empty()));
+        assert!(!claim["sources"].as_array().unwrap().is_empty(), "{claim}");
+    }
+    let text = claims.to_string();
+    assert!(
+        !text.contains("Härtefall") && !text.contains("clerk:"),
+        "neither the reason nor the reviewer reaches the engine"
+    );
+
+    // Another engine and another creditor see no such order.
+    for token in [TOKEN_TELCO, TOKEN_B] {
+        let (status, _, _) = call(&app, "GET", &path, Some(token), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{token}");
+    }
+    let (status, _, _) = call(
+        &app,
+        "GET",
+        "/v1/orders/claims?client_reference=konto:suspend/none",
+        Some(TOKEN_P),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_lift_names_what_it_ends_and_lifts_each_site_once() {
+    let dir = tempfile::tempdir().unwrap();
+    a_lift_names_what_it_ends_and_lifts_each_site_once_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test]
+async fn the_engine_reads_the_claims_behind_its_order() {
+    let dir = tempfile::tempdir().unwrap();
+    the_engine_reads_the_claims_behind_its_order_on(&sqlite(&dir)).await;
+}
+
 #[tokio::test]
 async fn a_sender_may_be_named_by_a_urn() {
     use base64::Engine as _;
@@ -564,4 +670,8 @@ async fn the_site_scenarios_on_postgres() {
     a_payment_that_clears_the_arrears_lifts_the_suspension_once_on(&url).await;
     empty().await;
     revoking_a_site_of_an_open_suspension_lifts_it_on(&url).await;
+    empty().await;
+    a_lift_names_what_it_ends_and_lifts_each_site_once_on(&url).await;
+    empty().await;
+    the_engine_reads_the_claims_behind_its_order_on(&url).await;
 }

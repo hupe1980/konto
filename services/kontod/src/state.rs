@@ -47,6 +47,41 @@ pub enum Command {
         /// The review it was confirmed under.
         review: Review,
     },
+    /// A payout run confirmed under its review.
+    Payout {
+        /// The booking date.
+        #[serde(with = "day")]
+        on: Date,
+        /// The accounts paid, with the payout-account revision each was reviewed with.
+        payees: Vec<(AccountId, Digest)>,
+        /// The review it was confirmed under; its id is the run's.
+        review: Review,
+    },
+    /// A transfer the bank returned, booked back as an open credit.
+    PayoutReturn {
+        /// The transfer.
+        payout: String,
+        /// The account it paid.
+        account: AccountId,
+        /// Its amount.
+        #[serde(with = "rust_decimal::serde::str")]
+        amount: rust_decimal::Decimal,
+        /// The day of the return.
+        #[serde(with = "day")]
+        on: Date,
+    },
+}
+
+/// The ledger's payees of a stored run.
+#[must_use]
+pub fn payees(stored: &[(AccountId, Digest)]) -> Vec<konto_ledger::Payee> {
+    stored
+        .iter()
+        .map(|(account, revision)| konto_ledger::Payee {
+            account: account.clone(),
+            revision: *revision,
+        })
+        .collect()
 }
 
 impl Command {
@@ -57,6 +92,8 @@ impl Command {
             Self::Seal { .. } => "seal",
             Self::Receive { .. } => "receive",
             Self::Allocate { .. } => "allocate",
+            Self::Payout { .. } => "payout",
+            Self::PayoutReturn { .. } => "payout_return",
         }
     }
 
@@ -81,6 +118,21 @@ impl Command {
                     *on,
                     false,
                 )
+                .map(|_| ()),
+            Self::Payout {
+                on,
+                payees: stored,
+                review,
+            } => books
+                .confirm_payouts(key, review, &review.actor, *on, &payees(stored), false)
+                .map(|_| ()),
+            Self::PayoutReturn {
+                payout,
+                account,
+                amount,
+                on,
+            } => books
+                .return_payout(payout, account, *amount, *on)
                 .map(|_| ()),
         }
     }
@@ -261,6 +313,16 @@ impl AppState {
     }
 
     /// Rebuild a creditor's books by replaying its commands; every head must match.
+    /// Rebuild `tenant` from the store, after books that ran ahead of it.
+    ///
+    /// # Errors
+    ///
+    /// As loading.
+    pub async fn rebuild(&self, creditor: &CreditorId, tenant: &mut Tenant) -> Result<(), Problem> {
+        *tenant = self.load(creditor).await?;
+        Ok(())
+    }
+
     async fn load(&self, creditor: &CreditorId) -> Result<Tenant, Problem> {
         let store = &self.store;
         let stored = store
@@ -348,6 +410,9 @@ impl AppState {
             payment: None,
             billed: None,
             delivery: None,
+            payout_run: None,
+            payout_return: None,
+            at: self.now().unix_timestamp(),
         };
         extra(&mut write);
         match self.store.commit(&write).await {

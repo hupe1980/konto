@@ -71,7 +71,8 @@
     "why": "unknown top-level member",
     "set": {
       "unknown": true
-    }
+    },
+    "for": "producer"
   },
   {
     "why": "missing evidence digest",

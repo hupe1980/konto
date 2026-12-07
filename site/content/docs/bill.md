@@ -47,11 +47,11 @@ Anyone recomputes it with a JCS library and no konto code. kontod serves the doc
 portal shows it as the Prüfsumme. The document says whether it is an `invoice` or a
 `statement` of charges not subject to VAT (`kind`), and names the bills it corrects
 (`preceding`). The household bill in `crates/konto-bill/tests/fixtures/household.json` is
-the stack's `bill@1` example; its digest is
+the umbrella's `bill@1` example; its digest is
 `sha256:d14201e45cfc0b56d29f8542d3df56a333f8355435a90ae414eb18c5d5ff5890`.
 
 Inside, `konto-bill` seals each bill with its own encoding, so the crate needs no
-knowledge of the stack. „Rechnung nachrechnen“ checks that seal:
+knowledge of the umbrella. „Rechnung nachrechnen“ checks that seal:
 
 | Value | Bytes |
 |---|---|

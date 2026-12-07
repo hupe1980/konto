@@ -65,17 +65,17 @@ boundary:
         echo "$hits" >&2
         exit 1
     fi
-    # Published crates know no stack: profiles, URNs and the stack itself stay in
-    # konto-stack and kontod (publish = false).
+    # Published crates know no umbrella: profiles, URNs and the umbrella's name stay in
+    # kontod (publish = false).
     names="$(grep -rnE '@1\b|urn:open-utility-stack|Open Utility Stack' \
         crates/konto-core/src crates/konto-bill/src crates/konto-collect/src \
         crates/konto-ledger/src crates/konto-render/src crates/konto/src || true)"
     if [ -n "$names" ]; then
-        echo "❌ a published crate names the stack:" >&2
+        echo "❌ a published crate names the umbrella:" >&2
         echo "$names" >&2
         exit 1
     fi
-    echo "🧱 boundary: no engine crate in the graph, no stack name in a published crate"
+    echo "🧱 boundary: no engine crate in the graph, no umbrella name in a published crate"
 
 # 🧪 Every test
 test:
@@ -88,7 +88,8 @@ test:
 perf:
     cargo test --release -q -p konto-bill -p konto-collect -p konto-ledger -p kontod -- --exact \
         thousand_charges_are_instant a_thousand_claims_across_ten_contracts_are_instant \
-        a_thousand_charges_and_a_hundred_payments_are_fast a_thousand_charges_are_delivered_and_sealed_quickly
+        a_thousand_charges_and_a_hundred_payments_are_fast a_thousand_charges_are_delivered_and_sealed_quickly \
+        a_run_of_a_thousand_accounts_is_quick
 
 # The customer recomputes a bill in the browser with the same code konto sealed it
 # with, so the domain crates must build for WebAssembly.
@@ -165,7 +166,7 @@ site-assets: wasm web-deps
     konto=target/debug/konto
     "$konto" example > "$demo/sealed.json"
     # What kontod answers for a bill: the bill with konto's own verdict.
-    digest="$(cargo run -q -p konto-stack --example digest -- Europe/Berlin < "$demo/sealed.json")"
+    digest="$(cargo run -q -p kontod --example digest -- Europe/Berlin < "$demo/sealed.json")"
     "$konto" check "$demo/sealed.json" --json | python3 -c 'import json,sys; v=json.load(sys.stdin); v["bill"]=json.load(open(sys.argv[1])); v["digest"]=sys.argv[2]; print(json.dumps(v))' "$demo/sealed.json" "$digest" > "$demo/bill.json"
     "$konto" render "$demo/sealed.json" --format pdf --output "$demo/rechnung.pdf"
     "$konto" render "$demo/sealed.json" --format cii --output "$demo/rechnung.xml"
@@ -198,7 +199,7 @@ test-db:
     trap 'docker rm -f konto-test-pg >/dev/null' EXIT
     port="$(docker port konto-test-pg 5432/tcp | head -1 | sed 's/.*://')"
     until docker exec konto-test-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test stack --test sites
+    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --test payouts
 
 # Sign-in with a real OpenID Connect provider: Keycloak in a container with konto's realm,
 # driven through its login form (services/kontod/tests/keycloak.rs).

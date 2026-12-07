@@ -688,6 +688,7 @@ async fn a_customer_session_reaches_only_its_routes() {
         "/v1/accounts/{account}/settings",
         "/v1/accounts/{account}/payment",
         "/v1/accounts/{account}/delivery",
+        "/v1/accounts/{account}/payout-account",
     ];
     for (method, route) in ROUTES
         .iter()

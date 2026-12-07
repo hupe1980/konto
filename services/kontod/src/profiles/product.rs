@@ -8,7 +8,7 @@ use konto_core::{AccountId, ContractRef, Refusal};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::common::{Reason, ZonedDate, client_reference, extensions, id, invalid};
+use super::common::{Reason, ZonedDate, client_reference, extensions, id, invalid};
 
 /// The profile name.
 pub const PRODUCT_LIFECYCLE: &str = "product-lifecycle@1";

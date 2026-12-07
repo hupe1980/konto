@@ -1,6 +1,6 @@
 [package]
 name = "konto-render"
-description = "konto's sealed bill as XRechnung (CII, UBL), as an accessible PDF/A-3 with the e-invoice embedded, and as German HTML."
+description = "konto's sealed bill as XRechnung (CII, UBL), as an accessible PDF/A-3 with the e-invoice embedded, and as German HTML; a Gutschrift for self-billing."
 keywords = ["invoice", "xrechnung", "zugferd", "pdf", "en16931"]
 categories = ["finance", "rendering"]
 readme = "README.md"

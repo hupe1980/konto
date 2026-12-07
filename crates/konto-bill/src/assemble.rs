@@ -98,5 +98,6 @@ pub fn assemble(
         charges: taken,
         payments: prepaid,
         preceding: preceding.to_vec(),
+        self_billing: None,
     })
 }

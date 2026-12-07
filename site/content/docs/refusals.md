@@ -82,6 +82,11 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `site_not_eligible` | 422 | A site that is not bound to the account at the contract's engine, or not active. | Nur Lieferstellen nennen, die diesem Vertragskonto beim Erzeuger des Vertrags zugeordnet und aktiv sind. |
 | `sites_required` | 422 | An approved suspension names no site. | Bei der Freigabe die zu sperrenden Lieferstellen nennen. |
 | `site_bound` | 409 | A site bound to an account with other content; revoke it first. | Die Zuordnung der Lieferstelle zuerst aufheben, dann neu zuordnen. |
+| `account_unresolved` | 422 | A charge without account that no single feed-in site of its engine resolves to an account. | Die Einspeisestelle genau einem Vertragskonto zuordnen (Zweck feed-in) oder das Konto in der Position nennen. |
+| `site_purpose_mixed` | 409 | A site whose purpose differs from the account's other active sites. | Bezug und Einspeisung auf getrennten Vertragskonten führen. |
+| `self_billing_missing` | 422 | A Gutschrift without the generator's agreement, tax identification or verified payout account. | Gutschriftsvereinbarung mit Datum, Steuernummer oder USt-IdNr. und ein geprüftes Auszahlungskonto hinterlegen. |
+| `payout_account_unverified` | 409 | A payout to an account no second person has verified, or that changed since. | Das Auszahlungskonto von einer zweiten Person prüfen lassen und neu prüfen. |
+| `four_eyes` | 409 | The same person entered and would verify a payout account. | Eine andere Person prüft das Auszahlungskonto. |
 | `idempotency_key_invalid` | 400 | An `Idempotency-Key` that is empty, too long or not printable ASCII. | Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden. |
 | `idempotency_key_mismatch` | 400 | An `Idempotency-Key` that differs from the body's own reference. | Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen. |
 | `idempotency_key_reused` | 422 | An `Idempotency-Key` used before for another request. | Für eine andere Anfrage einen neuen Idempotency-Key verwenden. |

@@ -747,7 +747,7 @@
         },
         "requestBody": {
           "required": true,
-          "description": "{buyer: {name, address, vat_id?, electronic_address?, leitweg_id?, mandate?, iban?}, delivery?: {channel: \"post\"} | {channel: \"email\", consent: \"YYYY-MM-DD\"}}; email needs buyer.electronic_address",
+          "description": "{buyer: {name, address, vat_id?, leitweg_id?}, self_billing?: {agreed_on, tax_number? | vat_id? | small_business_id?}}. Delivery and mandate change through …/delivery and …/payment. self_billing is a generator's prior agreement: the bills of its feed-in sites are Gutschriften.",
           "content": {
             "application/json": {
               "schema": {
@@ -2439,7 +2439,7 @@
     },
     "/v1/events": {
       "post": {
-        "summary": "The stack's events, signed: one CloudEvent or a batch of at most 1,000",
+        "summary": "The umbrella's events, signed: one CloudEvent or a batch of at most 1,000",
         "description": "Standard Webhooks v1: webhook-id, webhook-timestamp (within 300 s) and webhook-signature, HMAC-SHA256 over id.timestamp.body with a key of a sender in KONTO_SENDERS; no bearer token. Structured mode, application/cloudevents+json or application/cloudevents-batch+json. dataschema names rated-charge, bill-section, collection-terms, product-lifecycle or order (urn:open-utility-stack:<name>:1); dataclassification is required. Each event is applied once per sender, source and id.",
         "parameters": [
           {
@@ -2911,6 +2911,527 @@
           },
           "503": {
             "description": "{status: unavailable}, without detail"
+          }
+        }
+      }
+    },
+    "/v1/orders/claims": {
+      "get": {
+        "summary": "The reviewed claims behind a suspension order",
+        "description": "Roles: producer (its own engine's orders), clerk. 404 for an order of another engine or creditor. The claims as the reviewer decided on them, without the reviewer or the reason; an unmatched claim has matched: false.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "client_reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{client_reference, account, contract, evidence, decided_on, claims: [{claim, bill?, sources, due, open, matched}]}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/payout-account": {
+      "put": {
+        "summary": "Enter where the account's credit is paid out",
+        "description": "Roles: clerk, customer (the account's holder; a sign-in within 15 minutes). A new or changed account is unverified until another clerk verifies it.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{account, payout_account: {iban (masked for customers), name, verified, revision?, entered_by?, verified_by?}}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{iban, name (at most 70 characters a SEPA transfer carries)}"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "End the payout account",
+        "description": "Roles: clerk, customer (the account's holder; a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{account, payout_account: null}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{account}/payout-account/verification": {
+      "post": {
+        "summary": "Verify the payout account (four eyes)",
+        "description": "Roles: clerk, not the one who entered it (four_eyes). Names the revision checked; a changed account refuses payout_account_unverified.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{account, payout_account}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{revision}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payouts/review": {
+      "post": {
+        "summary": "Review a payout run",
+        "description": "Roles: clerk. Every account whose open credit exceeds its open debits with a verified payout account, at most 1,000 (more: true beyond); the others skipped with a reason (no_account, unverified).",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{run, on, execution, payouts: [{id, account, amount, amount_de, iban, name, remittance}], count, total, total_de, skipped: [{account, amount, amount_de, reason}], more, review}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{on, execution}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payouts": {
+      "post": {
+        "summary": "Confirm a payout run",
+        "description": "Roles: clerk. Books one transfer per account, clears the credits it pays and keeps the run's pain.001.001.09 file. A change since the review refuses stale_evidence; a second confirmation review_already_used.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run, as GET /v1/payout-runs/{run} answers"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{on, execution, review}"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Transfers, of one account or all",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{payouts: [{id, run, account, amount, amount_de, iban, name, remittance, state (booked, executed, returned), outcome_on?, reason?}]}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payouts/{id}/outcome": {
+      "post": {
+        "summary": "Record what the bank did with a transfer",
+        "description": "Roles: clerk. executed, or returned: booked back as an open credit for a later run. The same outcome again answers the transfer as it stands.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The transfer"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{state: executed|returned, on, reason?}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payout-runs/{run}": {
+      "get": {
+        "summary": "A payout run and its transfers",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{id, on_date, execution, created, confirmed_by, count, total, total_de, payouts, file}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payout-runs/{run}/pain.001": {
+      "get": {
+        "summary": "The run's SEPA credit transfer file",
+        "description": "Roles: clerk. pain.001.001.09, the same bytes on every read.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "application/xml"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }

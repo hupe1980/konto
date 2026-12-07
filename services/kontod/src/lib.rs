@@ -34,8 +34,10 @@ pub mod erasure;
 pub mod events;
 pub mod idempotency;
 pub mod oidc;
+pub mod payouts;
 pub mod policy;
 pub mod problem;
+pub mod profiles;
 pub mod routes;
 pub mod settings;
 pub mod sites;
@@ -79,7 +81,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/bills/{number}", get(routes::bill_read))
         .route(
             "/v1/bills/{number}/document",
-            get(routes::bill_stack_document),
+            get(routes::bill_profile_document),
         )
         .route("/v1/accounts/{account}/erasure", post(erasure::erase))
         .route("/v1/erasures/{id}", get(erasure::read))
@@ -150,8 +152,22 @@ pub fn app(state: AppState) -> Router {
             post(suspension::decision),
         )
         .route("/v1/orders", get(suspension::orders))
+        .route("/v1/orders/claims", get(suspension::claims))
         .route("/v1/sites", get(sites::lookup).post(sites::bind))
         .route("/v1/sites/{id}", delete(sites::revoke))
+        .route(
+            "/v1/accounts/{account}/payout-account",
+            put(payouts::put).delete(payouts::end),
+        )
+        .route(
+            "/v1/accounts/{account}/payout-account/verification",
+            post(payouts::verify),
+        )
+        .route("/v1/payouts/review", post(payouts::review))
+        .route("/v1/payouts", get(payouts::list).post(payouts::confirm))
+        .route("/v1/payouts/{id}/outcome", post(payouts::outcome))
+        .route("/v1/payout-runs/{run}", get(payouts::run))
+        .route("/v1/payout-runs/{run}/pain.001", get(payouts::file))
         .route("/livez", get(routes::livez))
         .route("/readyz", get(routes::readyz))
         .layer(axum::middleware::from_fn_with_state(

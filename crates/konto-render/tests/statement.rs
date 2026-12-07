@@ -135,6 +135,11 @@ fn a_bill_names_the_bills_it_corrects() {
             .as_deref(),
         Some("2026-12-31")
     );
+    assert_eq!(
+        ubl.type_code.as_ref().map(en16931::invoice::Code::as_str),
+        Some("384"),
+        "a correction between German parties"
+    );
     let cii = read_back(&xrechnung(&bill, Syntax::Cii).unwrap());
     assert_eq!(
         cii.preceding_invoices[0].reference.as_str(),

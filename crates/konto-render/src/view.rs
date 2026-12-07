@@ -134,13 +134,14 @@ pub struct Row {
 pub struct View {
     /// `R-2027-000001`, or `Vorschau`.
     pub number: String,
-    /// What the document is: `Rechnung`, or for charges not subject to VAT only
-    /// `Aufstellung nicht steuerbarer Beträge`.
+    /// What the document is: `Rechnung`, `Gutschrift`, or for charges not subject to VAT
+    /// only `Aufstellung nicht steuerbarer Beträge`.
     pub title: String,
     /// `Rechnung R-2027-000001`, or `Rechnungsvorschau`.
     pub heading: String,
-    /// „Korrigiert Rechnung R-2026-000012 vom 31.12.2026.“, one per earlier bill.
-    pub corrects: Vec<String>,
+    /// Notes under the heading: „Korrigiert Rechnung R-2026-000012 vom 31.12.2026.“ per
+    /// earlier bill, and a Gutschrift's marking and the generator's tax identification.
+    pub notes: Vec<String>,
     /// The seller.
     pub seller: Party,
     /// The buyer.
@@ -193,6 +194,16 @@ fn due(bill: &Bill) -> Due {
     let r = &bill.request;
     let c = &bill.computed;
     let date = format_date_de(r.due_date);
+    if let Some(agreement) = &r.self_billing {
+        return Due {
+            label: "Wir zahlen Ihnen".to_owned(),
+            amount: Some(eur(c.payable)),
+            lines: vec![format!(
+                "Wir überweisen den Betrag auf Ihr Konto mit der IBAN-Endung {}.",
+                iban_tail(&agreement.payee_iban)
+            )],
+        };
+    }
     match c.payable.cmp(&Decimal::ZERO) {
         std::cmp::Ordering::Greater => {
             let how = match (&r.buyer.mandate, &r.seller.creditor_id) {
@@ -318,7 +329,14 @@ fn total_rows(bill: &Bill, out_of_scope: bool) -> Vec<Row> {
         &[
             ("Nettobetrag", c.net_total),
             ("Umsatzsteuer", c.vat_total),
-            ("Rechnungsbetrag", c.gross_total),
+            (
+                if bill.request.self_billing.is_some() {
+                    "Gutschriftsbetrag"
+                } else {
+                    "Rechnungsbetrag"
+                },
+                c.gross_total,
+            ),
             ("Bereits gezahlt (Abschläge)", -c.prepaid),
         ]
     };
@@ -332,26 +350,50 @@ fn total_rows(bill: &Bill, out_of_scope: bool) -> Vec<Row> {
         .collect()
 }
 
-/// The view of a bill, with the variance against the previous bill when given.
-#[must_use]
-pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
-    let r = &bill.request;
-    let c = &bill.computed;
-    let s = &r.seller;
-    let b = &r.buyer;
-    let number = number(bill);
-    let out_of_scope = bill.out_of_scope();
-    let title = if out_of_scope {
-        "Aufstellung nicht steuerbarer Beträge"
-    } else {
-        "Rechnung"
-    };
-    let heading = match &bill.status {
-        BillStatus::Sealed { .. } => format!("{title} {number}"),
-        BillStatus::Preview if out_of_scope => format!("{title} (Vorschau)"),
-        BillStatus::Preview => "Rechnungsvorschau".to_owned(),
-    };
-    let corrects = r
+/// The request from the generator's side: every amount negated, payments left out.
+pub(crate) fn generator_side(r: &konto_bill::BillRequest) -> konto_bill::BillRequest {
+    let mut out = r.clone();
+    out.payments.clear();
+    for charge in &mut out.charges {
+        charge.amount = match &charge.amount {
+            konto_bill::ChargeAmount::Metered {
+                quantity,
+                unit,
+                unit_price,
+            } => konto_bill::ChargeAmount::Metered {
+                quantity: -*quantity,
+                unit: unit.clone(),
+                unit_price: *unit_price,
+            },
+            konto_bill::ChargeAmount::Fixed { net } => {
+                konto_bill::ChargeAmount::Fixed { net: -*net }
+            }
+        };
+    }
+    out
+}
+
+/// The marking a Gutschrift carries [UStG § 14 Abs. 4 Satz 1 Nr. 10].
+pub(crate) const GUTSCHRIFT: &str = "Gutschrift im Sinne des § 14 Abs. 2 Satz 5 UStG";
+
+/// A Gutschrift is read by the generator: its amounts are shown from the generator's side.
+fn shown(bill: &Bill) -> std::borrow::Cow<'_, Bill> {
+    if bill.request.self_billing.is_none() {
+        return std::borrow::Cow::Borrowed(bill);
+    }
+    let request = generator_side(&bill.request);
+    konto_bill::compose(&request).map_or(std::borrow::Cow::Borrowed(bill), |computed| {
+        std::borrow::Cow::Owned(Bill {
+            request,
+            computed,
+            ..bill.clone()
+        })
+    })
+}
+
+/// The notes under the heading: the bills corrected, and a Gutschrift's marking.
+fn notes(r: &konto_bill::BillRequest) -> Vec<String> {
+    let mut notes: Vec<String> = r
         .preceding
         .iter()
         .map(|p| {
@@ -362,10 +404,66 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
             )
         })
         .collect();
+    if let Some(agreement) = &r.self_billing {
+        let id = agreement
+            .vat_id
+            .as_ref()
+            .map(|v| format!("USt-IdNr. {v}"))
+            .or_else(|| {
+                agreement
+                    .tax_number
+                    .as_ref()
+                    .map(|t| format!("Steuernummer {t}"))
+            })
+            .or_else(|| {
+                agreement
+                    .small_business_id
+                    .as_ref()
+                    .map(|k| format!("Kleinunternehmer-Identifikationsnummer {k}"))
+            })
+            .unwrap_or_default();
+        notes.push(format!(
+            "{GUTSCHRIFT}, vereinbart am {}. Leistender: {}, {id}.",
+            format_date_de(agreement.agreed_on),
+            r.buyer.name
+        ));
+    }
+    notes
+}
+
+/// The view of a bill, with the variance against the previous bill when given.
+#[must_use]
+pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
+    let shown = shown(bill);
+    let bill = shown.as_ref();
+    let r = &bill.request;
+    let c = &bill.computed;
+    let s = &r.seller;
+    let b = &r.buyer;
+    let number = number(bill);
+    let out_of_scope = bill.out_of_scope();
+    let title = if r.self_billing.is_some() {
+        "Gutschrift"
+    } else if out_of_scope {
+        "Aufstellung nicht steuerbarer Beträge"
+    } else {
+        "Rechnung"
+    };
+    let heading = match &bill.status {
+        BillStatus::Sealed { .. } => format!("{title} {number}"),
+        BillStatus::Preview if out_of_scope => format!("{title} (Vorschau)"),
+        BillStatus::Preview => "Rechnungsvorschau".to_owned(),
+    };
+    let notes = notes(r);
     let last = r.period.end().previous_day().unwrap_or(r.period.end());
     let vat = vat_rows(bill);
     let totals = total_rows(bill, out_of_scope);
-    let total = if c.payable < Decimal::ZERO {
+    let total = if r.self_billing.is_some() {
+        Row {
+            label: "Wir zahlen Ihnen".to_owned(),
+            amount: eur(c.payable),
+        }
+    } else if c.payable < Decimal::ZERO {
         Row {
             label: "Ihr Guthaben".to_owned(),
             amount: eur(-c.payable),
@@ -400,7 +498,9 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
         ),
         meta: format!(
             "{} {} · Zeitraum {} bis {} · Vertragskonto {}",
-            if out_of_scope {
+            if r.self_billing.is_some() {
+                "Gutschriftsdatum"
+            } else if out_of_scope {
                 "Datum"
             } else {
                 "Rechnungsdatum"
@@ -424,7 +524,7 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
         legal: legal.join(" · "),
         number,
         title: title.to_owned(),
-        corrects,
+        notes,
     }
 }
 

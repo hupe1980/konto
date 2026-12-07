@@ -1,9 +1,9 @@
-//! The stack's digest: SHA-256 over the RFC 8785 (JSON Canonicalization Scheme) form of a
+//! The umbrella's digest: SHA-256 over the RFC 8785 (JSON Canonicalization Scheme) form of a
 //! document, written `sha256:<64 hex>`.
 //!
 //! Profile documents carry only strings, integers within ±2^53, booleans, null, arrays and
 //! objects; a float is refused, not digested, because its canonical form depends on
-//! formatting rules the stack does not rely on.
+//! formatting rules the umbrella does not rely on.
 
 use std::fmt::Write as _;
 

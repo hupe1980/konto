@@ -1,13 +1,10 @@
-//! The stack's `rated-charge@1` example becomes a charge and a bill; what konto cannot bill
+//! The umbrella's `rated-charge@1` example becomes a charge and a bill; what konto cannot bill
 //! is refused with the line named.
 
-#[path = "../../konto-bill/tests/common/mod.rs"]
-mod common;
-
-use common::*;
+use crate::common::*;
 use konto_bill::{ChargeAmount, Exemption, VatTreatment, preview};
 use konto_core::{AccountId, CreditorId, RefusalKind};
-use konto_stack::rated::{Rated, RatedCharge};
+use kontod::profiles::rated::{Rated, RatedCharge};
 
 const EXAMPLE: &str = include_str!("fixtures/rated-charge@1.example.json");
 

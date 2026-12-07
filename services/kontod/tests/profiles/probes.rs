@@ -1,13 +1,13 @@
-//! The stack's probes for the profiles konto reads from events: the example is read, every
+//! The umbrella's probes for the profiles konto reads from events: the example is read, every
 //! invalid case is refused. And the suspension konto hands over has the request's shape.
 
 use konto_collect::{
     AccountCase, ContractCase, Decision, Letters, Outcome as Decided, decide, propose,
 };
 use konto_core::{ContractRef, ReviewerId, SiteId, day};
-use konto_stack::order::{Site, finished, outcome, request, resume};
-use konto_stack::product::{State, receive};
-use konto_stack::terms::TermsDocument;
+use kontod::profiles::order::{Site, finished, outcome, request, resume};
+use kontod::profiles::product::{State, receive};
+use kontod::profiles::terms::TermsDocument;
 use serde_json::Value;
 
 fn json(text: &str) -> Value {
@@ -140,7 +140,6 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
         &order,
         "konto:suspend/acc-77/2027-03-29/1",
         &[Site {
-            binding: "b-1".into(),
             product: "4f6d0e2a-6c1b-4f0e-9d8a-2b7c1d9e3a10".into(),
             component: "V-77/1".into(),
             contract: "mako:vertrag/V-77".into(),
@@ -166,17 +165,35 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
         "51238696781"
     );
     assert_eq!(
-        doc["items"][0]["extensions"]["de.konto"]["component"],
-        "V-77/1"
+        doc["items"][0]["site"],
+        serde_json::json!({ "component": "V-77/1", "contract": "mako:vertrag/V-77" }),
+        "the site is named in the profile's own field"
+    );
+    assert!(
+        doc["items"][0]["extensions"].get("de.konto").is_none(),
+        "no konto extension on a suspend item"
     );
     assert!(
         !doc.to_string().contains("Härtefall"),
         "the reason stays in konto"
     );
-    let lift = resume(&doc, "konto:resume/x", None).unwrap();
+    let lift = resume(&doc, "konto:resume/x", &["1".to_owned()]).unwrap();
     assert_eq!(lift["items"][0]["action"], "resume");
     assert_eq!(lift["items"][0]["product"], doc["items"][0]["product"]);
+    assert_eq!(lift["items"][0]["site"], doc["items"][0]["site"]);
+    assert_eq!(
+        lift["items"][0]["extensions"]["de.konto"]["lifts"],
+        serde_json::json!({ "client_reference": "konto:suspend/acc-77/2027-03-29/1", "item": "1" })
+    );
+    assert_eq!(
+        lift["items"][0]["extensions"]["energy"],
+        doc["items"][0]["extensions"]["energy"]
+    );
     assert!(lift["items"][0].get("suspension").is_none());
+    assert_eq!(
+        resume(&doc, "konto:resume/y", &[]).unwrap()["items"],
+        serde_json::json!([])
+    );
 }
 
 #[test]

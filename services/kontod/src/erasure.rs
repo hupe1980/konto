@@ -4,12 +4,12 @@
 
 use std::collections::BTreeSet;
 
+use crate::profiles::erasure::{Confirmation, Erased, document};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use konto_bill::{Bill, Charge};
 use konto_core::{AccountId, Refusal, RefusalKind};
-use konto_stack::erasure::{Confirmation, Erased, document};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

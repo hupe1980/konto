@@ -57,8 +57,8 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 
 | Role | May |
 |---|---|
-| `clerk` (default) | everything for its creditor |
-| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders and read its sites' bindings |
+| `clerk` (default) | everything for its creditor; verifying a payout account takes a second clerk |
+| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders and the claims behind them, and read its sites' bindings |
 | `courier` | list deliveries, fetch a bill's PDF and XRechnung, report sent or failed |
 | `portal` | read the overview, statement, items and a bill's JSON, HTML, PDF and XRechnung |
 | `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |

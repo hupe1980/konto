@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use crate::charge::{Charge, ChargeAmount, Exemption, PaymentReceived, Section, VatTreatment};
-use crate::party::{Buyer, Seller};
+use crate::party::{Buyer, SelfBilling, Seller};
 
 /// At most this many charges on one bill.
 pub const MAX_CHARGES: usize = 10_000;
@@ -86,6 +86,9 @@ pub struct BillRequest {
     /// The earlier bills whose charges this one corrects, in the order first named.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preceding: Vec<PrecedingInvoice>,
+    /// Set when the bill is a Gutschrift: the creditor self-bills the holder's supply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_billing: Option<SelfBilling>,
 }
 
 fn text(what: &str, value: &str) -> Result<(), Refusal> {
@@ -139,6 +142,7 @@ impl BillRequest {
         euro(&self.currency)?;
         self.seller.validate()?;
         self.buyer.validate()?;
+        self.check_self_billing()?;
         if self.charges.is_empty() {
             return Err(Refusal::new(
                 RefusalKind::EmptySection,
@@ -223,6 +227,23 @@ impl BillRequest {
             if !paid.insert(&payment.id) {
                 return Err(duplicate("Zahlung", payment.id.as_str()));
             }
+        }
+        Ok(())
+    }
+
+    /// A Gutschrift's agreement: complete, and made before the Gutschrift
+    /// [UStG § 14 Abs. 2 Satz 5].
+    fn check_self_billing(&self) -> Result<(), Refusal> {
+        let Some(agreement) = &self.self_billing else {
+            return Ok(());
+        };
+        agreement.validate()?;
+        if agreement.agreed_on > self.issue_date {
+            return Err(Refusal::new(
+                RefusalKind::SelfBillingMissing,
+                "Die Gutschrift-Vereinbarung muss vor der Gutschrift getroffen sein \
+                 (§ 14 Abs. 2 Satz 5 UStG).",
+            ));
         }
         Ok(())
     }

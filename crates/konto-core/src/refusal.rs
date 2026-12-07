@@ -124,6 +124,16 @@ pub enum RefusalKind {
     SitesRequired,
     /// A site bound to an account with other content; revoke it first.
     SiteBound,
+    /// A charge without account that no single feed-in site of its engine resolves to an account.
+    AccountUnresolved,
+    /// A site whose purpose differs from the account's other active sites.
+    SitePurposeMixed,
+    /// A Gutschrift without the generator's agreement, tax identification or verified payout account.
+    SelfBillingMissing,
+    /// A payout to an account no second person has verified, or that changed since.
+    PayoutAccountUnverified,
+    /// The same person entered and would verify a payout account.
+    FourEyes,
     /// An `Idempotency-Key` that is empty, too long or not printable ASCII.
     IdempotencyKeyInvalid,
     /// An `Idempotency-Key` that differs from the body's own reference.
@@ -136,7 +146,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 66] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -194,6 +204,11 @@ impl RefusalKind {
         Self::SiteNotEligible,
         Self::SitesRequired,
         Self::SiteBound,
+        Self::AccountUnresolved,
+        Self::SitePurposeMixed,
+        Self::SelfBillingMissing,
+        Self::PayoutAccountUnverified,
+        Self::FourEyes,
         Self::IdempotencyKeyInvalid,
         Self::IdempotencyKeyMismatch,
         Self::IdempotencyKeyReused,
@@ -261,6 +276,11 @@ impl RefusalKind {
             Self::SiteNotEligible => "site_not_eligible",
             Self::SitesRequired => "sites_required",
             Self::SiteBound => "site_bound",
+            Self::AccountUnresolved => "account_unresolved",
+            Self::SitePurposeMixed => "site_purpose_mixed",
+            Self::SelfBillingMissing => "self_billing_missing",
+            Self::PayoutAccountUnverified => "payout_account_unverified",
+            Self::FourEyes => "four_eyes",
             Self::IdempotencyKeyInvalid => "idempotency_key_invalid",
             Self::IdempotencyKeyMismatch => "idempotency_key_mismatch",
             Self::IdempotencyKeyReused => "idempotency_key_reused",
@@ -386,6 +406,17 @@ impl RefusalKind {
             }
             Self::SitesRequired => "Bei der Freigabe die zu sperrenden Lieferstellen nennen.",
             Self::SiteBound => "Die Zuordnung der Lieferstelle zuerst aufheben, dann neu zuordnen.",
+            Self::AccountUnresolved => {
+                "Die Einspeisestelle genau einem Vertragskonto zuordnen (Zweck feed-in) oder das Konto in der Position nennen."
+            }
+            Self::SitePurposeMixed => "Bezug und Einspeisung auf getrennten Vertragskonten führen.",
+            Self::SelfBillingMissing => {
+                "Gutschriftsvereinbarung mit Datum, Steuernummer oder USt-IdNr. und ein geprüftes Auszahlungskonto hinterlegen."
+            }
+            Self::PayoutAccountUnverified => {
+                "Das Auszahlungskonto von einer zweiten Person prüfen lassen und neu prüfen."
+            }
+            Self::FourEyes => "Eine andere Person prüft das Auszahlungskonto.",
             Self::IdempotencyKeyInvalid => {
                 "Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden."
             }

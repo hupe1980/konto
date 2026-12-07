@@ -54,7 +54,7 @@ books.confirm_allocation(&key, &review, "clerk:anna", &account, &payment, &Purpo
 ## The Kontoauszug
 
 `statement` gives one line per journal entry with its date, kind (`bill`, `payment`,
-`booking`), reference (the bill number or payment id), German text, signed amount and
+`payout`, `booking`), reference (the bill number or payment id), German text, signed amount and
 running balance, and closes with „Offen …“, „Guthaben …“ or „Ausgeglichen“:
 
 ```text
@@ -65,6 +65,14 @@ Offen 27,71 €
 ```
 
 The account screen's Verlauf is this statement, newest first, each bill linked.
+
+## Payouts
+
+`review_payouts` and `confirm_payouts` pay an account's open credit, net of its open
+debits, in one reviewed run: the debits are cleared against the credits, oldest first, and
+an entry `payout/<id>` (receivable to bank) clears the rest, so no credit is paid twice.
+`return_payout` books a returned transfer back as an open credit. See
+[Feed-in and payouts](@/docs/payouts.md).
 
 ## To collections
 

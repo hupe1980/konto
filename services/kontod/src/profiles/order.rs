@@ -9,7 +9,7 @@ use konto_core::{Refusal, day};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::common::{Reason, ZonedDate, client_reference, extensions, id, invalid};
+use super::common::{Reason, ZonedDate, client_reference, extensions, id, invalid};
 
 /// The profile name.
 pub const ORDER: &str = "order@1";
@@ -17,8 +17,6 @@ pub const ORDER: &str = "order@1";
 /// One bound site of a suspension, as konto's binding records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Site {
-    /// konto's binding id.
-    pub binding: String,
     /// The engine's product the order names.
     pub product: String,
     /// The engine's id of the site within the contract.
@@ -30,24 +28,22 @@ pub struct Site {
 }
 
 impl Site {
-    /// The item's extensions: the binding's own, and konto's naming the binding.
-    fn extensions(&self) -> Result<Value, Refusal> {
-        let mut extensions = match &self.extensions {
-            Some(text) => serde_json::from_str::<Map<String, Value>>(text)
-                .map_err(|_| invalid("Die gespeicherten Erweiterungen sind unlesbar."))?,
-            None => Map::new(),
-        };
-        extensions.insert(
-            "de.konto".into(),
-            json!({ "site": self.binding, "component": self.component, "contract": self.contract }),
-        );
-        Ok(Value::Object(extensions))
+    /// The binding's own extensions, echoed unread.
+    fn extensions(&self) -> Result<Option<Value>, Refusal> {
+        self.extensions
+            .as_deref()
+            .map(|text| {
+                serde_json::from_str::<Map<String, Value>>(text)
+                    .map(Value::Object)
+                    .map_err(|_| invalid("Die gespeicherten Erweiterungen sind unlesbar."))
+            })
+            .transpose()
     }
 }
 
-/// The `order@1` request for an approved suspension: one `suspend` item per site, the
-/// earliest day in `zone`. The reviewer's reason is not part of a [`SuspendOrder`] and so
-/// cannot reach the engine.
+/// The `order@1` request for an approved suspension: one `suspend` item per site, named in
+/// the profile's own `site`, the earliest day in `zone`. The reviewer's reason is not part
+/// of a [`SuspendOrder`] and so cannot reach the engine.
 ///
 /// # Errors
 ///
@@ -60,18 +56,22 @@ pub fn request(
 ) -> Result<Value, Refusal> {
     let mut items = Vec::with_capacity(sites.len());
     for (n, site) in (1..).zip(sites) {
-        items.push(json!({
+        let mut item = json!({
             "id": n.to_string(),
             "action": "suspend",
             "product": { "id": site.product },
+            "site": { "component": site.component, "contract": site.contract },
             "suspension": {
                 "earliest": { "date": day::format(order.earliest()), "zone": zone },
                 "reviewer": order.reviewer().as_str(),
                 "decided_on": day::format(order.decided_on()),
                 "evidence_digest": format!("sha256:{}", order.evidence()),
             },
-            "extensions": site.extensions()?,
-        }));
+        });
+        if let Some(extensions) = site.extensions()? {
+            item["extensions"] = extensions;
+        }
+        items.push(item);
     }
     Ok(json!({
         "profile": ORDER,
@@ -82,41 +82,36 @@ pub fn request(
     }))
 }
 
-/// The `order@1` request lifting a suspension: a `resume` item for each `suspend` item of
-/// `suspend` whose site is in `sites` (all of them when `None`), with the same product and
-/// extensions. Before the interruption the engine withdraws the suspension, after it
-/// restores the supply.
+/// The `order@1` request lifting `items` (by id) of the `suspend` order: a `resume` item for
+/// each, with the same product, site and extensions, naming the order and item it lifts
+/// under konto's extension, since the profile has no field for it. Before the interruption
+/// the engine withdraws the suspension, after it restores the supply.
 ///
 /// # Errors
 ///
 /// A refusal for a stored order that is not konto's request.
-pub fn resume(
-    suspend: &Value,
-    client_reference: &str,
-    sites: Option<&[String]>,
-) -> Result<Value, Refusal> {
+pub fn resume(suspend: &Value, client_reference: &str, lift: &[String]) -> Result<Value, Refusal> {
     let broken = || invalid("Der gespeicherte Sperrauftrag ist unlesbar.");
-    let items: Vec<Value> = suspend["items"]
-        .as_array()
-        .ok_or_else(broken)?
-        .iter()
-        .filter(|item| {
-            sites.is_none_or(|sites| {
-                item["extensions"]["de.konto"]["site"]
-                    .as_str()
-                    .is_some_and(|s| sites.iter().any(|w| w == s))
-            })
-        })
-        .zip(1..)
-        .map(|(item, n)| {
-            json!({
-                "id": n.to_string(),
-                "action": "resume",
-                "product": item["product"],
-                "extensions": item["extensions"],
-            })
-        })
-        .collect();
+    let original = suspend["client_reference"].as_str().ok_or_else(broken)?;
+    let mut items = Vec::new();
+    for item in suspend["items"].as_array().ok_or_else(broken)? {
+        let id = item["id"].as_str().ok_or_else(broken)?;
+        if !lift.iter().any(|l| l == id) {
+            continue;
+        }
+        let mut extensions = item["extensions"].as_object().cloned().unwrap_or_default();
+        extensions.insert(
+            KONTO.into(),
+            json!({ "lifts": { "client_reference": original, "item": id } }),
+        );
+        items.push(json!({
+            "id": (items.len() + 1).to_string(),
+            "action": "resume",
+            "product": item["product"],
+            "site": item["site"],
+            "extensions": extensions,
+        }));
+    }
     Ok(json!({
         "profile": ORDER,
         "client_reference": client_reference,
@@ -125,6 +120,48 @@ pub fn resume(
         "items": items,
     }))
 }
+
+/// The item ids of a `resume` order's lifts of `suspend_reference`.
+#[must_use]
+pub fn lifted(resume: &Value, suspend_reference: &str) -> Vec<String> {
+    resume["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let lifts = &item["extensions"][KONTO]["lifts"];
+            (lifts["client_reference"].as_str() == Some(suspend_reference))
+                .then(|| lifts["item"].as_str().map(str::to_owned))
+                .flatten()
+        })
+        .collect()
+}
+
+/// The ids of the `suspend` order's items at `component`.
+#[must_use]
+pub fn items_at(suspend: &Value, component: &str) -> Vec<String> {
+    suspend["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["site"]["component"].as_str() == Some(component))
+        .filter_map(|item| item["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The ids of every item of an order.
+#[must_use]
+pub fn item_ids(order: &Value) -> Vec<String> {
+    order["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// konto's namespace under an item's `extensions`.
+const KONTO: &str = "de.konto";
 
 /// The reason codes the profile allows.
 pub const REASONS: [&str; 11] = [
@@ -334,7 +371,7 @@ pub fn outcome(data: &Value) -> Result<Outcome, Refusal> {
     }
     let reason_code = reason(d.reason.as_ref())?;
     if let Some(at) = &d.at
-        && !crate::event::instant(at)
+        && !super::event::instant(at)
     {
         return Err(invalid("at ist kein Zeitpunkt in UTC."));
     }

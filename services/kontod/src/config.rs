@@ -107,7 +107,7 @@ impl Sender {
                 "Name und Erzeuger sind kleingeschrieben: a-z, 0-9 und Bindestrich.".into(),
             ));
         }
-        // An event's `source` is an identifier, never fetched: an https URL as the stack's
+        // An event's `source` is an identifier, never fetched: an https URL as the umbrella's
         // conventions show it, or the URN an operator's services use.
         let urn = entry.source.strip_prefix("urn:").is_some_and(|rest| {
             rest.split(':').count() >= 2

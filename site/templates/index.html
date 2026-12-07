@@ -16,7 +16,7 @@
   "runtimePlatform": "Rust {{ config.extra.msrv }}",
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
-  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, ledger, Stadtwerke, Rust, WebAssembly"
+  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, dunning, Stadtwerke, Rust, WebAssembly"
 }{% endblock %}
 
 {% block content %}
@@ -85,8 +85,8 @@
     </article>
     <article>
       <h3>An exact ledger</h3>
-      <p>Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Decimal money, rounded once.</p>
-      <a href="{{ get_url(path='@/docs/ledger.md') | safe }}">The ledger</a>
+      <p>Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Feed-in billed as a Gutschrift; credit paid out in reviewed SEPA runs.</p>
+      <a href="{{ get_url(path='@/docs/ledger.md') | safe }}">The ledger</a> · <a href="{{ get_url(path='@/docs/payouts.md') | safe }}">Payouts</a>
     </article>
     <article>
       <h3>Collections by the engine's terms</h3>
@@ -107,7 +107,7 @@
     <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections, as signed events or over REST.</span></li>
     <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
     <li><strong>The bill goes out</strong><span>PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
-    <li><strong>Money comes in</strong><span>Payments are allocated, the Kontoauszug updates, and overdue claims follow the engine's collection terms.</span></li>
+    <li><strong>Money moves</strong><span>Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run.</span></li>
   </ol>
 </section>
 

@@ -3,6 +3,36 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.6.0
+
+konto pays out: a generator's feed-in is billed as a Gutschrift and paid by SEPA credit
+transfer, and so is any customer's Guthaben.
+
+- **Feed-in sites:** a binding names its `purpose`, `supply` or `feed-in`; an account holds
+  one purpose (`site_purpose_mixed`). A `rated-charge@1` without an account books to the one
+  account its feed-in site is bound to, else `account_unresolved` says why.
+- **Gutschrift:** the holder record takes the generator's `self_billing` agreement; a feed-in
+  account's bill is a Gutschrift (BT-3 `389`, the generator as seller, paid to its verified
+  payout account) and needs the agreement and that account (`self_billing_missing`). Its
+  `bill@1` carries `extensions["de.konto"].self_billed`.
+- **Payouts:** a payout account per account, entered by the holder or a clerk and verified
+  by another clerk (`four_eyes`). A reviewed run pays every account whose credit exceeds
+  its debits, books one transfer each, and keeps a pain.001.001.09 file that reads back byte
+  for byte; the bank's outcome is recorded per transfer, a return reopens the credit.
+- **Orders:** `order@1` items name their site in the profile's `site`; a resume item names
+  the suspension item it lifts (`extensions["de.konto"].lifts`), and each item is lifted
+  once. `GET /v1/orders/claims` gives the engine the claims the reviewer decided on.
+- **Corrections** between German parties are BT-3 `384`.
+- billing 0.20, en16931 and en16931-formats 0.13 (Peppol BIS 3.1.0).
+- **Breaking:** the unpublished `konto-stack` crate is folded into kontod's `profiles`
+  module. `POST /v1/sites` takes `purpose` (default `supply`); the order's site moved from
+  `extensions["de.konto"]` to `site`. New `Command` kinds `payout` and `payout_return`;
+  `Write` gains `payout_run`, `payout_return` and `at`; `put_holder` and `store_charges`
+  take the agreement and the sender's engine. New refusal kinds `account_unresolved`,
+  `site_purpose_mixed`, `self_billing_missing`, `payout_account_unverified`, `four_eyes`;
+  new Cedar action `payout.release`. The schema baseline changed (the bills column
+  `stack` is `context`): a 0.5 database is recreated.
+
 ## 0.5.0
 
 konto is the authority for which account a site belongs to, and lifts a suspension once

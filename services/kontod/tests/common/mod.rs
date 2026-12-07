@@ -18,6 +18,8 @@ pub mod idp;
 pub const A: &str = "stadtwerke-musterstadt";
 pub const TOKEN_A: &str = "token-of-anna";
 pub const TOKEN_B: &str = "token-of-bob";
+/// A second clerk of [`A`], for four-eyes steps.
+pub const TOKEN_D: &str = "token-of-dora";
 pub const TOKEN_P: &str = "token-of-mako";
 pub const TOKEN_C: &str = "token-of-courier";
 pub const TOKEN_PORTAL: &str = "token-of-portal";
@@ -49,7 +51,7 @@ pub fn senders() -> Value {
     ])
 }
 
-/// A `CloudEvent` of a stack profile, in structured mode.
+/// A `CloudEvent` of an umbrella profile, in structured mode.
 pub fn cloud(id: &str, source: &str, profile: &str, data: &Value) -> Value {
     json!({
         "specversion": "1.0", "id": id, "source": source, "type": format!("de.test.{profile}.sent"),
@@ -385,6 +387,7 @@ pub async fn service_on(
 ) -> (Router, Store) {
     let tokens = json!([
         { "sha256": Digest::of(TOKEN_A.as_bytes()).to_string(), "creditor": A, "actor": "clerk:anna" },
+        { "sha256": Digest::of(TOKEN_D.as_bytes()).to_string(), "creditor": A, "actor": "clerk:dora" },
         { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
         { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer", "engine": "mako" },
         { "sha256": Digest::of(TOKEN_TELCO.as_bytes()).to_string(), "creditor": A, "actor": "engine:telco", "role": "producer", "engine": "telco" },

@@ -7,7 +7,7 @@ weight = 76
 topic = "Run kontod"
 +++
 
-An engine that emits the stack's events sends them to `POST /v1/events` instead of calling
+An engine that emits the umbrella's events sends them to `POST /v1/events` instead of calling
 a route per document. konto reads five profiles:
 
 | `dataschema` | konto |

@@ -1,5 +1,5 @@
 //! `Idempotency-Key` on every authenticated write, as the IETF draft
-//! (draft-ietf-httpapi-idempotency-key-header-09) and the stack's REF-3 and REF-4 describe.
+//! (draft-ietf-httpapi-idempotency-key-header-09) and the umbrella's REF-3 and REF-4 describe.
 //!
 //! A key belongs to the credential that sent it (the bearer token or the session), so another
 //! caller's key reaches nothing. The first request claims the key before it runs; the same

@@ -1,4 +1,4 @@
-//! The stack's shared definitions (`common/reference`, `common/time`) as konto checks them.
+//! The umbrella's shared definitions (`common/reference`, `common/time`) as konto checks them.
 
 use konto_core::{Refusal, RefusalKind, day};
 use serde::Deserialize;

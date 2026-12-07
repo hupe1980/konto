@@ -22,11 +22,11 @@ it, and this page, equal to the router.
 | `GET /livez` | none | liveness |
 | `GET /readyz` | none | readiness: 503 while the database does not answer |
 | `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT |
-| `POST /v1/events` | a configured sender (signature) | the stack's [events](@/docs/events.md): one CloudEvent or a batch, signed |
+| `POST /v1/events` | a configured sender (signature) | the umbrella's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
 | `POST /v1/bills/preview` | producer, clerk | preview an explicit bill request |
 | `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict |
-| `GET /v1/bills/{number}/document` | clerk, portal, customer | the sealed bill as the stack's `bill@1` document |
+| `GET /v1/bills/{number}/document` | clerk, portal, customer | the sealed bill as the umbrella's `bill@1` document |
 | `POST /v1/accounts/{account}/erasure` | clerk | erase the account's personal data that no law requires konto to keep; answers the `erasure@1` to emit |
 | `GET /v1/erasures/{id}` | clerk | an erasure and the engines' confirmations |
 | `POST /v1/erasures/{id}/confirmations` | producer, clerk | an engine confirms it erased its copies |
@@ -39,7 +39,7 @@ it, and this page, equal to the router.
 | `POST /v1/deliveries/{number}/requeue` | clerk | send a failed delivery again, by post if asked |
 | `POST /v1/payments` | clerk | book a received payment |
 | `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox) |
-| `PUT /v1/accounts/{account}/holder` | clerk | the buyer bills are addressed to; e-mail address, channel and mandate stay |
+| `PUT /v1/accounts/{account}/holder` | clerk | the buyer bills are addressed to, and a generator's self-billing agreement; e-mail address, channel and mandate stay |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | the account screen: open, last bill with change, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | the Kontoauszug |
 | `GET /v1/accounts/{account}/items` | clerk, portal, customer | the open items |
@@ -53,6 +53,7 @@ it, and this page, equal to the router.
 | `POST /v1/accounts/{account}/suspensions/decision` | clerk | decide it; an approval hands the engine an `order@1` |
 | `GET /v1/accounts/{account}/suspensions` | clerk | the decisions and their orders (suspend, resume) per site |
 | `GET /v1/orders` | producer (its engine), clerk | the open `order@1` requests an engine pulls |
+| `GET /v1/orders/claims` | producer (its engine), clerk | the claims the reviewer decided on behind an order (`?client_reference=`) |
 | `POST /v1/sites` | adapter, clerk | bind a site of an engine's contract to an account |
 | `GET /v1/sites` | producer (its engine), adapter, clerk | a site's binding (`?component=`) or an account's (`?account=`) |
 | `DELETE /v1/sites/{id}` | adapter, clerk | revoke a binding; lifts the site of an open suspension |
@@ -64,6 +65,15 @@ it, and this page, equal to the router.
 | `GET /v1/accounts/{account}/settings` | clerk, customer (holder) | how the holder pays and receives bills; the mandate text; the changes (clerk) |
 | `PUT /v1/accounts/{account}/payment` | clerk, customer (holder) | grant a SEPA direct debit mandate, or switch to transfer |
 | `PUT /v1/accounts/{account}/delivery` | clerk, customer (holder) | bills by e-mail with consent, or by post |
+| `PUT /v1/accounts/{account}/payout-account` | clerk, customer (holder) | where credit is paid out; unverified until a second clerk checks it |
+| `DELETE /v1/accounts/{account}/payout-account` | clerk, customer (holder) | end the payout account |
+| `POST /v1/accounts/{account}/payout-account/verification` | clerk (not the one who entered it) | verify the payout account |
+| `POST /v1/payouts/review` | clerk | review a payout run: who is paid, who is skipped and why |
+| `POST /v1/payouts` | clerk | confirm it: book the transfers, keep the pain.001 file |
+| `GET /v1/payouts` | clerk | the transfers, of one account (`?account=`) or all |
+| `POST /v1/payouts/{id}/outcome` | clerk | what the bank did: `executed`, or `returned` (booked back as credit) |
+| `GET /v1/payout-runs/{run}` | clerk | a run and its transfers |
+| `GET /v1/payout-runs/{run}/pain.001` | clerk | the run's SEPA credit transfer file |
 | `GET /v1/signin` | none | which ways of signing in are on, and the provider's name |
 | `POST /v1/signin` | none | start a passkey sign-in |
 | `POST /v1/signin/finish` | none | finish it; sets the session cookie |

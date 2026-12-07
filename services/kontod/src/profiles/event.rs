@@ -1,6 +1,6 @@
-//! CloudEvents in structured mode, as the stack sends them over signed webhooks.
+//! CloudEvents in structured mode, as the umbrella sends them over signed webhooks.
 //!
-//! The envelope is checked as the stack's conventions require: `dataschema` names a
+//! The envelope is checked as the umbrella's conventions require: `dataschema` names a
 //! profile exactly (CE-3), `dataclassification` is one of the four values and a regulated
 //! event names its category (CE-6), `id` is at most 256 characters (CE-1). Which events
 //! konto consumes is the list in [`Profile`].
@@ -184,7 +184,7 @@ pub fn check(value: Value, index: usize) -> Result<Event, Refusal> {
     })
 }
 
-/// An RFC 3339 instant in UTC, as the stack writes them: `2026-11-29T10:15:00Z`, with an
+/// An RFC 3339 instant in UTC, as the umbrella writes them: `2026-11-29T10:15:00Z`, with an
 /// optional fraction of a second.
 #[must_use]
 pub fn instant(text: &str) -> bool {

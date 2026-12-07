@@ -11,6 +11,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::profiles::event::Event;
+use crate::profiles::order::{
+    ItemOutcome, Site, finished, item_ids, items_at, outcome, reason_de, request, resume, state_de,
+};
+use crate::profiles::terms::TermsDocument;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use konto_collect::{
@@ -20,11 +25,6 @@ use konto_collect::{
 use konto_core::{
     AccountId, ContractRef, Digest, Refusal, RefusalKind, ReviewerId, SiteId, day, day_list,
 };
-use konto_stack::event::Event;
-use konto_stack::order::{
-    ItemOutcome, Site, finished, outcome, reason_de, request, resume, state_de,
-};
-use konto_stack::terms::TermsDocument;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use time::Date;
@@ -38,6 +38,9 @@ use crate::store::{BindingRow, OrderRow, SuspensionRow};
 
 /// At most this many orders per pull; the engine asks again after taking them.
 const ORDER_PAGE: u64 = 500;
+
+/// At most this many claims are kept with a decision and shown to the engine.
+const MAX_CLAIMS: usize = 500;
 
 fn db(error: &sqlx::Error) -> Problem {
     eprintln!("kontod: {error}");
@@ -232,6 +235,7 @@ pub(crate) async fn decision(
     let contract = proposal.contract.clone();
     let case = case(&state, &caller, &account, &contract, &body).await?;
     let engine = case.contracts[0].terms.producer.clone();
+    let claims = snapshot(&state, &caller, &case).await?;
     let sites = eligible(&state, &caller, &account, &case.contracts[0].terms).await?;
     let ids: Vec<SiteId> = sites
         .iter()
@@ -251,16 +255,7 @@ pub(crate) async fn decision(
     };
     let on = body.on;
     let decided = decide(&case, &proposal, decision, on, &ids)?;
-    let n = state
-        .store
-        .suspensions_on(caller.creditor.as_str(), account.as_str(), &day::format(on))
-        .await
-        .map_err(|e| db(&e))?
-        + 1;
-    let tag =
-        Digest::of(format!("{}\u{0}{account}\u{0}{contract}\u{0}{n}", caller.creditor).as_bytes())
-            .to_string();
-    let id = format!("{}/{}", day::format(on), &tag[..16]);
+    let id = suspension_id(&state, &caller, &account, &contract, on).await?;
     let mut row = SuspensionRow {
         id: id.clone(),
         account: account.to_string(),
@@ -274,6 +269,7 @@ pub(crate) async fn decision(
         earliest: None,
         client_reference: None,
         lifted: None,
+        claims: Some(claims),
     };
     let order = match decided {
         Outcome::Declined(_) => {
@@ -312,6 +308,26 @@ pub(crate) async fn decision(
     })))
 }
 
+/// A decision's id: its day and a digest of the account, contract and the day's count.
+async fn suspension_id(
+    state: &AppState,
+    caller: &Caller,
+    account: &AccountId,
+    contract: &ContractRef,
+    on: Date,
+) -> Result<String, Problem> {
+    let n = state
+        .store
+        .suspensions_on(caller.creditor.as_str(), account.as_str(), &day::format(on))
+        .await
+        .map_err(|e| db(&e))?
+        + 1;
+    let tag =
+        Digest::of(format!("{}\u{0}{account}\u{0}{contract}\u{0}{n}", caller.creditor).as_bytes())
+            .to_string();
+    Ok(format!("{}/{}", day::format(on), &tag[..16]))
+}
+
 /// The zone the account's business dates are in, from its products; the German default
 /// where konto knows none.
 async fn zone_of(
@@ -329,9 +345,56 @@ async fn zone_of(
         .map_or_else(|| "Europe/Berlin".to_owned(), |p| p.zone))
 }
 
+/// The claims a decision assessed, as the engine is shown them: each with the bill that
+/// raised it and that bill's charge references of the contract; a claim konto cannot trace
+/// to a sealed bill says so instead of being left out.
+async fn snapshot(
+    state: &AppState,
+    caller: &Caller,
+    case: &AccountCase,
+) -> Result<String, Problem> {
+    let mut out = Vec::with_capacity(case.claims.len().min(MAX_CLAIMS));
+    for claim in case.claims.iter().take(MAX_CLAIMS) {
+        let key = claim.id.as_str();
+        let number = key.split_once('#').map(|(bill, _)| bill);
+        let bill = match number {
+            Some(n) => state
+                .store
+                .bill(caller.creditor.as_str(), n)
+                .await
+                .map_err(|e| db(&e))?
+                .and_then(|body| serde_json::from_str::<konto_bill::Bill>(&body).ok()),
+            None => None,
+        };
+        let sources: Vec<&str> = bill
+            .as_ref()
+            .map(|b| {
+                let mut s: Vec<&str> = b
+                    .request
+                    .charges
+                    .iter()
+                    .filter(|c| c.contract == claim.contract)
+                    .map(|c| c.source.as_str())
+                    .collect();
+                s.sort_unstable();
+                s.dedup();
+                s
+            })
+            .unwrap_or_default();
+        out.push(json!({
+            "claim": key,
+            "bill": bill.as_ref().and(number),
+            "sources": sources,
+            "due": day::format(claim.due),
+            "open": claim.amount.to_string(),
+            "matched": bill.is_some(),
+        }));
+    }
+    serde_json::to_string(&out).map_err(|_| Problem::Internal)
+}
+
 fn site(b: &BindingRow) -> Site {
     Site {
-        binding: b.id.clone(),
         product: b.product.clone(),
         component: b.component.clone(),
         contract: b.contract.clone(),
@@ -388,16 +451,15 @@ fn order_row(
     ))
 }
 
-/// A resume order for `suspension` built from its suspend order, for the sites in `only` (all
-/// when `None`).
+/// A resume order for `suspension` lifting `items` of its suspend order.
 fn resume_row(
     s: &SuspensionRow,
     suspend: &OrderRow,
     client_reference: &str,
-    only: Option<&[String]>,
+    items: &[String],
 ) -> Result<OrderRow, Problem> {
     let body: Value = serde_json::from_str(&suspend.body).map_err(|_| Problem::Internal)?;
-    let document = resume(&body, client_reference, only)?;
+    let document = resume(&body, client_reference, items)?;
     Ok(OrderRow {
         client_reference: client_reference.to_owned(),
         suspension: s.id.clone(),
@@ -470,13 +532,25 @@ pub(crate) async fn lift(
         let Some(suspend) = liftable(state, creditor.as_str(), &s).await? else {
             continue;
         };
-        let order = resume_row(&s, &suspend, &format!("konto:resume/{}", s.id), None)?;
-        // Marked lifted in the same transaction, so a second payment lifts nothing.
+        let body: Value = serde_json::from_str(&suspend.body).map_err(|_| Problem::Internal)?;
+        let done = state
+            .store
+            .lifted_items(creditor.as_str(), &suspend.client_reference)
+            .await
+            .map_err(|e| db(&e))?;
+        let rest: Vec<String> = item_ids(&body)
+            .into_iter()
+            .filter(|i| !done.contains(i))
+            .collect();
+        let order = resume_row(&s, &suspend, &format!("konto:resume/{}", s.id), &rest)?;
+        // Each item once, and the suspension closed in the same transaction: a second payment
+        // lifts nothing, and a site its revocation lifted is not lifted again.
         state
             .store
-            .add_order(
+            .add_resume(
                 creditor.as_str(),
                 &order,
+                (&suspend.client_reference, &rest),
                 true,
                 state.now().unix_timestamp(),
             )
@@ -506,29 +580,26 @@ pub(crate) async fn lift_site(
             continue;
         };
         let reference = format!("konto:resume/{}/{}", s.id, binding.id);
-        let names_it = suspend
-            .body
-            .contains(&format!("\"site\":\"{}\"", binding.id));
-        let known = state
+        let body: Value = serde_json::from_str(&suspend.body).map_err(|_| Problem::Internal)?;
+        let done = state
             .store
-            .order(creditor.as_str(), &reference)
+            .lifted_items(creditor.as_str(), &suspend.client_reference)
             .await
-            .map_err(|e| db(&e))?
-            .is_some();
-        if !names_it || known {
+            .map_err(|e| db(&e))?;
+        let items: Vec<String> = items_at(&body, &binding.component)
+            .into_iter()
+            .filter(|i| !done.contains(i))
+            .collect();
+        if items.is_empty() {
             continue;
         }
-        let order = resume_row(
-            &s,
-            &suspend,
-            &reference,
-            Some(std::slice::from_ref(&binding.id)),
-        )?;
+        let order = resume_row(&s, &suspend, &reference, &items)?;
         state
             .store
-            .add_order(
+            .add_resume(
                 creditor.as_str(),
                 &order,
+                (&suspend.client_reference, &items),
                 false,
                 state.now().unix_timestamp(),
             )
@@ -628,6 +699,61 @@ pub(crate) async fn orders(
         .filter_map(|o| serde_json::from_str(&o.body).ok())
         .collect();
     Ok(Json(json!({ "orders": orders })))
+}
+
+/// Which order's claims.
+#[derive(Deserialize)]
+pub(crate) struct ClaimsQuery {
+    #[serde(default)]
+    client_reference: Option<String>,
+}
+
+/// `GET /v1/orders/claims?client_reference=`: the claims the reviewer decided on, for the
+/// engine the order went to. No reviewer, reason or letters; an order of another engine or
+/// creditor answers like one that does not exist.
+pub(crate) async fn claims(
+    State(state): State<AppState>,
+    caller: Caller,
+    Query(query): Query<ClaimsQuery>,
+) -> Result<Json<Value>, Problem> {
+    // The role first: a caller that pulls no orders learns nothing about the query.
+    caller.pulls(&state.policy, caller.engine.as_deref().unwrap_or_default())?;
+    let reference = query.client_reference.ok_or_else(|| {
+        Problem::Rejected(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "Der Auftrag (client_reference) fehlt.".into(),
+        )
+    })?;
+    let unknown = || Problem::NotFound(format!("Kein Auftrag {reference}."));
+    let creditor = caller.creditor.as_str();
+    let order = state
+        .store
+        .order(creditor, &reference)
+        .await
+        .map_err(|e| db(&e))?
+        .ok_or_else(unknown)?;
+    caller
+        .pulls(&state.policy, &order.engine)
+        .map_err(|_| unknown())?;
+    let s = state
+        .store
+        .suspension(creditor, &order.suspension)
+        .await
+        .map_err(|e| db(&e))?
+        .ok_or_else(unknown)?;
+    let claims: Value = s
+        .claims
+        .as_deref()
+        .and_then(|c| serde_json::from_str(c).ok())
+        .unwrap_or_else(|| json!([]));
+    Ok(Json(json!({
+        "client_reference": order.client_reference,
+        "account": s.account,
+        "contract": s.contract,
+        "evidence": format!("sha256:{}", s.evidence),
+        "decided_on": s.decided_on,
+        "claims": claims,
+    })))
 }
 
 /// An `order@1` event from `sender`: correlated on `data.client_reference` with konto's own

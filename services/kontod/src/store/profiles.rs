@@ -1,4 +1,4 @@
-//! What the stack's events bring and the orders konto hands out: received events, collection
+//! What the umbrella's events bring and the orders konto hands out: received events, collection
 //! terms, products, suspension decisions and orders; and the `Idempotency-Key` records.
 
 use serde::Serialize;
@@ -61,6 +61,28 @@ pub struct SuspensionRow {
     pub client_reference: Option<String>,
     /// The reference of the order that lifted it, once lifted.
     pub lifted: Option<String>,
+    /// The claims of the contract the decision assessed, as JSON; shown to the engine.
+    pub claims: Option<String>,
+}
+
+const SUSPENSION_COLUMNS: &str = "id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference, lifted, claims";
+
+fn suspension(r: &sqlx::any::AnyRow) -> SuspensionRow {
+    SuspensionRow {
+        id: r.get(0),
+        account: r.get(1),
+        contract: r.get(2),
+        engine: r.get(3),
+        decision: r.get(4),
+        reviewer: r.get(5),
+        reason: r.get(6),
+        decided_on: r.get(7),
+        evidence: r.get(8),
+        earliest: r.get(9),
+        client_reference: r.get(10),
+        lifted: r.get(11),
+        claims: r.get(12),
+    }
 }
 
 /// An order konto handed out, and what the engine reported.
@@ -218,7 +240,7 @@ impl Store {
     }
 
     /// Keep a product as of `updated` (an RFC 3339 instant, compared as text, which orders
-    /// the stack's UTC instants). `false` when a newer state is already kept.
+    /// the umbrella's UTC instants). `false` when a newer state is already kept.
     ///
     /// # Errors
     ///
@@ -332,7 +354,7 @@ impl Store {
         now: i64,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let inserted = sqlx::query("INSERT INTO suspensions (creditor, id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference, lifted, created) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, $13)")
+        let inserted = sqlx::query("INSERT INTO suspensions (creditor, id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference, lifted, claims, created) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, $13, $14)")
             .bind(creditor)
             .bind(&s.id)
             .bind(&s.account)
@@ -345,6 +367,7 @@ impl Store {
             .bind(&s.evidence)
             .bind(&s.earliest)
             .bind(&s.client_reference)
+            .bind(&s.claims)
             .bind(now)
             .execute(&mut *tx)
             .await;
@@ -360,21 +383,75 @@ impl Store {
         Ok(true)
     }
 
-    /// Hand out `order` for its suspension; when `lifts` is set, mark the suspension lifted by
-    /// it, unless it already is: then nothing is written and `false` answers.
+    /// One suspension decision.
     ///
     /// # Errors
     ///
     /// The database's error.
-    pub async fn add_order(
+    pub async fn suspension(
+        &self,
+        creditor: &str,
+        id: &str,
+    ) -> Result<Option<SuspensionRow>, sqlx::Error> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {SUSPENSION_COLUMNS} FROM suspensions WHERE creditor = $1 AND id = $2"
+        )))
+        .bind(creditor)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(suspension))
+    }
+
+    /// The items of the suspend order `suspend` some resume order already lifts.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn lifted_items(
+        &self,
+        creditor: &str,
+        suspend: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT item FROM order_lifts WHERE creditor = $1 AND suspend = $2 ORDER BY item",
+        )
+        .bind(creditor)
+        .bind(suspend)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
+    /// Hand out a resume `order` lifting `items` of the suspend order `suspend`, each item once;
+    /// with `closes`, the suspension is marked lifted by it in the same transaction. `false`
+    /// when an item is already lifted or the suspension already closed: nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn add_resume(
         &self,
         creditor: &str,
         order: &OrderRow,
-        lifts: bool,
+        (suspend, items): (&str, &[String]),
+        closes: bool,
         now: i64,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        if lifts {
+        for item in items {
+            let claimed = sqlx::query("INSERT INTO order_lifts (creditor, suspend, item, resume) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING")
+                .bind(creditor)
+                .bind(suspend)
+                .bind(item)
+                .bind(&order.client_reference)
+                .execute(&mut *tx)
+                .await?;
+            if claimed.rows_affected() != 1 {
+                return Ok(false);
+            }
+        }
+        if closes {
             let marked = sqlx::query("UPDATE suspensions SET lifted = $1 WHERE creditor = $2 AND id = $3 AND lifted IS NULL")
                 .bind(&order.client_reference)
                 .bind(creditor)
@@ -385,7 +462,9 @@ impl Store {
                 return Ok(false);
             }
         }
-        insert_order(&mut tx, creditor, order, now).await?;
+        if !items.is_empty() {
+            insert_order(&mut tx, creditor, order, now).await?;
+        }
         tx.commit().await?;
         Ok(true)
     }
@@ -420,27 +499,16 @@ impl Store {
         creditor: &str,
         account: &str,
     ) -> Result<Vec<(SuspensionRow, Vec<OrderRow>)>, sqlx::Error> {
-        let rows = sqlx::query("SELECT id, account, contract, engine, decision, reviewer, reason, decided_on, evidence, earliest, client_reference, lifted FROM suspensions WHERE creditor = $1 AND account = $2 ORDER BY created DESC, id DESC")
-            .bind(creditor)
-            .bind(account)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {SUSPENSION_COLUMNS} FROM suspensions WHERE creditor = $1 AND account = $2 ORDER BY created DESC, id DESC"
+        )))
+        .bind(creditor)
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
         let mut out = Vec::with_capacity(rows.len());
         for r in rows {
-            let s = SuspensionRow {
-                id: r.get(0),
-                account: r.get(1),
-                contract: r.get(2),
-                engine: r.get(3),
-                decision: r.get(4),
-                reviewer: r.get(5),
-                reason: r.get(6),
-                decided_on: r.get(7),
-                evidence: r.get(8),
-                earliest: r.get(9),
-                client_reference: r.get(10),
-                lifted: r.get(11),
-            };
+            let s = suspension(&r);
             let orders = self.orders_of(creditor, &s.id).await?;
             out.push((s, orders));
         }
@@ -641,6 +709,9 @@ pub struct BindingRow {
     pub component: String,
     /// The engine's product an order names.
     pub product: String,
+    /// `supply` (the creditor supplies the holder) or `feed-in` (the holder supplies the
+    /// creditor, who pays them).
+    pub purpose: String,
     /// The site's sector detail, as an object of namespaces, unread.
     #[serde(skip)]
     pub extensions: Option<String>,
@@ -656,7 +727,7 @@ pub struct BindingRow {
     pub revoked_by: Option<String>,
 }
 
-const BINDING_COLUMNS: &str = "id, account, engine, contract, component, product, extensions, bound_at, bound_by, revoked_at, revoked_by";
+const BINDING_COLUMNS: &str = "id, account, engine, contract, component, product, purpose, extensions, bound_at, bound_by, revoked_at, revoked_by";
 
 fn binding(r: &sqlx::any::AnyRow) -> BindingRow {
     BindingRow {
@@ -666,11 +737,12 @@ fn binding(r: &sqlx::any::AnyRow) -> BindingRow {
         contract: r.get(3),
         component: r.get(4),
         product: r.get(5),
-        extensions: r.get(6),
-        bound_at: r.get(7),
-        bound_by: r.get(8),
-        revoked_at: r.get(9),
-        revoked_by: r.get(10),
+        purpose: r.get(6),
+        extensions: r.get(7),
+        bound_at: r.get(8),
+        bound_by: r.get(9),
+        revoked_at: r.get(10),
+        revoked_by: r.get(11),
     }
 }
 
@@ -758,6 +830,7 @@ impl Store {
             a.account == b.account
                 && a.contract == b.contract
                 && a.product == b.product
+                && a.purpose == b.purpose
                 && a.extensions == b.extensions
         };
         if let Some(active) = self
@@ -770,7 +843,7 @@ impl Store {
                 Bound::Taken(active)
             });
         }
-        let inserted = sqlx::query("INSERT INTO site_bindings (id, creditor, account, engine, contract, component, product, extensions, bound_at, bound_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+        let inserted = sqlx::query("INSERT INTO site_bindings (id, creditor, account, engine, contract, component, product, purpose, extensions, bound_at, bound_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
             .bind(&b.id)
             .bind(creditor)
             .bind(&b.account)
@@ -778,6 +851,7 @@ impl Store {
             .bind(&b.contract)
             .bind(&b.component)
             .bind(&b.product)
+            .bind(&b.purpose)
             .bind(&b.extensions)
             .bind(b.bound_at)
             .bind(&b.bound_by)
@@ -819,6 +893,29 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(done.rows_affected() == 1)
+    }
+
+    /// The active bindings of `engine` at `creditor` whose contract or component is
+    /// `reference`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn bindings_matching(
+        &self,
+        creditor: &str,
+        engine: &str,
+        reference: &str,
+    ) -> Result<Vec<BindingRow>, sqlx::Error> {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {BINDING_COLUMNS} FROM site_bindings WHERE creditor = $1 AND engine = $2 AND (contract = $3 OR component = $3) AND revoked_at IS NULL ORDER BY account, component"
+        )))
+        .bind(creditor)
+        .bind(engine)
+        .bind(reference)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(binding).collect())
     }
 
     /// The account's suspensions that are approved and not lifted.

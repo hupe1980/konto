@@ -1,4 +1,4 @@
-//! `bill@1`: a sealed bill as the stack reads it, and its digest.
+//! `bill@1`: a sealed bill as the umbrella reads it, and its digest.
 //!
 //! Every amount is konto's own: a line's net rounded once, the VAT groups, the totals. The
 //! half-open billing period becomes inclusive dates with the zone the charges were rated
@@ -33,7 +33,7 @@ fn number(n: &InvoiceNumber) -> Value {
     json!({ "series": n.series, "sequence": n.sequence })
 }
 
-/// A rate in percent as the fraction the stack writes: `19` → `"0.19"`, `0` → `"0"`.
+/// A rate in percent as the fraction the profiles write: `19` → `"0.19"`, `0` → `"0"`.
 fn fraction(percent: Decimal) -> String {
     (percent / Decimal::ONE_HUNDRED).normalize().to_string()
 }
@@ -117,6 +117,14 @@ pub fn document(bill: &Bill, context: &Context) -> Result<Value, Refusal> {
     doc.insert("vat_groups".into(), Value::Array(vat_groups));
     if !payments.is_empty() {
         doc.insert("payments".into(), Value::Array(payments));
+    }
+    if r.self_billing.is_some() {
+        // `bill@1` has no kind for a Gutschrift yet: an invoice the creditor issued for the
+        // holder's supply, its amounts the creditor's.
+        doc.insert(
+            "extensions".into(),
+            json!({ "de.konto": { "self_billed": true } }),
+        );
     }
     doc.insert(
         "totals".into(),
@@ -203,7 +211,7 @@ fn vat_groups(bill: &Bill) -> Vec<Value> {
     let r = &bill.request;
     let c = &bill.computed;
     let cur = r.currency.as_str();
-    // In the order the bill's lines first use them, as the stack's example lists them.
+    // In the order the bill's lines first use them, as the umbrella's example lists them.
     let first_use = |category: &str, rate: Decimal| {
         c.sections
             .iter()

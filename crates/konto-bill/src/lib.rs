@@ -43,7 +43,7 @@ pub use bill::{Bill, BillStatus, InvoiceNumber, SEAL, confirm_seal, preview, rev
 pub use charge::{Charge, ChargeAmount, Exemption, Fact, PaymentReceived, Section, VatTreatment};
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
 pub use konto_core::TextBlock;
-pub use party::{Address, Buyer, Contact, Seller};
+pub use party::{Address, Buyer, Contact, SelfBilling, Seller};
 pub use request::{
     BillRequest, MAX_CHARGES, MAX_PAYMENTS, MAX_PRECEDING, MAX_SECTIONS, MAX_TEXT,
     PrecedingInvoice, Scope,

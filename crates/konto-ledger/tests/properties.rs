@@ -8,7 +8,7 @@ use konto_core::{
     AccountId, ChargeId, ContractRef, CreditorId, Decimal, Digest, PaymentId, Period, ReviewId,
     ReviewKey, SectionKey, day,
 };
-use konto_ledger::{Books, Purpose, Target, allocate, bill_items};
+use konto_ledger::{Books, Payee, Purpose, Target, allocate, bill_items};
 use proptest::prelude::*;
 use time::Date;
 
@@ -90,6 +90,7 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
         charges,
         payments: vec![],
         preceding: vec![],
+        self_billing: None,
     };
     let previous = InvoiceNumber {
         series: "R".into(),
@@ -160,6 +161,44 @@ proptest! {
         prop_assert!(books.receive(&pay).unwrap().replayed);
         let after = (books.items(&AccountId::new("VK-1").unwrap()).unwrap(), books.statement(&AccountId::new("VK-1").unwrap()).unwrap());
         prop_assert_eq!(before, after);
+        books.audit().unwrap();
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn a_payout_settles_the_account_and_never_pays_twice(lines in lines(), paid in 0i64..200_000) {
+        let account = AccountId::new("VK-1").unwrap();
+        let bill = bill(&lines, 1);
+        let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
+        books.post_bill(&bill).unwrap();
+        if paid > 0 {
+            let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: account.clone(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(paid, 2) };
+            books.receive(&pay).unwrap();
+        }
+        let key = ReviewKey::from_bytes([7; 32]);
+        let payees = [Payee { account: account.clone(), revision: Digest::of(b"DE02120300000000202051") }];
+        let open = books.statement(&account).unwrap().closing;
+        let Some(net) = books.payable(&account).unwrap() else {
+            prop_assert!(open > Decimal::new(-1, 2));
+            return Ok(());
+        };
+        prop_assert_eq!(net, -open);
+        let run = ReviewId::new("PO1").unwrap();
+        let (review, planned) = books.review_payouts(&key, run, "clerk:a", date(50), &payees).unwrap();
+        let paid_out = books.confirm_payouts(&key, &review, "clerk:a", date(50), &payees, false).unwrap();
+        prop_assert_eq!(&planned, &paid_out);
+        prop_assert_eq!(paid_out[0].amount, net);
+        prop_assert!(books.items(&account).unwrap().is_empty(), "every item cleared");
+        prop_assert_eq!(books.statement(&account).unwrap().closing, Decimal::ZERO);
+        prop_assert!(books.payable(&account).unwrap().is_none());
+        prop_assert!(books.confirm_payouts(&key, &review, "clerk:a", date(50), &payees, true).is_err());
+        prop_assert!(books.review_payouts(&key, ReviewId::new("PO2").unwrap(), "clerk:a", date(51), &payees).is_err());
+        books.return_payout(&paid_out[0].id, &account, net, date(55)).unwrap();
+        prop_assert!(books.return_payout(&paid_out[0].id, &account, net, date(55)).unwrap().replayed);
+        prop_assert_eq!(books.payable(&account).unwrap(), Some(net));
         books.audit().unwrap();
     }
 }
