@@ -85,6 +85,17 @@ just site-serve    # the website with live reload
 Nothing is done until `just ci` passes. Report vulnerabilities privately as described in
 [SECURITY.md](SECURITY.md).
 
+## Part of the Open Utility Stack
+
+konto is the platform for the customer account: ledger, payments, dunning and one bill in
+the [Open Utility Stack](https://hupe1980.github.io/open-utility-stack/), open source for
+energy, e-mobility and telco. Its services are a reference implementation: run them as
+they are, or build your own on its published crates. It speaks the stack's role contracts
+(`bill@1`, `bill-section@1`, `rated-charge@1`, `order@1`, `collection-terms@1`), so any
+system that speaks them can work beside it or take its place. See the
+[platforms](https://hupe1980.github.io/open-utility-stack/docs/platforms/) and the
+[contracts](https://hupe1980.github.io/open-utility-stack/docs/contracts/).
+
 ## Licence
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
