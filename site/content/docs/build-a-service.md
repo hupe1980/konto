@@ -9,13 +9,12 @@ topic = "Embed and integrate"
 
 kontod is the reference implementation. A dunning-letter printer, a collection agency's
 connector or an ERP bridge is a small service beside it, and two crates make it behave like
-kontod on the wire and in operations. Take both from the repository at a release tag; they
-are not on crates.io.
+kontod on the wire and in operations.
 
 ```toml
 [dependencies]
-konto-events = { git = "https://github.com/hupe1980/konto", tag = "v0.8.0", features = ["envelope"] }
-konto-service = { git = "https://github.com/hupe1980/konto", tag = "v0.8.0" }
+konto-events = { version = "0.8", features = ["envelope"] }
+konto-service = "0.8"
 ```
 
 | Crate | Gives |

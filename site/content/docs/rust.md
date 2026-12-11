@@ -73,9 +73,9 @@ Every fallible function returns `konto_core::Refusal`: a stable `kind`, a German
 
 ## Build a service
 
-Two more crates come from the repository, not crates.io: `konto-events` names every event
-konto emits, with typed payloads and CloudEvents envelopes; `konto-service` is the shell
-kontod runs on: signed webhooks, inbox, outbox, migrations and the operations listener. See [Build your own service](@/docs/build-a-service.md).
+`konto-events` names every event konto emits, with typed payloads and CloudEvents envelopes;
+`konto-service` is the shell kontod runs on: signed webhooks, inbox, outbox, migrations and
+the operations listener. See [Build your own service](@/docs/build-a-service.md).
 
 ## API documentation
 
