@@ -1,6 +1,6 @@
 [package]
 name = "konto"
-description = "Check, render and compare konto bills from the command line: recompute to the cent, XRechnung, accessible PDF, „Was hat sich geändert?“."
+description = "Check, render and compare konto bills from the command line: recompute to the cent, XRechnung, accessible PDF, „Was hat sich geändert?“, and check an Übergabe and its DATEV batches."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -19,6 +19,7 @@ path = "src/main.rs"
 clap.workspace = true
 konto-bill.workspace = true
 konto-core.workspace = true
+konto-ledger.workspace = true
 konto-render.workspace = true
 serde_json.workspace = true
 
@@ -26,5 +27,7 @@ serde_json.workspace = true
 workspace = true
 
 [dev-dependencies]
+datev.workspace = true
 en16931-formats.workspace = true
 tempfile.workspace = true
+time.workspace = true

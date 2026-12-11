@@ -284,6 +284,8 @@ pub struct Inner {
     pub senders: Vec<crate::config::Sender>,
     /// Where konto pushes its events.
     pub subscribers: Vec<konto_service::delivery::Subscriber>,
+    /// Each creditor's mapping to the general ledger, from configuration only.
+    pub ledgers: std::collections::BTreeMap<CreditorId, konto_ledger::handover::Mapping>,
     /// Who may do what.
     pub policy: crate::policy::Policy,
     tenants: Mutex<HashMap<CreditorId, Arc<Mutex<Tenant>>>>,
@@ -370,6 +372,7 @@ impl AppState {
             public_url: config.public_url,
             senders: config.senders,
             subscribers: config.subscribers,
+            ledgers: config.ledgers,
             policy,
             tenants: Mutex::new(HashMap::new()),
         }))

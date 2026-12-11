@@ -189,7 +189,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .feature-grid p { color: var(--ink-soft); }
 
 .flow { padding-block: clamp(2rem, 4vw, 3rem); }
-.flow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; list-style: none; padding: 0; counter-reset: step; }
+.flow-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; list-style: none; padding: 0; counter-reset: step; }
 .flow-steps li { counter-increment: step; padding: 1.2rem; background: var(--bg-soft); border: 1px solid var(--line); border-radius: var(--radius); }
 .flow-steps li::before { content: counter(step); display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; margin-bottom: .6rem; border-radius: 50%; background: var(--accent); color: var(--bg); font-weight: 700; font-size: .9rem; }
 .flow-steps strong { display: block; margin-bottom: .3rem; }
@@ -252,6 +252,7 @@ h2 > a:hover::after, h3 > a:hover::after { content: " #"; color: var(--accent); 
   .docnav { position: static; max-height: none; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
   .feature-grid, .guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow-steps li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 48rem) {
   .cover-inner, .demo, .dev, .hub-head, .feature-grid, .guide-grid, .flow-steps { grid-template-columns: minmax(0, 1fr); }

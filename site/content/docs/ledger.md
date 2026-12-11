@@ -22,6 +22,15 @@ Each posting carries the dimensions `bill`, `contract` and `due`; the journal en
 carries the bill number and its digest. Every receivable therefore traces back to a bill
 that [proves itself](@/docs/bill.md).
 
+## Accounts
+
+Each contract account has its receivables, `Assets:Receivables:{account}`. A bill credits
+`Income:{section}` and `Liabilities:VAT:{category}-{rate}`; a Gutschrift, the creditor's
+purchase from a generator, debits `Expenses:{section}` and the input VAT
+`Assets:VAT:Input:{category}-{rate}` [UStG § 15 Abs. 1 Satz 1 Nr. 1]. Money received and
+paid out moves through `Assets:Bank`. How these land in the operator's general ledger is
+[To the general ledger](@/docs/general-ledger.md).
+
 ## Payments and allocation
 
 A received payment is booked from the bank to the account's receivables, keyed by its

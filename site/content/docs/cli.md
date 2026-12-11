@@ -1,6 +1,6 @@
 +++
 title = "Command line"
-description = "The konto command: check a bill to the cent, render it as PDF, XRechnung or HTML, and explain what changed between two bills."
+description = "The konto command: check a bill to the cent, or an Übergabe to the general ledger and its DATEV batches, render a bill as PDF, XRechnung or HTML, and explain what changed between two bills."
 weight = 108
 
 [extra]
@@ -21,6 +21,7 @@ konto --help
 | Command | Does |
 |---|---|
 | `konto check <bill> [--evidence file]…` | recomputes the bill from its own inputs: „Stimmt auf den Cent.“ or the first difference; with `--evidence`, follows the lines to their [quarter hours](@/docs/evidence.md) |
+| `konto check <übergabe> [--datev file]…` | checks an [Übergabe](@/docs/general-ledger.md) to the general ledger; with `--datev`, compares its DATEV batches |
 | `konto render <bill> [-f pdf\|cii\|ubl\|html] [-o file]` | writes the PDF (with the e-invoice embedded), the e-invoice in CII or UBL, or the HTML bill |
 | `konto diff <older> <newer>` | „Was hat sich geändert?“ between two bills of the same account |
 | `konto example [--transfer]` | prints a sealed household bill to try the others on; `--transfer` drops the mandate, so the PDF carries a GiroCode |
@@ -30,6 +31,24 @@ konto --help
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/v1/bills/R-2027-000001 | konto check -
+```
+
+`check` also takes an [Übergabe](@/docs/general-ledger.md), itself or kontod's answer to
+`GET /v1/ledger/handovers/{number}`: it balances, its postings add up to its documents and
+its digest is its content. That proves the file is consistent, not that kontod issued it;
+the same digest from kontod does.
+
+```sh
+konto check uebergabe-7.json
+# Stimmt: Übergabe 7, 24 Buchungszeilen aus 46 Belegen, Soll = Haben = 3.030,51 €.
+```
+
+With `--datev`, it also compares [DATEV batches](@/docs/general-ledger.md#datev) with the
+Übergabe: each must post, per account, exactly the Übergabe's lines of its month.
+
+```sh
+konto check uebergabe-7.json --datev EXTF_*_Uebergabe-7_2027-01.csv
+# EXTF_…_2027-01.csv: Stimmt mit Übergabe 7 überein: 31 Buchungen, 01.01.2027 bis 31.01.2027.
 ```
 
 `--evidence` takes kontod's answer to `GET /v1/bills/{number}/evidence/{charge}` and finds
@@ -43,8 +62,8 @@ never written to a terminal; redirect it or use `--output`.
 | Code | Means |
 |---|---|
 | 0 | the bill holds, or the command succeeded |
-| 1 | `check`: the bill, or a line's evidence, differs |
-| 2 | the input cannot be read, is not a konto bill, or the command cannot run (the reason is on stderr) |
+| 1 | `check`: the bill, a line's evidence, the Übergabe or a DATEV batch differs |
+| 2 | the input cannot be read, is not a konto bill, Übergabe or DATEV batch, or the command cannot run (the reason is on stderr) |
 
 ## Example
 

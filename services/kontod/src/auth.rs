@@ -225,6 +225,7 @@ impl Caller {
             Role::Portal => "nur lesen",
             Role::Adapter => "nur Lieferstellen Vertragskonten zuordnen",
             Role::Subscriber => "nur die Ereignisse des Betreibers lesen",
+            Role::Accounting => "nur Übergaben an das Hauptbuch erstellen, lesen und melden",
             Role::Customer => "nur die eigenen Konten lesen und teilen",
         };
         Problem::Refused(Refusal::new(
@@ -462,4 +463,9 @@ action_extractor!(
 action_extractor!(
     /// Verifies payout accounts, runs payouts and records what the bank did: a clerk.
     Payer: PayoutRelease
+);
+action_extractor!(
+    /// Cuts, reads and reports the Übergaben to the general ledger: the operator's
+    /// accounting integration, or a clerk.
+    Accountant: BooksHandover
 );

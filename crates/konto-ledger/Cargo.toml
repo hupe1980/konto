@@ -1,7 +1,7 @@
 [package]
 name = "konto-ledger"
-description = "konto's ledger on doubleentry: bills become open items per contract, payments are allocated in the statutory order, credit is paid out once, one timeline per account."
-keywords = ["ledger", "accounting", "billing", "utility", "sepa"]
+description = "konto's ledger on doubleentry: bills become open items per contract, payments are allocated in the statutory order, credit is paid out once, one timeline per account, and a self-checking handover to the general ledger with DATEV booking batches."
+keywords = ["ledger", "accounting", "datev", "utility", "sepa"]
 categories = ["finance"]
 readme = "README.md"
 version.workspace = true
@@ -12,6 +12,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+datev.workspace = true
 doubleentry.workspace = true
 konto-bill.workspace = true
 konto-collect.workspace = true

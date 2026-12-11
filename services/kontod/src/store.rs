@@ -8,12 +8,14 @@
 use serde::Serialize;
 use sqlx::{AnyPool, Row};
 
+mod handovers;
 mod payouts;
 mod profiles;
 
 pub use konto_service::migrate::{Migration, OpenError};
 use konto_service::outbox::{self, Outbox, Outgoing};
 
+pub use handovers::{HandoverRow, Report};
 pub use payouts::{PayoutAccount, PayoutRow, RunRow};
 pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
 
@@ -68,6 +70,10 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         // A confirmed payout run and its credit transfer file, written once.
         "CREATE TABLE payout_runs (creditor TEXT NOT NULL, id TEXT NOT NULL, on_date TEXT NOT NULL, execution TEXT NOT NULL, created TEXT NOT NULL, confirmed_by TEXT NOT NULL, count BIGINT NOT NULL, total TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (creditor, id))",
         "CREATE TABLE payouts (creditor TEXT NOT NULL, id TEXT NOT NULL, run TEXT NOT NULL, account TEXT NOT NULL, amount TEXT NOT NULL, iban TEXT NOT NULL, name TEXT NOT NULL, remittance TEXT NOT NULL, state TEXT NOT NULL, outcome_on TEXT, reason TEXT, outcome_by TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        // The Übergaben to the general ledger: written once at the cut, then only their outcome
+        // changes. The partial index keeps one open per creditor, whatever runs the cut.
+        "CREATE TABLE handovers (creditor TEXT NOT NULL, number BIGINT NOT NULL, start_pos BIGINT NOT NULL, end_pos BIGINT NOT NULL, root TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, days TEXT NOT NULL, postings BIGINT NOT NULL, documents BIGINT NOT NULL, total TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, message TEXT, turnover TEXT, comparison TEXT, cut_by TEXT NOT NULL, cut_at TEXT NOT NULL, reported_by TEXT, reported_at TEXT, superseded_by BIGINT, PRIMARY KEY (creditor, number))",
+        "CREATE UNIQUE INDEX handovers_open ON handovers (creditor) WHERE status = 'open'",
         // Idempotency-Key records, by the hash of the credential that sent them.
         "CREATE TABLE idempotency (scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, status BIGINT, content_type TEXT, body TEXT, created BIGINT NOT NULL, PRIMARY KEY (scope, key))",
     ],
@@ -81,7 +87,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 36] = [
+pub const TABLES: [&str; 37] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -118,6 +124,7 @@ pub const TABLES: [&str; 36] = [
     "site_bindings",
     "outbox",
     "subscriptions",
+    "handovers",
 ];
 
 /// The service's database.

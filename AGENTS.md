@@ -14,7 +14,7 @@ Instructions for every coding agent (and person) working in this repository.
   in a crate on crates.io; the profiles map onto konto's types in kontod (`publish =
   false`), in its `profiles` module.
 - **Dependencies point down.** konto may use the money layer (`doubleentry`,
-  `billing`, `en16931`, `sepa`, `rutmf`). It never depends on an engine, and
+  `billing`, `en16931`, `sepa`, `rutmf`, `datev`). It never depends on an engine, and
   no engine depends on konto. They meet through role contracts only.
 - **Breaking changes go into the next minor version.** konto is a 0.x preview:
   no compatibility shims, no deprecations; every breaking change is stated in

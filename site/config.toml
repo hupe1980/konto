@@ -1,6 +1,6 @@
 base_url = "http://localhost:1111"
 title = "konto"
-description = "Open-source customer account for multi-utilities: one bill and ledger across electricity, water, broadband and charging, recomputed to the cent, with XRechnung, Gutschrift and SEPA payouts."
+description = "Open-source customer account for multi-utilities: one bill and ledger across electricity, water, broadband and charging, recomputed to the cent, with XRechnung, Gutschrift, SEPA payouts and DATEV export."
 
 default_language = "en"
 compile_sass = true

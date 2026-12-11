@@ -32,6 +32,7 @@ something is missing or invalid.
 | `KONTO_PUBLIC_URL` | where kontod is reached, such as `https://konto.example`: the `source` of its [events](@/docs/subscribe.md), and where engines confirm an erasure; required with subscribers |
 | `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `source` an https URL or a URN, `keys` one or two `whsec_` keys of 24 to 64 bytes |
 | `KONTO_SUBSCRIBERS` | JSON list of where kontod [pushes its events](@/docs/subscribe.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http only to this machine) |
+| `KONTO_LEDGER` | JSON map from creditor to where its bookings land in the [general ledger](@/docs/general-ledger.md#map-the-accounts): `{receivables, transit, revenue, expense, vat, accounts_compute_no_tax, datev?}`, `datev` turning on the [DATEV batches](@/docs/general-ledger.md#datev); the general ledger is off without it |
 | `KONTO_OPS_BIND` | the operations listener, default `127.0.0.1:9090` |
 | `KONTO_PORTAL` | the directory of the built [Kundenportal](@/docs/portal.md#serve-it); kontod then serves it at `/portal/` |
 | `KONTO_ENVIRONMENT`, `KONTO_CLOCK` | [development mode and its clock](@/docs/demo.md#the-clock); leave both unset in production |
@@ -82,6 +83,7 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 | `portal` | read the overview, statement, items and a bill's JSON, evidence, HTML, PDF and XRechnung |
 | `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |
 | `subscriber` | read the operator's [events](@/docs/subscribe.md), nothing else |
+| `accounting` | cut, read and report [Übergaben](@/docs/general-ledger.md) to the general ledger, fetch their DATEV batches, and read the month, nothing else |
 
 A customer who [signs in with a passkey](@/docs/sign-in.md) gets a session instead of a
 token, with the role `customer`: the same reads, limited to the accounts of their current

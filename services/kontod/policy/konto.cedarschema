@@ -1,6 +1,6 @@
 // What kontod's policy reasons about. One request, one caller, one action, one resource.
 namespace Konto {
-  // Who calls: a token (clerk, producer, courier, portal, adapter, subscriber) or a signed-in
+  // Who calls: a token (clerk, producer, courier, portal, adapter, subscriber, accounting) or a signed-in
   // customer.
   entity Caller = {
     role: String,
@@ -23,7 +23,7 @@ namespace Konto {
 
   action "charge.deliver", "bill.seal", "accounts.read", "document.read", "delivery.send",
     "ledger.write", "collections.decide", "access.manage", "settings.use", "me.use",
-    "site.bind", "payout.release", "subscription.read"
+    "site.bind", "payout.release", "subscription.read", "books.handover"
     appliesTo { principal: Caller, resource: Creditor };
   action "account.read", "account.manage"
     appliesTo { principal: Caller, resource: Account };

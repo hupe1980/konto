@@ -60,6 +60,8 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::FourEyes
         | RefusalKind::EvidenceMissing
         | RefusalKind::ClockReal
+        | RefusalKind::LedgerOff
+        | RefusalKind::HandoverSettled
         | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
         RefusalKind::IdempotencyKeyInvalid | RefusalKind::IdempotencyKeyMismatch => {
             StatusCode::BAD_REQUEST

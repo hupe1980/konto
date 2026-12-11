@@ -40,14 +40,29 @@ services:
       KONTO_SIGNIN_ORIGIN: http://localhost:${KONTO_DEMO_PORT:-8080}
       KONTO_SIGNIN_NAME: Stadtwerke Musterstadt
       # token-of-anna and token-of-dora are clerks, token-of-mako delivers, token-of-portal
-      # reads.
+      # reads, token-of-accounting hands the books to the general ledger.
       KONTO_TOKENS: |
         [
           {"sha256": "9dc9d809de53dc1ada2d6790621f98d931f3b2435a322850407c7b8d46a7235e", "creditor": "stadtwerke-musterstadt", "actor": "clerk:anna"},
           {"sha256": "600c054de1261bcfc006605a6fa24d0022eecfd493fb94eb5167a47f1a4e40bf", "creditor": "stadtwerke-musterstadt", "actor": "clerk:dora"},
           {"sha256": "79c197e31df3bda98e20d783b450f8bfdba5b4e6e121f8b1fba6187db17b6df6", "creditor": "stadtwerke-musterstadt", "actor": "engine:mako", "role": "producer", "engine": "mako"},
-          {"sha256": "f0015baf36f5438389fce8018ec3c810876b8e4c77ce039e18b3b8cb14e3b1e5", "creditor": "stadtwerke-musterstadt", "actor": "portal:web", "role": "portal"}
+          {"sha256": "f0015baf36f5438389fce8018ec3c810876b8e4c77ce039e18b3b8cb14e3b1e5", "creditor": "stadtwerke-musterstadt", "actor": "portal:web", "role": "portal"},
+          {"sha256": "bb541efeba1f58b88487342443422f14d56f54011cb93e3bae0b2d3b1da0d57c", "creditor": "stadtwerke-musterstadt", "actor": "accounting:fi", "role": "accounting"}
         ]
+      # Where the bookings land in the general ledger: SKR 03 numbers, as an example. The
+      # target accounts must not compute tax; konto books the VAT itself.
+      KONTO_LEDGER: |
+        {
+          "stadtwerke-musterstadt": {
+            "receivables": "1400",
+            "transit": "1360",
+            "revenue": {"strom": "8400", "glasfaser": "8401", "wasser": "8402", "gemeinschaft": "8403"},
+            "expense": {"strom": "3400", "einspeisung": "3401"},
+            "vat": {"S-19": {"output": "1776", "input": "1576"}, "S-7": {"output": "1771"}},
+            "accounts_compute_no_tax": true,
+            "datev": {"adviser": 29098, "client": 55003, "fiscal_year_start": 1, "account_length": 4, "lock": "open", "chart": "03"}
+          }
+        }
       KONTO_CREDITORS: |
         {
           "stadtwerke-musterstadt": {

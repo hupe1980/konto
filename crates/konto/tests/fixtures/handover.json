@@ -1,0 +1,186 @@
+{
+  "number": 1,
+  "creditor": "sw",
+  "from": 0,
+  "to": 50,
+  "root": "9d1ca747e39fa46ea85f803f9fac374d2a114a5ae557de69e3740788d46af13d",
+  "cut_at": "2027-02-05T18:00:00Z",
+  "mapping": "f4c08ac346925da35ffcdb056cf03fcacc23c2f900b742de9f512e465238e074",
+  "documents": [
+    {
+      "date": "2027-01-15",
+      "kind": "payment",
+      "reference": "p-1",
+      "account": "VK-1",
+      "debit": "1360",
+      "credit": "1400",
+      "amount": "50.00"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "reference": "R-000001",
+      "account": "VK-1",
+      "debit": "1400",
+      "credit": "8401",
+      "amount": "39.90"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "reference": "R-000001",
+      "account": "VK-1",
+      "debit": "1400",
+      "credit": "8400",
+      "amount": "7.58"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "reference": "R-000001",
+      "account": "VK-1",
+      "debit": "1400",
+      "credit": "8400",
+      "amount": "92.42"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "reference": "R-000001",
+      "account": "VK-1",
+      "debit": "1400",
+      "credit": "1776",
+      "amount": "26.58"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "gutschrift",
+      "reference": "G-000001",
+      "account": "GEN-1",
+      "debit": "3400",
+      "credit": "1400",
+      "amount": "42.10"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "gutschrift",
+      "reference": "G-000001",
+      "account": "GEN-1",
+      "debit": "1576",
+      "credit": "1400",
+      "amount": "8.00"
+    },
+    {
+      "date": "2027-02-10",
+      "kind": "payment",
+      "reference": "p-2",
+      "account": "VK-1",
+      "debit": "1360",
+      "credit": "1400",
+      "amount": "116.48"
+    }
+  ],
+  "postings": [
+    {
+      "date": "2027-01-15",
+      "kind": "payment",
+      "debit": "1360",
+      "credit": "1400",
+      "amount": "50.00",
+      "documents": 1,
+      "text": "Zahlungseingänge 15.01.2027"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "debit": "1400",
+      "credit": "1776",
+      "amount": "26.58",
+      "documents": 1,
+      "text": "Rechnungen 01.02.2027"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "debit": "1400",
+      "credit": "8400",
+      "amount": "100.00",
+      "documents": 2,
+      "text": "Rechnungen 01.02.2027"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "bill",
+      "debit": "1400",
+      "credit": "8401",
+      "amount": "39.90",
+      "documents": 1,
+      "text": "Rechnungen 01.02.2027"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "gutschrift",
+      "debit": "1576",
+      "credit": "1400",
+      "amount": "8.00",
+      "documents": 1,
+      "text": "Gutschriften 01.02.2027"
+    },
+    {
+      "date": "2027-02-01",
+      "kind": "gutschrift",
+      "debit": "3400",
+      "credit": "1400",
+      "amount": "42.10",
+      "documents": 1,
+      "text": "Gutschriften 01.02.2027"
+    },
+    {
+      "date": "2027-02-10",
+      "kind": "payment",
+      "debit": "1360",
+      "credit": "1400",
+      "amount": "116.48",
+      "documents": 1,
+      "text": "Zahlungseingänge 10.02.2027"
+    }
+  ],
+  "totals": [
+    {
+      "account": "1360",
+      "debit": "166.48",
+      "credit": "0.00"
+    },
+    {
+      "account": "1400",
+      "debit": "166.48",
+      "credit": "216.58"
+    },
+    {
+      "account": "1576",
+      "debit": "8.00",
+      "credit": "0.00"
+    },
+    {
+      "account": "1776",
+      "debit": "0.00",
+      "credit": "26.58"
+    },
+    {
+      "account": "3400",
+      "debit": "42.10",
+      "credit": "0.00"
+    },
+    {
+      "account": "8400",
+      "debit": "0.00",
+      "credit": "100.00"
+    },
+    {
+      "account": "8401",
+      "debit": "0.00",
+      "credit": "39.90"
+    }
+  ],
+  "digest": "a382f1f03bd562b3b5d1314acbd15aa42cb27ada3743446de9d5d9435c9485e1"
+}

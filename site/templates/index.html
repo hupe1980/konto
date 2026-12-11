@@ -16,7 +16,7 @@
   "runtimePlatform": "Rust {{ config.extra.msrv }}",
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
-  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
+  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, sub-ledger, general ledger, DATEV, EXTF, SAP, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
 }, {
   "@context": "https://schema.org",
   "@type": "FAQPage",
@@ -25,6 +25,7 @@
     {"@type": "Question", "name": "How does konto differ from a billing engine?", "acceptedAnswer": {"@type": "Answer", "text": "A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff."}},
     {"@type": "Question", "name": "Can a customer check a konto bill?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them."}},
     {"@type": "Question", "name": "Which e-invoice formats does konto write?", "acceptedAnswer": {"@type": "Answer", "text": "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."}},
+    {"@type": "Question", "name": "Does konto replace the general ledger?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."}},
     {"@type": "Question", "name": "Is konto ready for production?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0."}}
   ]
 }]{% endblock %}
@@ -95,8 +96,8 @@
     </article>
     <article>
       <h3>An exact ledger</h3>
-      <p>Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Feed-in billed as a Gutschrift; credit paid out in reviewed SEPA runs.</p>
-      <a href="{{ get_url(path='@/docs/ledger.md') | safe }}">The ledger</a> · <a href="{{ get_url(path='@/docs/payouts.md') | safe }}">Payouts</a>
+      <p>Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Feed-in billed as a Gutschrift; credit paid out in reviewed SEPA runs. The books go to SAP or DATEV as a numbered Übergabe, reconciled to the cent.</p>
+      <a href="{{ get_url(path='@/docs/ledger.md') | safe }}">The ledger</a> · <a href="{{ get_url(path='@/docs/payouts.md') | safe }}">Payouts</a> · <a href="{{ get_url(path='@/docs/general-ledger.md') | safe }}">To the general ledger</a>
     </article>
     <article>
       <h3>Collections by the engine's terms</h3>
@@ -118,6 +119,7 @@
     <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
     <li><strong>The bill goes out</strong><span>PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
     <li><strong>Money moves</strong><span>Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run. Every fact is a signed CloudEvent for the systems it concerns.</span></li>
+    <li><strong>The books close</strong><span>A numbered Übergabe goes to the general ledger: JSON for SAP or any ERP, an EXTF booking batch per month for DATEV. konto compares the ledger's turnover and says whether the month can close.</span></li>
   </ol>
 </section>
 
@@ -150,6 +152,7 @@ let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, e-invoice inside</co
     <div><dt>How does konto differ from a billing engine?</dt><dd>A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff.</dd></div>
     <div><dt>Can a customer check a konto bill?</dt><dd>Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them.</dd></div>
     <div><dt>Which e-invoice formats does konto write?</dt><dd>XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing).</dd></div>
+    <div><dt>Does konto replace the general ledger?</dt><dd>No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close.</dd></div>
     <div><dt>Is konto ready for production?</dt><dd>No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0.</dd></div>
   </dl>
 </section>

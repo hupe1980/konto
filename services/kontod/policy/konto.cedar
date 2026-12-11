@@ -44,6 +44,11 @@ permit (
 )
 when { principal.role == "adapter" };
 
+// The operator's accounting integration hands the books to the general ledger; nothing else.
+@id("accounting")
+permit (principal, action == Konto::Action::"books.handover", resource is Konto::Creditor)
+when { principal.role == "accounting" };
+
 // A courier sends sealed bills.
 @id("courier")
 permit (

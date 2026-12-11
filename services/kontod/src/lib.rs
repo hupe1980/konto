@@ -41,6 +41,7 @@ pub mod events;
 pub mod evidence;
 pub mod feed;
 pub mod idempotency;
+pub mod ledger;
 pub mod oidc;
 pub mod operations;
 pub mod payouts;
@@ -183,6 +184,17 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/payouts/{id}/outcome", post(payouts::outcome))
         .route("/v1/payout-runs/{run}", get(payouts::run))
         .route("/v1/payout-runs/{run}/pain.001", get(payouts::file))
+        .route("/v1/ledger/handovers", get(ledger::list).post(ledger::cut))
+        .route("/v1/ledger/handovers/{number}", get(ledger::read))
+        .route(
+            "/v1/ledger/handovers/{number}/outcome",
+            post(ledger::outcome),
+        )
+        .route(
+            "/v1/ledger/handovers/{number}/datev/{month}",
+            get(ledger::datev),
+        )
+        .route("/v1/ledger/months/{month}", get(ledger::read_month))
         .route("/v1/feed", get(feed::feed))
         .route("/v1/subscriptions", get(feed::subscriptions))
         .route("/v1/event-types", get(feed::event_types))

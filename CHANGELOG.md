@@ -3,6 +3,35 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.9.0
+
+konto hands its books to the general ledger: SAP or any ERP as a numbered Übergabe, DATEV
+as a booking batch per month.
+
+- **Übergabe:** `POST /v1/ledger/handovers` cuts everything booked since the last one:
+  postings summed per date, kind and account pair, the documents behind them, totals per
+  account and a digest, after proving the journal extends the previous head. One is open at
+  a time (201, 200 the open one, 204 nothing new). The adapter reports it posted, with its
+  reference and optionally the ledger's turnover, which konto compares to the cent, or
+  rejected, which the next cut supersedes. `GET /v1/ledger/months/{month}` says per day
+  what is handed over, posted and reconciled, and whether the month can close.
+- **Mapping:** `KONTO_LEDGER` maps each creditor's accounts: one collective receivables
+  account, a transit account for the bank, revenue and expense per section, VAT per
+  category and rate, and the adviser's confirmation that no target account computes tax.
+  An unmapped account refuses the cut, named.
+- **DATEV:** with `datev` in the mapping, `GET /v1/ledger/handovers/{number}/datev/{month}`
+  answers an EXTF Buchungsstapel, summed or per document: the same bytes every time, no
+  personal data, no field a spreadsheet would run as a formula. Every Übergabe names its
+  months.
+- **`konto check`** checks an Übergabe offline, and with `--datev` proves a batch posts
+  exactly its lines.
+- **Role `accounting`** (Cedar action `books.handover`); refusals `ledger_off`,
+  `ledger_unmapped`, `handover_settled` and `datev_refused`.
+- **Fixed:** a Gutschrift was booked as negative revenue and output VAT. It now books to
+  `Expenses:{section}` and `Assets:VAT:Input:{category}-{rate}`.
+- **Breaking:** every Gutschrift's journal changes with the fix above. The schema baseline
+  gained the `handovers` table: a 0.8 database is recreated.
+
 ## 0.8.0
 
 A billed quantity explains itself down to the quarter hour, and kontod comes as an image

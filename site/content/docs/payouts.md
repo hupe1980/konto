@@ -43,6 +43,10 @@ generator's account. It is the core EN 16931, not XRechnung, which asks for a se
 number a household has not given. Sealing without the agreement or a verified payout account
 is refused `422 self_billing_missing`.
 
+In the books a Gutschrift is the creditor's purchase: its sections are expense and its VAT
+is input VAT [UStG § 15 Abs. 1 Satz 1 Nr. 1], handed to the
+[general ledger](@/docs/general-ledger.md) as such, never as negative revenue.
+
 A Gutschrift deducts no payment: money the generator paid stays open on the account. Where
 corrections take back more than was supplied, it says „Zu zahlen“ with the due date instead
 of „Wir zahlen Ihnen“. Its `bill@1` is of `kind: "self-billed"`.

@@ -1241,6 +1241,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "datev"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da3e5ea79ea3ea414827fd4cb73b81d566a4e0031204d5552a58bd058e6f0794"
+
+[[package]]
 name = "der"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2861,20 +2867,23 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "clap",
+ "datev",
  "en16931-formats",
  "konto-bill",
  "konto-core",
+ "konto-ledger",
  "konto-render",
  "serde_json",
  "tempfile",
+ "time",
 ]
 
 [[package]]
 name = "konto-bill"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2887,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2900,7 +2909,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2913,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "konto-events"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cloudevents-kit",
  "schemars 1.2.3",
@@ -2924,8 +2933,9 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
+ "datev",
  "doubleentry",
  "konto-bill",
  "konto-collect",
@@ -2939,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2959,7 +2969,7 @@ dependencies = [
 
 [[package]]
 name = "konto-service"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2980,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "konto-wasm"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "konto-bill",
  "konto-core",
@@ -2990,13 +3000,14 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
  "cedar-policy",
  "cloudevents-kit",
+ "datev",
  "en16931-formats",
  "getrandom 0.4.3",
  "hmac",
@@ -5626,7 +5637,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

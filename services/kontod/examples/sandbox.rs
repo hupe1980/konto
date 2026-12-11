@@ -11,7 +11,8 @@
 //! It listens on 127.0.0.1 only and prints two links and a code: a holder's invitation, so
 //! the customer connects the demo login or sets up a passkey and signs in; the subsidiary's
 //! invitation, to add its account; and a read-only portal token, as an operator's backend
-//! reads kontod. The demo login at `/demo-login` plays the operator's provider. Passkeys
+//! reads kontod; the books are handed to the general ledger as Übergabe 1, which the
+//! accounting token reads and reports. The demo login at `/demo-login` plays the operator's provider. Passkeys
 //! need a name, not an address, so the links say `localhost`. The tokens are the test
 //! suite's: never use them anywhere else.
 
@@ -138,6 +139,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     fibre["iban"] = json!("DE12500105170648489890");
     let creditors = json!({ common::A: common::request()["seller"], FIBRE: fibre }).to_string();
     let group = format!("{},{FIBRE}", common::A);
+    let ledger = json!({ common::A: common::ledger_mapping() }).to_string();
     let (api, _) = common::service_on(
         "sqlite::memory:",
         &[
@@ -152,6 +154,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 common::idp::CLIENT_SECRET,
             ),
             ("KONTO_SIGNIN_OIDC_NAME", "Demo-Login"),
+            ("KONTO_LEDGER", &ledger),
         ],
         std::sync::Arc::new(kontod::state::SystemClock),
     )
@@ -160,6 +163,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::seal_january(&api).await;
     seal_fibre(&api).await;
     common::community::months(&api).await;
+    // The books so far, handed to the general ledger: one open Übergabe to read and report.
+    common::call(
+        &api,
+        "POST",
+        "/v1/ledger/handovers",
+        Some(common::TOKEN_ACCOUNTING),
+        None,
+    )
+    .await;
     let (_, second, _) = common::call(
         &api,
         "POST",
@@ -187,12 +199,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .merge(api);
     println!(
-        "konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser ({FIBRE_ACCOUNT}, Dezember)\n\n  Als Kundin:               {origin}/portal/#invitation={}\n  Dann „Konto eines weiteren Unternehmens hinzufügen“: {}\n  Als Kundenportal:         {origin}/portal/#token={token}&account=VK-1000123\n  Energiegemeinschaft, jede Viertelstunde hergeleitet:\n    Mitglied:               {origin}/portal/#token={token}&account={}\n    Anlage (Gutschrift):    {origin}/portal/#token={token}&account={}\n",
+        "konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser ({FIBRE_ACCOUNT}, Dezember)\n\n  Als Kundin:               {origin}/portal/#invitation={}\n  Dann „Konto eines weiteren Unternehmens hinzufügen“: {}\n  Als Kundenportal:         {origin}/portal/#token={token}&account=VK-1000123\n  Energiegemeinschaft, jede Viertelstunde hergeleitet:\n    Mitglied:               {origin}/portal/#token={token}&account={}\n    Anlage (Gutschrift):    {origin}/portal/#token={token}&account={}\n  Hauptbuch (Übergabe 1):   curl -H 'Authorization: Bearer {accounting}' {origin}/v1/ledger/months/2027-01\n  DATEV-Stapel Januar:      curl -OJ -H 'Authorization: Bearer {accounting}' {origin}/v1/ledger/handovers/1/datev/2027-01\n",
         invitation["code"].as_str().unwrap_or_default(),
         second["code"].as_str().unwrap_or_default(),
         common::community::CORRECTED,
         common::community::PLANT,
         token = common::TOKEN_PORTAL,
+        accounting = common::TOKEN_ACCOUNTING,
     );
     axum::serve(listener, app).await?;
     Ok(())

@@ -312,6 +312,16 @@ async fn every_role_reaches_only_its_routes() {
         ),
         (TOKEN_ADAPTER, &["/v1/sites", "/v1/sites/{id}"][..]),
         (TOKEN_SUBSCRIBER, &["/v1/feed"][..]),
+        (
+            TOKEN_ACCOUNTING,
+            &[
+                "/v1/ledger/handovers",
+                "/v1/ledger/handovers/{number}",
+                "/v1/ledger/handovers/{number}/outcome",
+                "/v1/ledger/handovers/{number}/datev/{month}",
+                "/v1/ledger/months/{month}",
+            ][..],
+        ),
     ];
     for (token, allowed) in roles {
         for (method, route) in ROUTES

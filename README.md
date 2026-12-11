@@ -34,6 +34,9 @@ build your own service on the crates.
   allocated in the order of § 366 BGB; review, then confirm for every booking. A
   generator's feed-in is billed as a Gutschrift, and credit is paid out in reviewed runs as
   one SEPA pain.001 file, to an account a second person verified.
+- **A sub-ledger your general ledger trusts.** A numbered Übergabe of summed postings for
+  SAP or any ERP, and DATEV booking batches for the tax adviser; drillable to every
+  document, checkable offline, reconciled to the cent, and a month that says if it can close.
 - **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at
   WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
 - **The engines' account system.** Engines send rated charges, sections, dunning terms,
@@ -70,13 +73,13 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 |---|---|
 | `crates/konto-core` | identifiers, periods, German money, quantities and local time, refusals, the canonical digests, review-then-confirm |
 | `crates/konto-bill` | composition, sealing, recompute, variance and the evidence behind a line |
-| `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, payouts, Kontoauszug, claims |
+| `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, payouts, Kontoauszug, claims, the Übergabe to the general ledger and its DATEV batches |
 | `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
 | `crates/konto-events` | the `de.konto.*` event types, payloads, envelopes and JSON Schemas |
 | `crates/konto-service` | the service shell: migrations, problems, webhooks, inbox, outbox, delivery, probes |
 | `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, the event feed, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
-| `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
+| `crates/konto` | the `konto` command line: check, render and compare bills, check an Übergabe and its DATEV batches (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 | `Dockerfile`, `deploy/demo/` | kontod's image with the Kundenportal, and the demo |
 | `site/` | the website and documentation (Zola) |

@@ -95,6 +95,10 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `evidence_invalid` | 422 | An evidence trace that does not cover the charge's period or add up to its quantity. | Die Reihe muss den Leistungszeitraum lückenlos abdecken und genau die Menge der Position ergeben. |
 | `evidence_missing` | 409 | The evidence of the charge a correction corrects is not there. | Zuerst den Nachweis der korrigierten Position senden. |
 | `clock_real` | 409 | The clock is the system's and cannot be set. | Eine stellbare Uhr gibt es nur in der Entwicklung (KONTO_CLOCK). |
+| `ledger_off` | 409 | No general ledger mapping is configured for the creditor. | Die Kontierung für das Hauptbuch in KONTO_LEDGER eintragen und kontod neu starten. |
+| `ledger_unmapped` | 422 | A booking is on an account the mapping does not name; the detail names every path, since when and an example. | Die genannten Konten in KONTO_LEDGER zuordnen, kontod neu starten und erneut übergeben. |
+| `handover_settled` | 409 | An Übergabe whose outcome cannot change this way: posted keeps its reference, a superseded one takes no report. | Eine gebuchte Übergabe behält ihre Belegnummer; eine ersetzte nimmt keine Meldung mehr an. |
+| `datev_refused` | 422 | DATEV would not import the booking batch; the detail names the line and field, never the value. | Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen. |
 
 kontod also answers without a refusal code in four cases: `400 bad_request` for a body
 that is not JSON, `422 unprocessable_body` for an unknown or invalid field (named in the

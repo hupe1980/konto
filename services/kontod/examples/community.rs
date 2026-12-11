@@ -74,11 +74,27 @@ async fn seed(url: &str) -> Result<(), String> {
             println!("{number}  {account}");
         }
     }
+    // The books handed to the general ledger: the open Übergabe, or a new one.
+    let handover = match client
+        .post(format!("{url}/v1/ledger/handovers"))
+        .bearer_auth(common::TOKEN_ACCOUNTING)
+        .send()
+        .await
+    {
+        Ok(answer) => answer
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|body| body["number"].as_u64()),
+        Err(_) => None,
+    };
     // In a container the browser reaches kontod under another address than this program.
     let page = std::env::var("KONTO_DEMO_URL").unwrap_or_else(|_| url.to_owned());
     println!(
-        "\nEnergiegemeinschaft Lindenhof, Oktober und November 2026:\n  Mitglied:             {page}/portal/#token={token}&account={CORRECTED}\n  Anlage (Gutschrift):  {page}/portal/#token={token}&account={PLANT}",
-        token = common::TOKEN_PORTAL
+        "\nEnergiegemeinschaft Lindenhof, Oktober und November 2026:\n  Mitglied:             {page}/portal/#token={token}&account={CORRECTED}\n  Anlage (Gutschrift):  {page}/portal/#token={token}&account={PLANT}\n  Hauptbuch:            curl -H 'Authorization: Bearer {accounting}' {page}/v1/ledger/months/2026-11{datev}",
+        datev = handover.map_or_else(String::new, |n| format!("\n  DATEV-Stapel November: curl -OJ -H 'Authorization: Bearer {accounting}' {page}/v1/ledger/handovers/{n}/datev/2026-11", accounting = common::TOKEN_ACCOUNTING)),
+        token = common::TOKEN_PORTAL,
+        accounting = common::TOKEN_ACCOUNTING,
     );
     Ok(())
 }

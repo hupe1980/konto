@@ -6,7 +6,7 @@ RFC 9457 problems, Standard Webhooks, an inbox, a transactional outbox with feed
 delivery, and `/livez`, `/readyz` and `/metrics` on their own listener.
 
 ```toml
-konto-service = "0.8"
+konto-service = "0.9"
 ```
 
 ```sh

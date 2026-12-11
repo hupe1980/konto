@@ -23,8 +23,8 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   another creditor's account or bill answers like one that does not exist. A test removes
   that one rule and sees a token read another creditor's account, so the rule is proven to
   be what keeps tenants apart.
-- **Least privilege.** `producer`, `courier`, `portal`, `adapter`, `subscriber` and a
-  customer's session reach only their routes, decided before the body is read; a producer
+- **Least privilege.** `producer`, `courier`, `portal`, `adapter`, `subscriber`,
+  `accounting` and a customer's session reach only their routes, decided before the body is read; a producer
   pulls only its own engine's orders and reads only its own engine's events, a delegate
   reads but does not change an account. Tests call every route with
   every role and with a customer's session.
@@ -75,6 +75,13 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   within 15 minutes) or a clerk and paid to only after another clerk verified that exact
   revision; a change is unverified again. A payout run is reviewed, then confirmed, and pays
   each credit once; its transfer file is rebuilt from the stored run, byte for byte.
+- **The general ledger gets what the books hold, once.** An [Übergabe](@/docs/general-ledger.md)
+  is cut only after a proof that the journal extends the head of the previous one, carries a
+  digest over its content that is checked again on every read, and holds no name or IBAN.
+  One is open at a time, enforced by the database, so concurrent cuts make one; a posted
+  Übergabe keeps the general ledger's reference. Its
+  [DATEV batches](@/docs/general-ledger.md#datev) are rendered only from a row that still has
+  its digest, and no field in them can start a spreadsheet formula.
 - **Writes are idempotent on request.** An `Idempotency-Key` belongs to the token or session
   that sent it; a retry gets the first answer, a concurrent one `409`, so a payment is never
   booked twice.

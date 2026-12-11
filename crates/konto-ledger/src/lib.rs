@@ -14,6 +14,10 @@
 //! - [`Books::review_payouts`] and [`Books::confirm_payouts`] pay an account's open credit,
 //!   net of its open debits, in one reviewed run; [`Books::return_payout`] books a returned
 //!   transfer back as an open credit.
+//! - [`Books::handover`] cuts an Übergabe for the general ledger: the journal since the
+//!   previous one, mapped to the operator's accounts and summed; [`handover::check`]
+//!   recomputes one without konto. A Gutschrift is booked as the creditor's expense and
+//!   input VAT, a bill as revenue and output VAT.
 //!
 //! The books are in memory and need no clock; the service runs the same drafts against
 //! persistent `doubleentry` storage. konto writes no memos, so the ledger draws no
@@ -24,6 +28,8 @@
 mod allocate;
 mod books;
 mod claims;
+pub mod extf;
+pub mod handover;
 mod items;
 mod payout;
 mod statement;

@@ -19,8 +19,12 @@ use time::{Date, Month};
 use crate::allocate::{Allocation, Purpose, Target, allocate};
 use crate::items::bill_items;
 
-const RECEIVABLES: &str = "Assets:Receivables";
+pub(crate) const RECEIVABLES: &str = "Assets:Receivables";
 pub(crate) const BANK: &str = "Assets:Bank";
+pub(crate) const INCOME: &str = "Income";
+pub(crate) const EXPENSES: &str = "Expenses";
+pub(crate) const OUTPUT_VAT: &str = "Liabilities:VAT";
+pub(crate) const INPUT_VAT: &str = "Assets:VAT:Input";
 
 /// The review action name for an allocation.
 pub const ALLOCATE: &str = "allocate";
@@ -251,6 +255,7 @@ impl Books {
         let items = bill_items(bill)?;
         let receivable = receivable(&request.account);
         self.ensure(&receivable, AccountKind::Asset)?;
+        let self_billed = bill.self_billed();
 
         let document = Document::new("bill", number)
             .map_err(|e| value(&e, "Die Rechnungsnummer"))?
@@ -294,8 +299,14 @@ impl Books {
             if section.net.is_zero() {
                 continue;
             }
-            let income = format!("Income:{}", segment(section.key.as_str()));
-            self.ensure(&income, AccountKind::Income)?;
+            // A Gutschrift is the creditor's purchase: an expense, not negative revenue.
+            let (family, kind) = if self_billed {
+                (EXPENSES, AccountKind::Expense)
+            } else {
+                (INCOME, AccountKind::Income)
+            };
+            let income = format!("{family}:{}", segment(section.key.as_str()));
+            self.ensure(&income, kind)?;
             let side = if section.net > Decimal::ZERO {
                 Posting::credit
             } else {
@@ -307,12 +318,19 @@ impl Books {
             if group.tax.is_zero() {
                 continue;
             }
+            // The tax on a Gutschrift is the creditor's input VAT [UStG § 15 Abs. 1 Satz 1 Nr. 1],
+            // which the VAT return states apart from output VAT.
+            let (family, kind) = if self_billed {
+                (INPUT_VAT, AccountKind::Asset)
+            } else {
+                (OUTPUT_VAT, AccountKind::Liability)
+            };
             let vat = format!(
-                "Liabilities:VAT:{}-{}",
+                "{family}:{}-{}",
                 group.category,
                 segment(&group.rate.normalize().to_string())
             );
-            self.ensure(&vat, AccountKind::Liability)?;
+            self.ensure(&vat, kind)?;
             let side = if group.tax > Decimal::ZERO {
                 Posting::credit
             } else {

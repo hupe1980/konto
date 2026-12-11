@@ -150,11 +150,19 @@ pub enum RefusalKind {
     EvidenceMissing,
     /// The clock is the system's and cannot be set.
     ClockReal,
+    /// The creditor hands no books to a general ledger: no mapping is configured.
+    LedgerOff,
+    /// A booking is on an account the mapping does not name.
+    LedgerUnmapped,
+    /// The Übergabe's outcome is settled and cannot change this way.
+    HandoverSettled,
+    /// DATEV would not import the booking batch.
+    DatevRefused,
 }
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 74] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -225,6 +233,10 @@ impl RefusalKind {
         Self::EvidenceInvalid,
         Self::EvidenceMissing,
         Self::ClockReal,
+        Self::LedgerOff,
+        Self::LedgerUnmapped,
+        Self::HandoverSettled,
+        Self::DatevRefused,
     ];
 
     /// The stable code, as serialised.
@@ -301,6 +313,10 @@ impl RefusalKind {
             Self::EvidenceInvalid => "evidence_invalid",
             Self::EvidenceMissing => "evidence_missing",
             Self::ClockReal => "clock_real",
+            Self::LedgerOff => "ledger_off",
+            Self::LedgerUnmapped => "ledger_unmapped",
+            Self::HandoverSettled => "handover_settled",
+            Self::DatevRefused => "datev_refused",
         }
     }
 
@@ -453,6 +469,18 @@ impl RefusalKind {
             }
             Self::EvidenceMissing => "Zuerst den Nachweis der korrigierten Position senden.",
             Self::ClockReal => "Eine stellbare Uhr gibt es nur in der Entwicklung (KONTO_CLOCK).",
+            Self::LedgerOff => {
+                "Die Kontierung für das Hauptbuch in KONTO_LEDGER eintragen und kontod neu starten."
+            }
+            Self::LedgerUnmapped => {
+                "Die genannten Konten in KONTO_LEDGER zuordnen, kontod neu starten und erneut übergeben."
+            }
+            Self::HandoverSettled => {
+                "Eine gebuchte Übergabe behält ihre Belegnummer; eine ersetzte nimmt keine Meldung mehr an."
+            }
+            Self::DatevRefused => {
+                "Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen."
+            }
         }
     }
 }

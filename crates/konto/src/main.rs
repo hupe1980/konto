@@ -1,13 +1,15 @@
 //! `konto`: check, render and compare konto bills from the command line.
 //!
 //! Every command reads a sealed bill as JSON from a file or from `-` (stdin): the bill
-//! itself, or kontod's answer to `GET /v1/bills/{number}`. Exit codes: 0 when a bill holds,
-//! 1 when it differs, 2 when the input cannot be read or the command cannot run.
+//! itself, or kontod's answer to `GET /v1/bills/{number}`. `check` also reads an Übergabe to
+//! the general ledger, itself or kontod's answer to `GET /v1/ledger/handovers/{number}`.
+//! Exit codes: 0 when it holds, 1 when it differs, 2 when the input cannot be read or the
+//! command cannot run.
 
 #![forbid(unsafe_code)]
 
 use std::io::{IsTerminal as _, Read as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -16,6 +18,8 @@ use konto_bill::{
     seal, variance,
 };
 use konto_core::{Refusal, RefusalKind, jcs};
+use konto_ledger::extf;
+use konto_ledger::handover::{self, Handover};
 use konto_render::Syntax;
 
 /// Check, render and compare konto bills.
@@ -29,13 +33,19 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Recompute a bill from its own inputs: „Stimmt auf den Cent.“ or the first difference.
+    /// Given an Übergabe, check that it balances, its postings sum its documents and its
+    /// digest is its content.
     Check {
-        /// The bill as JSON, or `-` for stdin.
+        /// The bill or Übergabe as JSON, or `-` for stdin.
         bill: PathBuf,
         /// Also follow a line through its evidence: kontod's answer to
         /// `GET /v1/bills/{number}/evidence/{charge}`. Give it once per line.
         #[arg(long, value_name = "FILE")]
         evidence: Vec<PathBuf>,
+        /// With an Übergabe: compare a DATEV booking batch (`EXTF_….csv`) with it, account
+        /// by account, to the cent. Give it once per file.
+        #[arg(long, value_name = "FILE")]
+        datev: Vec<PathBuf>,
         /// Print the verdict as JSON.
         #[arg(long)]
         json: bool,
@@ -104,15 +114,102 @@ fn read(path: &PathBuf) -> Result<Vec<u8>, Failure> {
     std::fs::read(path).map_err(|e| Failure(format!("{}: {e}", path.display())))
 }
 
+fn parsed(path: &PathBuf) -> Result<serde_json::Value, Failure> {
+    serde_json::from_slice(&read(path)?)
+        .map_err(|e| Failure(format!("{}: not JSON: {e}", path.display())))
+}
+
 /// A bill from JSON: the bill itself, or kontod's `{bill, verdict, …}`.
 fn bill(path: &PathBuf) -> Result<Bill, Failure> {
-    let mut value: serde_json::Value = serde_json::from_slice(&read(path)?)
-        .map_err(|e| Failure(format!("{}: not JSON: {e}", path.display())))?;
+    bill_of(parsed(path)?, path)
+}
+
+fn bill_of(mut value: serde_json::Value, path: &Path) -> Result<Bill, Failure> {
     if let Some(inner) = value.get_mut("bill") {
         value = inner.take();
     }
     serde_json::from_value(value)
         .map_err(|e| Failure(format!("{}: not a konto bill: {e}", path.display())))
+}
+
+/// An Übergabe from JSON, if it is one: itself, or kontod's `{number, status, handover, …}`.
+fn handover_of(value: &serde_json::Value, path: &Path) -> Result<Option<Handover>, Failure> {
+    let inner = value.get("handover").unwrap_or(value);
+    if inner.get("totals").is_none() || inner.get("postings").is_none() {
+        return Ok(None);
+    }
+    serde_json::from_value(inner.clone())
+        .map(Some)
+        .map_err(|e| Failure(format!("{}: not a konto Übergabe: {e}", path.display())))
+}
+
+/// `konto check` on an Übergabe. It proves the file is consistent in itself, not that kontod
+/// issued it: that is the digest kontod answers for the same number.
+fn check_handover(
+    handover: &Handover,
+    batches: &[PathBuf],
+    json: bool,
+) -> Result<ExitCode, Failure> {
+    let result = handover::check(handover);
+    let compared = batches
+        .iter()
+        .map(|file| {
+            extf::compare(handover, &read(file)?)
+                .map(|c| (file, c))
+                .map_err(|r| {
+                    Failure(format!(
+                        "{}: not a DATEV booking batch: {}",
+                        file.display(),
+                        r.message
+                    ))
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let matches = result.is_ok() && compared.iter().all(|(_, c)| c.matches());
+    if json {
+        let mut out = match &result {
+            Ok(c) => {
+                serde_json::json!({ "matches": matches, "message": c.to_string(), "checked": c })
+            }
+            Err(r) => serde_json::json!({ "matches": false, "message": r.message, "refusal": r }),
+        };
+        if !compared.is_empty() {
+            out["datev"] = compared
+                .iter()
+                .map(|(file, c)| {
+                    serde_json::json!({
+                        "file": file.display().to_string(),
+                        "matches": c.matches(),
+                        "message": c.to_string(),
+                        "comparison": c,
+                    })
+                })
+                .collect();
+        }
+        println!("{out}");
+    } else {
+        match &result {
+            Ok(c) => {
+                println!("{c}");
+                println!("Prüfsumme: {}", c.digest);
+                println!("Journal bis Position {}: {}", handover.to, c.root);
+                println!(
+                    "Geprüft ist der Inhalt, nicht die Herkunft: Dieselbe Prüfsumme bei kontod \
+                     (GET /v1/ledger/handovers/{}) zeigt, dass kontod sie ausgestellt hat.",
+                    c.number
+                );
+            }
+            Err(r) => println!("{}", r.message),
+        }
+        for (file, c) in &compared {
+            println!("{}: {c}", file.display());
+        }
+    }
+    Ok(if matches {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
 }
 
 /// The line of `bill` that `file` is the evidence of, followed down to its intervals. The
@@ -172,9 +269,24 @@ fn run(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Check {
             bill: path,
             evidence,
+            datev,
             json,
         } => {
-            let bill = bill(&path)?;
+            let value = parsed(&path)?;
+            if let Some(handover) = handover_of(&value, &path)? {
+                if !evidence.is_empty() {
+                    return Err(Failure(
+                        "--evidence follows a bill's line, not an Übergabe".into(),
+                    ));
+                }
+                return check_handover(&handover, &datev, json);
+            }
+            if !datev.is_empty() {
+                return Err(Failure(
+                    "--datev compares a DATEV batch with an Übergabe, not a bill".into(),
+                ));
+            }
+            let bill = bill_of(value, &path)?;
             let verdict = recompute(&bill);
             let lines = evidence
                 .iter()

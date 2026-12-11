@@ -62,6 +62,19 @@ pub fn clock_label(date: Date, seconds: i64) -> String {
     format!("{:02}:{:02}{suffix}", minutes / 60, minutes % 60)
 }
 
+/// How far German clocks are ahead of UTC at `instant` (seconds since 1970-01-01T00:00:00Z):
+/// 7,200 in summer time, else 3,600 [SoZV § 2 Abs. 1].
+#[must_use]
+pub fn utc_offset(instant: i64) -> i64 {
+    let days = i32::try_from(instant.div_euclid(DAY)).unwrap_or(i32::MAX - 2_440_588);
+    let year = Date::from_julian_day(days + 2_440_588).map_or(1970, Date::year);
+    if summer(year).is_some_and(|(from, to)| instant >= from && instant < to) {
+        2 * HOUR
+    } else {
+        HOUR
+    }
+}
+
 /// `YYYY-MM-DDTHH:MM:SSZ` of an instant given in seconds since 1970-01-01T00:00:00Z.
 #[must_use]
 pub fn utc_text(instant: i64) -> String {
@@ -103,6 +116,29 @@ mod tests {
             date = date.next_day().unwrap();
         }
         assert_eq!(odd, 2);
+    }
+
+    #[test]
+    fn the_offset_switches_at_one_utc_on_both_sundays() {
+        let at = |text: &str| {
+            let (date, time) = text.split_once('T').unwrap();
+            let seconds: i64 = time
+                .trim_end_matches('Z')
+                .split(':')
+                .zip([HOUR, 60, 1])
+                .map(|(v, unit)| v.parse::<i64>().unwrap() * unit)
+                .sum();
+            utc_midnight(day::parse(date).unwrap()) + seconds
+        };
+        for (instant, offset) in [
+            ("2027-03-28T00:59:59Z", HOUR),
+            ("2027-03-28T01:00:00Z", 2 * HOUR),
+            ("2027-10-31T00:59:59Z", 2 * HOUR),
+            ("2027-10-31T01:00:00Z", HOUR),
+            ("2027-01-15T12:00:00Z", HOUR),
+        ] {
+            assert_eq!(utc_offset(at(instant)), offset, "{instant}");
+        }
     }
 
     #[test]

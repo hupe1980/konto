@@ -97,7 +97,9 @@ perf:
     cargo test --release -q -p konto-bill -p konto-collect -p konto-ledger -p kontod -- --exact \
         thousand_charges_are_instant a_thousand_claims_across_ten_contracts_are_instant \
         a_thousand_charges_and_a_hundred_payments_are_fast a_thousand_charges_are_delivered_and_sealed_quickly \
-        a_run_of_a_thousand_accounts_is_quick a_leap_year_of_quarter_hours_is_checked_quickly
+        a_run_of_a_thousand_accounts_is_quick a_leap_year_of_quarter_hours_is_checked_quickly \
+        ten_thousand_documents_are_handed_over_quickly \
+        ten_thousand_document_lines_render_quickly_and_a_hundred_thousand_are_refused
 
 # The customer recomputes a bill in the browser with the same code konto sealed it
 # with, so the domain crates must build for WebAssembly.
@@ -207,7 +209,7 @@ test-db:
     trap 'docker rm -f konto-test-pg >/dev/null' EXIT
     port="$(docker port konto-test-pg 5432/tcp | head -1 | sed 's/.*://')"
     until docker exec konto-test-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --test payouts --test evidence
+    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --test payouts --test evidence --test ledger
 
 # Sign-in with a real OpenID Connect provider: Keycloak in a container with konto's realm,
 # driven through its login form (services/kontod/tests/keycloak.rs).

@@ -3,7 +3,7 @@
   "info": {
     "title": "kontod",
     "version": "0.0.0",
-    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read) or adapter (bind sites to accounts); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
+    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read), adapter (bind sites to accounts), subscriber (read the operator's events) or accounting (hand the books to the general ledger); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
   },
   "paths": {
     "/health": {
@@ -3512,6 +3512,341 @@
         "responses": {
           "200": {
             "description": "application/xml"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ledger/handovers": {
+      "post": {
+        "summary": "Cut the next Übergabe to the general ledger",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. Returns the open Übergabe (200) if there is one, a new one (201) covering everything booked since the last one, or 204 with nothing new. ledger_unmapped names every account the mapping lacks; integrity_failure when the books do not extend the last Übergabe's head.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The open Übergabe: {number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
+          },
+          "201": {
+            "description": "A new Übergabe: {number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
+          },
+          "204": {
+            "description": "Nothing booked since the last Übergabe"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "The Übergaben, newest first",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{handovers: [the view without handover], next?: the number to pass as before}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ledger/handovers/{number}": {
+      "get": {
+        "summary": "One Übergabe with its documents, postings and totals",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. A stored Übergabe that no longer matches its digest answers integrity_failure.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
+          },
+          "404": {
+            "description": "No such Übergabe for the token's creditor"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ledger/handovers/{number}/outcome": {
+      "post": {
+        "summary": "Report what the general ledger did",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. posted with reference (the general ledger's document id, 1–64 characters) and optionally turnover (≤ 10,000 accounts), which konto compares: reconciled or difference. rejected with message (1–1,000 characters): the next cut covers the bookings again. The same report again changes nothing; turnover may be reported again; another reference or a rejection after posted is handover_settled.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
+          },
+          "404": {
+            "description": "No such Übergabe"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{outcome: posted|rejected, reference?, message?, turnover?: [{account, debit, credit}]}"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ledger/handovers/{number}/datev/{month}": {
+      "get": {
+        "summary": "One month of an Übergabe as a DATEV booking batch",
+        "description": "Roles: accounting, clerk. EXTF Buchungsstapel, Formatversion 13, Windows-1252, rendered from the stored Übergabe after its digest is checked: the same request answers the same bytes. ledger_off without DATEV settings in KONTO_LEDGER; 404 for a month the Übergabe does not touch; datev_refused when DATEV would not import it (more than 99,999 lines per document).",
+        "tags": [],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}$"
+            },
+            "example": "2027-01"
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "postings",
+                "documents"
+              ],
+              "default": "postings"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The batch, as a download named EXTF_{creditor}_Uebergabe-{number}_{month}.csv.",
+            "content": {
+              "text/csv; charset=windows-1252": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such Übergabe for the token's creditor"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/ledger/months/{month}": {
+      "get": {
+        "summary": "A month from the general ledger's point of view",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. Each day's status (none, reconciled, posted, open, pending, rejected, difference) from the Übergaben not superseded and the bookings not handed over, whether the month can close, and one German sentence.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{month, days: [{date, status, status_de, handovers}], closable, sentence}"
           },
           "401": {
             "description": "Missing or unknown token (no body)"

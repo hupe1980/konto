@@ -185,3 +185,176 @@ fn a_line_is_followed_through_its_evidence() {
     assert_eq!(answer["evidence"][0]["matches"], true);
     assert_eq!(answer["evidence"][1]["refusal"]["kind"], "evidence_foreign");
 }
+
+const HANDOVER: &str = include_str!("fixtures/handover.json");
+
+#[test]
+fn an_uebergabe_is_checked_offline() {
+    let out = konto(&["check", "-"], Some(HANDOVER.as_bytes()));
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let said = text(&out.stdout);
+    assert!(said.starts_with("Stimmt: Übergabe 1, "), "{said}");
+    assert!(
+        said.contains("Geprüft ist der Inhalt, nicht die Herkunft"),
+        "{said}"
+    );
+
+    // kontod's answer carries the Übergabe under `handover`.
+    let inner: serde_json::Value = serde_json::from_str(HANDOVER).unwrap();
+    let answer =
+        serde_json::json!({ "number": 1, "status": "posted", "postings": 4, "handover": inner });
+    let out = konto(
+        &["check", "-", "--json"],
+        Some(answer.to_string().as_bytes()),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let checked: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(checked["checked"]["digest"], inner["digest"]);
+}
+
+/// A file changed consistently, digest recomputed, still checks: the check proves
+/// consistency, and the digest it prints differs from the one kontod holds.
+#[test]
+fn a_consistent_forgery_checks_but_shows_another_digest() {
+    let mut forged: konto_ledger::handover::Handover = serde_json::from_str(HANDOVER).unwrap();
+    let original = forged.digest.to_string();
+    forged.cut_at = "2027-02-06T18:00:00Z".into();
+    forged.digest = forged.content_digest();
+    let out = konto(
+        &["check", "-"],
+        Some(serde_json::to_string(&forged).unwrap().as_bytes()),
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let said = text(&out.stdout);
+    assert!(said.contains("nicht die Herkunft"), "{said}");
+    assert!(
+        said.contains(&format!("Prüfsumme: {}", forged.digest)),
+        "{said}"
+    );
+    assert!(!said.contains(&original), "{said}");
+    assert!(said.contains(&forged.root), "{said}");
+}
+
+#[test]
+fn a_changed_uebergabe_exits_1_naming_the_difference() {
+    let mut value: serde_json::Value = serde_json::from_str(HANDOVER).unwrap();
+    value["documents"][0]["amount"] = serde_json::json!("50.01");
+    let out = konto(&["check", "-"], Some(value.to_string().as_bytes()));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        !text(&out.stdout).starts_with("Stimmt"),
+        "{}",
+        text(&out.stdout)
+    );
+
+    // Only the digest changed: the content no longer says what was signed off.
+    let mut value: serde_json::Value = serde_json::from_str(HANDOVER).unwrap();
+    value["digest"] = serde_json::json!("0".repeat(64));
+    let out = konto(
+        &["check", "-", "--json"],
+        Some(value.to_string().as_bytes()),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(answer["matches"], false);
+
+    let out = konto(
+        &["check", "-", "--evidence", "x.json"],
+        Some(HANDOVER.as_bytes()),
+    );
+    assert_eq!(out.status.code(), Some(2));
+}
+
+/// January of the fixture as DATEV renders it, written to `dir`.
+fn january_batch(dir: &tempfile::TempDir) -> (std::path::PathBuf, Vec<u8>) {
+    use konto_ledger::extf::{Lines, Lock, Settings, render};
+    let handover: konto_ledger::handover::Handover = serde_json::from_str(HANDOVER).unwrap();
+    let settings = Settings {
+        adviser: 29_098,
+        client: 55_003,
+        fiscal_year_start: 1,
+        account_length: 4,
+        lock: Lock::Open,
+        chart: None,
+    };
+    let bytes = render(
+        &handover,
+        &settings,
+        2027,
+        time::Month::January,
+        Lines::Postings,
+    )
+    .unwrap()
+    .unwrap();
+    let path = dir.path().join("EXTF_sw_Uebergabe-1_2027-01.csv");
+    std::fs::write(&path, &bytes).unwrap();
+    (path, bytes)
+}
+
+#[test]
+fn a_datev_batch_is_compared_with_its_uebergabe() {
+    let dir = tempfile::tempdir().unwrap();
+    let (batch, bytes) = january_batch(&dir);
+    let out = konto(
+        &["check", "-", "--datev", batch.to_str().unwrap()],
+        Some(HANDOVER.as_bytes()),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}{}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    let said = text(&out.stdout);
+    assert!(
+        said.contains("EXTF_sw_Uebergabe-1_2027-01.csv: Stimmt mit Übergabe 1 überein"),
+        "{said}"
+    );
+    assert!(said.contains("01.01.2027 bis 31.01.2027"), "{said}");
+
+    // One amount changed by a cent, still a valid batch: both of its accounts are named.
+    let changed = String::from_utf8_lossy(&bytes).replacen("50,00", "50,01", 1);
+    assert_ne!(changed.as_bytes(), &bytes[..]);
+    let forged = dir.path().join("EXTF_forged.csv");
+    std::fs::write(&forged, changed.as_bytes()).unwrap();
+    let out = konto(
+        &["check", "-", "--datev", forged.to_str().unwrap(), "--json"],
+        Some(HANDOVER.as_bytes()),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(answer["matches"], false);
+    let accounts: Vec<_> = answer["datev"][0]["comparison"]["differences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["account"].clone())
+        .collect();
+    assert_eq!(accounts, [serde_json::json!(1360), serde_json::json!(1400)]);
+
+    // Not a batch at all, and a batch beside a bill.
+    let fixture = dir.path().join("handover.json");
+    std::fs::write(&fixture, HANDOVER).unwrap();
+    let out = konto(
+        &["check", "-", "--datev", fixture.to_str().unwrap()],
+        Some(HANDOVER.as_bytes()),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr).contains("not a DATEV booking batch"),
+        "{}",
+        text(&out.stderr)
+    );
+    let bill = example(&dir, "bill.json", &[]);
+    let out = konto(
+        &[
+            "check",
+            bill.to_str().unwrap(),
+            "--datev",
+            batch.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2));
+}

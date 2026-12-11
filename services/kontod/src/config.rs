@@ -6,6 +6,7 @@ use std::fmt;
 use cloudevents_kit::filter::Filters;
 use konto_bill::Seller;
 use konto_core::{CreditorId, Digest, ReviewKey};
+use konto_ledger::handover::Mapping;
 use konto_service::delivery::Subscriber;
 use konto_service::webhook::Keys;
 use serde::Deserialize;
@@ -31,6 +32,9 @@ pub enum Role {
     Adapter,
     /// One of the operator's systems reading the event feed; nothing else.
     Subscriber,
+    /// The operator's general-ledger integration: cuts, reads and reports Übergaben,
+    /// nothing else.
+    Accounting,
     /// A signed-in customer: their own accounts only. Never configured, only signed in.
     #[serde(skip_deserializing)]
     Customer,
@@ -194,6 +198,9 @@ pub struct Config {
     pub senders: Vec<Sender>,
     /// `KONTO_SUBSCRIBERS`: where konto posts its events.
     pub subscribers: Vec<Subscriber>,
+    /// `KONTO_LEDGER`: per creditor, where its bookings land in the general ledger. Only the
+    /// operator sets it; no route changes it, so no token can redirect bookings.
+    pub ledgers: BTreeMap<CreditorId, Mapping>,
     /// `KONTO_OPS_BIND`, default `127.0.0.1:9090`: `/livez`, `/readyz` and `/metrics`.
     pub ops_bind: String,
     /// `KONTO_PORTAL`: the directory of the built Kundenportal, served at `/portal/`.
@@ -443,6 +450,7 @@ impl fmt::Debug for Config {
             .field("oidc", &self.signin.as_ref().and_then(|s| s.oidc.as_ref()))
             .field("senders", &self.senders)
             .field("subscribers", &self.subscribers)
+            .field("ledgers", &self.ledgers)
             .field("ops_bind", &self.ops_bind)
             .field("portal", &self.portal)
             .field("development", &self.development)
@@ -528,6 +536,7 @@ impl Config {
         let senders = Self::senders(get("KONTO_SENDERS"), &sellers)?;
         let public_url = get("KONTO_PUBLIC_URL").map(|u| u.trim().trim_end_matches('/').to_owned());
         let subscribers = Self::subscribers(get("KONTO_SUBSCRIBERS"), &sellers)?;
+        let ledgers = Self::ledgers(get("KONTO_LEDGER"), &sellers)?;
         if !subscribers.is_empty() && public_url.is_none() {
             return Err(ConfigError(
                 "KONTO_SUBSCRIBERS braucht KONTO_PUBLIC_URL: sie nennt die Quelle jedes Ereignisses."
@@ -545,6 +554,7 @@ impl Config {
             public_url,
             senders,
             subscribers,
+            ledgers,
             ops_bind: get("KONTO_OPS_BIND").unwrap_or(OPS_BIND).to_owned(),
             portal: get("KONTO_PORTAL").map(portal).transpose()?,
             development,
@@ -714,6 +724,28 @@ impl Config {
         Ok(sellers)
     }
 
+    fn ledgers(
+        text: Option<&str>,
+        sellers: &BTreeMap<CreditorId, Seller>,
+    ) -> Result<BTreeMap<CreditorId, Mapping>, ConfigError> {
+        let Some(text) = text else {
+            return Ok(BTreeMap::new());
+        };
+        let ledgers: BTreeMap<CreditorId, Mapping> = serde_json::from_str(text)
+            .map_err(|e| ConfigError(format!("KONTO_LEDGER ist ungültig: {e}.")))?;
+        for (creditor, mapping) in &ledgers {
+            if !sellers.contains_key(creditor) {
+                return Err(ConfigError(format!(
+                    "KONTO_LEDGER nennt {creditor}, das nicht in KONTO_CREDITORS steht."
+                )));
+            }
+            mapping
+                .check()
+                .map_err(|r| ConfigError(format!("KONTO_LEDGER, {creditor}: {}", r.message)))?;
+        }
+        Ok(ledgers)
+    }
+
     /// Read and check the configuration from the process environment.
     ///
     /// # Errors
@@ -743,6 +775,40 @@ mod tests {
     const SELLERS: &str = r#"{"sw":{"name":"Stadtwerke","address":{"lines":["Werkstraße 1"],"post_code":"12345","city":"Musterstadt","country":"DE"},"tax_number":"123/456/78901","contact":{"name":"Service","phone":"+49 30 1","email":"s@sw.de"},"electronic_address":"r@sw.de","iban":"DE89370400440532013000","creditor_id":"DE98ZZZ09999999999"}}"#;
 
     const TOKENS: &str = r#"[{"sha256":"0000000000000000000000000000000000000000000000000000000000000000","creditor":"sw","actor":"clerk:anna"}]"#;
+
+    #[test]
+    fn a_ledger_mapping_starts_only_when_valid_and_confirmed() {
+        let mapping = |extra: &str, confirmed: bool| {
+            format!(
+                r#"{{"sw":{{"receivables":"1400","transit":"1360","revenue":{{"strom":"8400"}},"accounts_compute_no_tax":{confirmed}{extra}}}}}"#
+            )
+        };
+        let mut v = vars(&"ab".repeat(32), TOKENS);
+        v.insert("KONTO_LEDGER".into(), mapping("", true));
+        let config = Config::from_vars(&v).unwrap();
+        let sw = CreditorId::new("sw").unwrap();
+        assert_eq!(config.ledgers[&sw].revenue["strom"], "8400");
+        for bad in [
+            mapping("", false),
+            mapping(r#","presets":"skr03""#, true),
+            mapping(
+                r#","datev":{"adviser":5,"client":1,"fiscal_year_start":1,"account_length":4,"lock":"open"}"#,
+                true,
+            ),
+            mapping(
+                r#","datev":{"adviser":29098,"client":1,"fiscal_year_start":1,"account_length":4}"#,
+                true,
+            ),
+            r#"{"unbekannt":{"receivables":"1400","transit":"1360","accounts_compute_no_tax":true}}"#
+                .to_owned(),
+            r#"{"sw":{"receivables":"1400","transit":"1360","revenue":{"strom":"8400","strom":"8401"},"accounts_compute_no_tax":true}}"#
+                .to_owned(),
+        ] {
+            v.insert("KONTO_LEDGER".into(), bad.clone());
+            let refused = Config::from_vars(&v).unwrap_err();
+            assert!(refused.0.contains("KONTO_LEDGER"), "{bad}: {refused}");
+        }
+    }
 
     #[test]
     fn subscribers_are_checked_and_their_keys_never_printed() {

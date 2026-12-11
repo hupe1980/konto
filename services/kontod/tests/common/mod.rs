@@ -28,6 +28,9 @@ pub const TOKEN_TELCO: &str = "token-of-telco";
 pub const TOKEN_ADAPTER: &str = "token-of-adapter";
 /// The operator's event subscriber at creditor A.
 pub const TOKEN_SUBSCRIBER: &str = "token-of-subscriber";
+/// The operator's general-ledger integration at creditor A, and at the other creditor.
+pub const TOKEN_ACCOUNTING: &str = "token-of-accounting";
+pub const TOKEN_ACCOUNTING_B: &str = "token-of-accounting-b";
 pub const ACCOUNT: &str = "VK-1000123";
 
 /// mako's and telco's webhook keys, and where their events come from.
@@ -349,6 +352,24 @@ pub fn contracts() -> Value {
     contracts
 }
 
+/// Where creditor A's bookings land in its general ledger (SKR 03 numbers, as an example).
+pub fn ledger_mapping() -> Value {
+    json!({
+        "receivables": "1400",
+        "transit": "1360",
+        "revenue": { "strom": "8400", "glasfaser": "8401", "wasser": "8402", "gemeinschaft": "8403" },
+        "expense": { "strom": "3400", "einspeisung": "3401" },
+        "vat": { "S-19": { "output": "1776", "input": "1576" }, "S-7": { "output": "1771" } },
+        "accounts_compute_no_tax": true,
+        "datev": { "adviser": 29098, "client": 55003, "fiscal_year_start": 1, "account_length": 4, "lock": "open", "chart": "03" },
+    })
+}
+
+/// `KONTO_LEDGER` with `mapping` for both creditors.
+pub fn ledgers(mapping: &Value) -> String {
+    json!({ A: mapping, "andere-gmbh": mapping }).to_string()
+}
+
 pub async fn service(url: &str) -> (Router, Store) {
     let (app, store, _) = service_with(url, &[]).await;
     (app, store)
@@ -406,6 +427,8 @@ pub async fn state_on(
         { "sha256": Digest::of(TOKEN_TELCO.as_bytes()).to_string(), "creditor": A, "actor": "engine:telco", "role": "producer", "engine": "telco" },
         { "sha256": Digest::of(TOKEN_ADAPTER.as_bytes()).to_string(), "creditor": A, "actor": "adapter:crm", "role": "adapter" },
         { "sha256": Digest::of(TOKEN_SUBSCRIBER.as_bytes()).to_string(), "creditor": A, "actor": "subscriber:erp", "role": "subscriber" },
+        { "sha256": Digest::of(TOKEN_ACCOUNTING.as_bytes()).to_string(), "creditor": A, "actor": "accounting:fi", "role": "accounting" },
+        { "sha256": Digest::of(TOKEN_ACCOUNTING_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "accounting:fi", "role": "accounting" },
         { "sha256": Digest::of(TOKEN_C.as_bytes()).to_string(), "creditor": A, "actor": "courier:mail", "role": "courier" },
         { "sha256": Digest::of(TOKEN_PORTAL.as_bytes()).to_string(), "creditor": A, "actor": "portal:web", "role": "portal" },
     ]);

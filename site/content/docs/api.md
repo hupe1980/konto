@@ -74,6 +74,12 @@ it, and this page, equal to the router.
 | `POST /v1/payouts/{id}/outcome` | clerk | what the bank did: `executed`, or `returned` (booked back as credit) |
 | `GET /v1/payout-runs/{run}` | clerk | a run and its transfers |
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | the run's SEPA credit transfer file |
+| `POST /v1/ledger/handovers` | accounting, clerk | cut the next [Übergabe](@/docs/general-ledger.md): 201 a new one, 200 the open one, 204 nothing new |
+| `GET /v1/ledger/handovers` | accounting, clerk | the Übergaben, newest first, without their lines (`before`, `limit` up to 100) |
+| `GET /v1/ledger/handovers/{number}` | accounting, clerk | one Übergabe with its postings, documents and totals |
+| `POST /v1/ledger/handovers/{number}/outcome` | accounting, clerk | what the general ledger did: `posted` with its reference and, optionally, its turnover per account; or `rejected` |
+| `GET /v1/ledger/handovers/{number}/datev/{month}` | accounting, clerk | one month of an Übergabe as a [DATEV booking batch](@/docs/general-ledger.md#datev) (`?lines=postings` summed, the default, or `documents`); the same bytes on every request |
+| `GET /v1/ledger/months/{month}` | accounting, clerk | the month per day, and whether it can close |
 | `GET /v1/feed` | subscriber, producer (its engine's), clerk | [konto's events](@/docs/subscribe.md) for the caller, by cursor (`after`, `limit` up to 500, `filter`) |
 | `GET /v1/subscriptions` | clerk | where the events are pushed and how far each subscriber got; never a key |
 | `GET /v1/event-types` | none | every event type konto emits and every document it takes |

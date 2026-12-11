@@ -73,7 +73,7 @@ docker run --read-only --cap-drop ALL -p 8080:8080 \
   -e KONTO_REVIEW_KEY_FILE=/run/secrets/review-key \
   -e KONTO_TOKENS_FILE=/run/secrets/tokens \
   -e KONTO_CREDITORS_FILE=/run/secrets/creditors \
-  -v "$PWD/secrets:/run/secrets:ro" ghcr.io/hupe1980/konto-kontod:v0.8.0
+  -v "$PWD/secrets:/run/secrets:ro" ghcr.io/hupe1980/konto-kontod:v0.9.0
 ```
 
 - It runs as `nonroot`, writes nothing to its file system and holds no shell.
@@ -81,6 +81,6 @@ docker run --read-only --cap-drop ALL -p 8080:8080 \
   inside the container. Set `KONTO_OPS_BIND=0.0.0.0:9090` to let your probes and metrics
   reach that listener, on a private network.
 - Base images are pinned by digest. A release carries its SBOM and provenance:
-  `gh attestation verify oci://ghcr.io/hupe1980/konto-kontod:v0.8.0 --owner hupe1980`.
+  `gh attestation verify oci://ghcr.io/hupe1980/konto-kontod:v0.9.0 --owner hupe1980`.
 
 [Run kontod](@/docs/kontod.md) lists every variable.
