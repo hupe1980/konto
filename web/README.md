@@ -14,6 +14,7 @@ npm run dev       # Vite on :5173, proxying /v1 to the sandbox (`just portal`)
 | Path                                           | Holds                                                       |
 | ---------------------------------------------- | ----------------------------------------------------------- |
 | `index.html`, `src/main.tsx`, `src/Portal.tsx` | the portal and its screens                                  |
+| `src/Evidence.tsx`                             | a line followed to its days and quarter hours               |
 | `demo.html`, `src/demo.tsx`                    | the start page's bill demo, shown in a frame                |
 | `src/design/`                                  | mako's tokens (see `PROVENANCE.md`) and konto's additions   |
 | `scripts/`                                     | guards, budget, drift                                       |

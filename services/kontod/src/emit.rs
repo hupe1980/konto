@@ -97,6 +97,7 @@ impl<'a> Fact<'a> {
             tenant: self.creditor.as_str().to_owned(),
             audience,
             event,
+            written: state.transport(),
         })
     }
 

@@ -1,6 +1,6 @@
 +++
 title = "Kundenportal"
-description = "konto's reference customer portal in React and Tailwind: sign-in with a passkey or the operator's login, the accounts of every company, the bill that recomputes itself, sharing, payment and delivery. Serve it, theme it, check it."
+description = "konto's customer portal in React and Tailwind: accounts of every company, bills that recompute themselves, sharing, mandate and delivery. Serve and theme it."
 weight = 90
 
 [extra]
@@ -24,20 +24,25 @@ The sandbox prints an invitation link, a second company's invitation code and a 
 token link. Its demo login (`/demo-login`) plays the operator's provider, so „Weiter mit
 Demo-Login“ runs the whole provider sign-in offline. To work on the screens with hot
 reload, run the sandbox and, in `web/`, `npm run dev`: Vite proxies `/v1` to it. Passkeys
-are bound to the sandbox's origin, so sign in on `http://localhost:8080/portal/` and use the dev server with a `#token=` link.
+are bound to the sandbox's origin, so sign in on `http://localhost:8080/portal/` and use the
+dev server with a `#token=` link. `KONTO_SANDBOX_PORT` takes another port.
 
 ## Serve it
 
-`npm run build` in `web/` writes `web/dist/`: `index.html`, `demo.html` and hashed files
-under `assets/`. Serve them from the sign-in origin (`KONTO_SIGNIN_ORIGIN`) next to
-kontod's `/v1`, for example behind your reverse proxy, with the recompute module beside
-`index.html`:
+kontod serves it itself when `KONTO_PORTAL` names its directory, as the
+[container image](@/docs/demo.md#the-image) does: at `/portal/`, with the policy below, and
+nothing from that directory but the pages, the module and the build's assets.
+
+Or serve it yourself. `npm run build` in `web/` writes `web/dist/`: `index.html`,
+`demo.html` (the page this website frames; leave it out) and hashed files under `assets/`.
+Put them on the sign-in origin (`KONTO_SIGNIN_ORIGIN`) next to kontod's `/v1`, for example
+behind your reverse proxy, with the recompute module beside `index.html`:
 
 ```text
-https://kunden.stadtwerke-musterstadt.de/          → web/dist/index.html
-https://kunden.stadtwerke-musterstadt.de/assets/…  → web/dist/assets/
-https://kunden.stadtwerke-musterstadt.de/konto_wasm.wasm
-https://kunden.stadtwerke-musterstadt.de/v1/…      → kontod
+https://kunden.stadtwerke-musterstadt.example/          → web/dist/index.html
+https://kunden.stadtwerke-musterstadt.example/assets/…  → web/dist/assets/
+https://kunden.stadtwerke-musterstadt.example/konto_wasm.wasm
+https://kunden.stadtwerke-musterstadt.example/v1/…      → kontod
 ```
 
 The build needs no inline script or style. Send at least this policy:
@@ -59,13 +64,13 @@ script can read. With `#token=…&account=…` it reads one account with a token
 | Anmelden | „Weiter mit {Login}“ first where the operator's login is configured, then „Mit Passkey anmelden“; with an invitation code or an `#invitation=` link (which leaves the address bar at once) it connects the login or sets up a passkey; a refused or cancelled return shows its German message |
 | Ihre Konten | every account at every company, grouped by company: what is open, when, how it is paid; adds another company's invitation ([several companies](@/docs/several-creditors.md)) |
 | Ihr Konto | what is open, the last bill, „Was hat sich geändert?“ and the Verlauf; a bill in the Verlauf opens beside it |
-| Rechnung | amount and due date first, „Rechnung nachrechnen“ in the browser, PDF and e-invoice, sections and totals |
+| Rechnung, Gutschrift | amount and due date first, „Rechnung nachrechnen“ in the browser, PDF and e-invoice, sections and totals with every instalment deducted; a Gutschrift from the generator's side |
+| Herleitung | on a line with [evidence](@/docs/evidence.md): the rule, the days as a calendar, a day's quarter hours with what they were computed from; a correction before and now |
 | Bezahlen, Rechnungen erhalten | for the holder: a SEPA mandate under its text, or transfer; e-mail with consent, or post ([payment and delivery](@/docs/self-service.md)) |
 | Zugang teilen | for the holder: share read-only until a date, see who has access, revoke ([sign-in](@/docs/sign-in.md)) |
 
 A browser without passkeys sees a German note instead of a button that cannot work, and
-the operator's login where there is one. The
-JSON forms of WebAuthn (`PublicKeyCredential.parseCreationOptionsFromJSON`, `toJSON()`)
+the operator's login where there is one. The JSON forms of WebAuthn (`PublicKeyCredential.parseCreationOptionsFromJSON`, `toJSON()`)
 are in Chrome 129, Safari 18 and Firefox 119 and later.
 
 ## Theme
@@ -87,9 +92,10 @@ reading size in `web/src/design/tokens.css`. Your brand is the one accent:
 - the types (TypeScript, strict) and Biome;
 - the guards: no `dangerouslySetInnerHTML`, `innerHTML`, `eval` or `new Function` in the
   source, every dependency at an exact version, nothing at run time beyond React;
-- Vitest with Testing Library: money and dates, markup shown as text, the account list;
+- Vitest with Testing Library: money and dates, markup shown as text, the account list, the
+  Herleitung;
 - the build and its budget: the portal's JavaScript and CSS under 96 KB gzipped (about
-  80 KB, most of it React);
+  83 KB, most of it React);
 - the drift from mako's tokens.
 
 `just portal-check` runs every flow in Chromium against the sandbox with Playwright: a

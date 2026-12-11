@@ -29,4 +29,4 @@ pub use html::{escape, html};
 pub use notice::{Notice, notice};
 pub use pdf::{pdf, pdf_text};
 pub use qr::girocode;
-pub use view::{Due, Line, Party, Row, Section, View, view};
+pub use view::{Due, Line, Party, Row, Section, View, title, view};

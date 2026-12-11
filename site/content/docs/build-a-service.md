@@ -1,6 +1,6 @@
 +++
 title = "Build your own service"
-description = "Write a service beside kontod in Rust with konto-service and konto-events: signed webhooks, an inbox that applies each event once, a transactional outbox, migrations, RFC 9457 errors and an operations listener."
+description = "Write a Rust service beside kontod with konto-service and konto-events: signed webhooks, inbox, transactional outbox, migrations and probes."
 weight = 101
 
 [extra]
@@ -8,13 +8,14 @@ topic = "Embed and integrate"
 +++
 
 kontod is the reference implementation. A dunning-letter printer, a collection agency's
-connector or an ERP bridge is a small service beside it, and two published crates make it
-behave like kontod on the wire and in operations.
+connector or an ERP bridge is a small service beside it, and two crates make it behave like
+kontod on the wire and in operations. Take both from the repository at a release tag; they
+are not on crates.io.
 
 ```toml
 [dependencies]
-konto-events = { version = "0.7", features = ["envelope"] }
-konto-service = "0.7"
+konto-events = { git = "https://github.com/hupe1980/konto", tag = "v0.8.0", features = ["envelope"] }
+konto-service = { git = "https://github.com/hupe1980/konto", tag = "v0.8.0" }
 ```
 
 | Crate | Gives |
@@ -60,12 +61,13 @@ Write the event in the transaction of its fact, holding the writer lock until th
 let writer = outbox.writer().await;
 let mut tx = pool.begin().await?;
 // … the fact …
-konto_service::outbox::append(&mut tx, &[Outgoing { tenant, audience, event }], now).await?;
+konto_service::outbox::append(&mut tx, &[Outgoing { tenant, audience, event, written: now }]).await?;
 tx.commit().await?;
 drop(writer);
 outbox.written();                     // wakes delivery
 ```
 
+`written` is your service's real time; `outbox::prune` counts from it.
 `outbox::page` serves a feed by cursor and audience; `delivery::Delivery` pushes to
 subscribers, signed and in order; `ops::router` serves the probes and your metrics. Name
 metrics with your service's prefix and never label them with a customer, an account or a

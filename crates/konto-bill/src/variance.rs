@@ -90,6 +90,9 @@ pub struct Variance {
     pub older: Option<String>,
     /// The newer bill's number, if sealed (a preview answers „what will my next bill be?“).
     pub newer: Option<String>,
+    /// Whether the bills are Gutschriften: the amounts are then the generator's receipts.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub self_billed: bool,
     /// Per section, largest change first.
     pub sections: Vec<SectionVariance>,
     /// The change in VAT.
@@ -262,8 +265,8 @@ fn section_variance(
 ///
 /// # Errors
 ///
-/// [`RefusalKind::BillsNotComparable`] for bills of different accounts or creditors, an
-/// overflow, or (never expected) a residue that would break the exact sum.
+/// [`RefusalKind::BillsNotComparable`] for bills of different accounts or creditors, or for
+/// an invoice and a Gutschrift; an overflow, or (never expected) a residue that would break the exact sum.
 pub fn variance(older: &Bill, newer: &Bill) -> Result<Variance, Refusal> {
     if older.request.account != newer.request.account
         || older.request.creditor != newer.request.creditor
@@ -273,6 +276,13 @@ pub fn variance(older: &Bill, newer: &Bill) -> Result<Variance, Refusal> {
             "Die Rechnungen gehören zu verschiedenen Vertragskonten oder Gläubigern.",
         ));
     }
+    if older.self_billed() != newer.self_billed() {
+        return Err(Refusal::new(
+            RefusalKind::BillsNotComparable,
+            "Eine Rechnung und eine Gutschrift lassen sich nicht vergleichen.",
+        ));
+    }
+    let (older, newer) = (&*older.as_read(), &*newer.as_read());
     let (d0, d1) = (older.request.period.days(), newer.request.period.days());
 
     let mut keys: Vec<SectionKey> = newer
@@ -309,6 +319,7 @@ pub fn variance(older: &Bill, newer: &Bill) -> Result<Variance, Refusal> {
     Ok(Variance {
         older: older.number().map(ToString::to_string),
         newer: newer.number().map(ToString::to_string),
+        self_billed: newer.self_billed(),
         sections,
         vat,
         gross_change,
@@ -322,12 +333,17 @@ impl Variance {
     /// sections that changed most.
     #[must_use]
     pub fn summary_de(&self) -> String {
+        let (what, total) = if self.self_billed {
+            ("Gutschrift", "Gutschriftsbetrag")
+        } else {
+            ("Rechnung", "Rechnungsbetrag")
+        };
         let against = self.older.as_ref().map_or_else(
-            || "die vorige Rechnung".to_owned(),
-            |n| format!("die Rechnung {n}"),
+            || format!("die vorige {what}"),
+            |n| format!("die {what} {n}"),
         );
         let mut out = if self.gross_change.is_zero() {
-            format!("Der Rechnungsbetrag ist gleich hoch wie {against}.")
+            format!("Der {total} ist gleich hoch wie {against}.")
         } else {
             let direction = if self.gross_change > Decimal::ZERO {
                 "höher"
@@ -335,7 +351,7 @@ impl Variance {
                 "niedriger"
             };
             format!(
-                "Der Rechnungsbetrag ist um {} {direction} als {against}.",
+                "Der {total} ist um {} {direction} als {against}.",
                 format_eur_signed(self.gross_change.abs()).trim_start_matches('+')
             )
         };

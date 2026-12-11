@@ -9,6 +9,7 @@ topic = "Run kontod"
 
 An engine reports what it rated; konto assembles the bill. The engine needs a token with
 the role `producer`.
+
 ## Send charges
 
 Each charge is a `rated-charge@1` document, the Open Utility Stack's profile for one rated
@@ -48,6 +49,9 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown
   field, or a document naming another account than its delivery is refused, and nothing
   enters the inbox.
+- **Say where a quantity comes from.** `rating_evidence_digest` is the digest of the
+  document the line was rated from. Deliver that document as [evidence](@/docs/evidence.md),
+  and the customer can follow the quantity to its quarter hours.
 - **The zone travels.** The service period's zone becomes the bill period's zone; a bill
   whose charges were rated in different zones is refused.
 - **Your extensions stay yours.** Sector `extensions` in the document are accepted and
@@ -74,7 +78,6 @@ from. A newer delivery for a contract and key replaces the older one for bills s
 afterwards; a sealed bill keeps the section it was sealed with, and records the digest
 of the document. `ordinal` is a preference: ties break by key, and a section without one
 goes last. Two contracts on one bill need two keys.
-
 
 ## Preview, review, confirm
 

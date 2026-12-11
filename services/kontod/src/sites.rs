@@ -93,12 +93,11 @@ fn extensions(value: Option<Map<String, Value>>) -> Result<Option<String>, Probl
                         .bytes()
                         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
             })
-            && name != "de.konto"
     });
     if !namespaced {
         return Err(refused(
             RefusalKind::InvalidText,
-            "Die Angaben zur Lieferstelle (extensions) sind Objekte unter kleingeschriebenen Namensräumen, nicht de.konto.",
+            "Die Angaben zur Lieferstelle (extensions) sind Objekte unter kleingeschriebenen Namensräumen.",
         ));
     }
     let text = serde_json::to_string(&map).map_err(|_| Problem::Internal)?;

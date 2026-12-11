@@ -1,6 +1,6 @@
 +++
 title = "Feed-in and payouts"
-description = "Bill a generator's feed-in as a Gutschrift (self-billing, § 14 UStG) and pay credit out by SEPA credit transfer: four-eyes payout accounts, reviewed runs, pain.001 files and returns."
+description = "Bill feed-in as a Gutschrift (self-billing, § 14 UStG) and pay credit out by SEPA: four-eyes payout accounts, reviewed runs, pain.001 and returns."
 weight = 65
 
 [extra]
@@ -41,8 +41,11 @@ amounts from the generator's side and name its tax identification; the e-invoice
 16931 with BT-3 `389`, the generator as seller, the operator as buyer and payment to the
 generator's account. It is the core EN 16931, not XRechnung, which asks for a seller phone
 number a household has not given. Sealing without the agreement or a verified payout account
-is refused `422 self_billing_missing`. In the books a Gutschrift is a credit; its `bill@1`
-says `extensions["de.konto"].self_billed: true`.
+is refused `422 self_billing_missing`.
+
+A Gutschrift deducts no payment: money the generator paid stays open on the account. Where
+corrections take back more than was supplied, it says „Zu zahlen“ with the due date instead
+of „Wir zahlen Ihnen“. Its `bill@1` is of `kind: "self-billed"`.
 
 ## The payout account
 

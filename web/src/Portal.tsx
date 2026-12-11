@@ -141,6 +141,7 @@ function AccountView({
                 pdf: documentUrl(src, "pdf"),
                 xml: documentUrl(src, "xrechnung"),
                 wasm: WASM,
+                evidence: (charge) => documentUrl(src, `evidence/${encodeURIComponent(charge)}`),
               }}
             />
           )}

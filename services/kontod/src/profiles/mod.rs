@@ -7,7 +7,6 @@ pub mod catalogue;
 mod common;
 pub mod erasure;
 pub mod event;
-pub mod jcs;
 pub mod order;
 pub mod product;
 pub mod rated;
@@ -15,4 +14,12 @@ pub mod section;
 pub mod terms;
 
 pub use bill::{BILL, Context, document};
-pub use jcs::{canonical, digest};
+
+/// The profiles' digest: `sha256:` and the SHA-256 of the document's RFC 8785 form.
+///
+/// # Errors
+///
+/// A refusal for a float or an integer beyond ±2^53.
+pub fn digest(document: &serde_json::Value) -> Result<String, konto_core::Refusal> {
+    Ok(format!("sha256:{}", konto_core::jcs::digest(document)?))
+}

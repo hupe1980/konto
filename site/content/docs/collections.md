@@ -134,9 +134,9 @@ way. `GET …/suspensions` shows each decision with its orders (`suspend`, `resu
 state per site, in German, with the German text of the profile's reason code; an engine's
 own words are not shown.
 
-Each `resume` item names the suspend item it ends, as
-`extensions["de.konto"].lifts {client_reference, item}`, and each item is lifted once: a
-payment after a revocation resumes only the sites still suspended.
+Each `resume` item names the suspend item it ends in `lifts {client_reference, item}`, and
+each item is lifted once: a payment after a revocation resumes only the sites still
+suspended.
 
 ## The claims behind an order
 

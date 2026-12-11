@@ -1,6 +1,6 @@
 +++
 title = "Receive konto's events"
-description = "konto writes a CloudEvent with every fact it books: read them by cursor from GET /v1/feed, or have kontod push them signed with Standard Webhooks, in order, to the systems that need them."
+description = "konto writes a CloudEvent with every fact it books. Read them by cursor from GET /v1/feed, or have kontod push them signed and in order."
 weight = 77
 
 [extra]
@@ -28,7 +28,7 @@ no fact without its event. Your systems read them by cursor, or kontod pushes th
 
 `GET /v1/event-types` lists them with their `dataschema`. konto's own types carry ids,
 states and dates, never a name, an address, an IBAN or an amount; their JSON Schemas are
-published under [`/schemas/events/v1/`](/schemas/events/v1/de.konto.payment.booked.json).
+published under [`/schemas/events/v1/`](https://hupe1980.github.io/konto/schemas/events/v1/de.konto.payment.booked.json).
 A subscriber that needs more reads it through the [API](@/docs/api.md) with its own
 authorization. An engine receives only events about its own contracts; nothing reaches
 another creditor.

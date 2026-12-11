@@ -16,11 +16,11 @@ inputs.
 
 ```toml
 [dependencies]
-konto-core = "0.7"
-konto-bill = "0.7"
-konto-render = "0.7"    # documents
-konto-ledger = "0.7"    # books
-konto-collect = "0.7"   # collections
+konto-core = "0.8"
+konto-bill = "0.8"
+konto-render = "0.8"    # documents
+konto-ledger = "0.8"    # books
+konto-collect = "0.8"   # collections
 ```
 
 The minimum supported Rust version is 1.96. `konto-core`, `konto-bill` and
@@ -38,6 +38,10 @@ assert_eq!(recompute(&bill), Verdict::Matches);
 println!("{}", recompute(&bill).message_de());                // Stimmt auf den Cent.
 println!("{}", variance(&last_month, &bill)?.summary_de());   // Der Rechnungsbetrag ist um …
 ```
+
+`explain_line(&bill, &charge, &evidence)` follows a line to its metering intervals
+([evidence](@/docs/evidence.md)), and `bill.as_read()` gives a Gutschrift the signs its
+reader expects.
 
 `seal` refuses a number that does not follow `previous` in its series. To put sealing
 behind review-then-confirm, use `review_seal` and `confirm_seal` with a `ReviewKey`;
@@ -69,9 +73,9 @@ Every fallible function returns `konto_core::Refusal`: a stable `kind`, a German
 
 ## Build a service
 
-`konto-events` names every event konto emits, with typed payloads and CloudEvents
-envelopes; `konto-service` is the shell kontod runs on: signed webhooks, inbox, outbox,
-migrations and the operations listener. See [Build your own service](@/docs/build-a-service.md).
+Two more crates come from the repository, not crates.io: `konto-events` names every event
+konto emits, with typed payloads and CloudEvents envelopes; `konto-service` is the shell
+kontod runs on: signed webhooks, inbox, outbox, migrations and the operations listener. See [Build your own service](@/docs/build-a-service.md).
 
 ## API documentation
 

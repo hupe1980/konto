@@ -8,7 +8,7 @@
     "gross_total": "187.71",
     "prepaid": "160.00",
     "payable": "27.71",
-    "digest": "49b8251a55813a88bcfd290da0281ecfe00a5e90c532b1941256e4421d631dbb"
+    "digest": "ba5b1a1786b93d72e34f8e197159c91f7a232571c9eb60eb8701e3c10fbe68f6"
   },
   "request": {
     "account": "VK-1000123",
@@ -22,8 +22,8 @@
       "address": { "lines": ["Werkstraße 1"], "post_code": "12345", "city": "Musterstadt", "country": "DE" },
       "tax_number": "123/456/78901",
       "vat_id": "DE123456789",
-      "contact": { "name": "Kundenservice", "phone": "+49 30 1234567", "email": "service@stadtwerke-musterstadt.de" },
-      "electronic_address": "rechnung@stadtwerke-musterstadt.de",
+      "contact": { "name": "Kundenservice", "phone": "+49 30 1234567", "email": "service@stadtwerke-musterstadt.example" },
+      "electronic_address": "rechnung@stadtwerke-musterstadt.example",
       "iban": "DE89370400440532013000",
       "creditor_id": "DE98ZZZ09999999999",
       "register": "HRB 12345, Amtsgericht Musterstadt"
@@ -42,7 +42,7 @@
         "ordinal": 1,
         "title": "Strom",
         "blocks": [
-          { "id": "lieferstelle", "text": "Lieferstelle Musterstraße 4, Marktlokation 50000000000" },
+          { "id": "lieferstelle", "text": "Lieferstelle Musterstraße 4, Marktlokation 50000000005" },
           { "id": "streitbeilegung", "text": "Schlichtungsstelle Energie e. V., Friedrichstraße 133, 10117 Berlin" }
         ]
       },

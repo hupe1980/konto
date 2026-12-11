@@ -39,8 +39,30 @@ pub fn schema(name: &str) -> Option<Schema> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
     use crate::ALL;
+
+    /// Every object in `schema`, at any depth, refuses a field it does not name.
+    fn assert_closed(schema: &Value, path: &str) {
+        match schema {
+            Value::Object(fields) => {
+                if fields.contains_key("properties") {
+                    assert_eq!(fields["additionalProperties"], false, "{path} is open");
+                }
+                for (name, inner) in fields {
+                    assert_closed(inner, &format!("{path}/{name}"));
+                }
+            }
+            Value::Array(items) => {
+                for (n, inner) in items.iter().enumerate() {
+                    assert_closed(inner, &format!("{path}/{n}"));
+                }
+            }
+            _ => {}
+        }
+    }
 
     #[test]
     fn every_type_has_a_closed_schema_with_its_id() {
@@ -48,7 +70,7 @@ mod tests {
             let schema = schema(kind.name).unwrap();
             let value = serde_json::to_value(&schema).unwrap();
             assert_eq!(value["$id"], kind.dataschema);
-            assert_eq!(value["additionalProperties"], false, "{}", kind.name);
+            assert_closed(&value, kind.name);
             let properties = value["properties"].as_object().unwrap();
             for forbidden in ["name", "address", "iban", "amount", "total"] {
                 assert!(

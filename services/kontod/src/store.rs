@@ -22,7 +22,7 @@ pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow
 /// older kontod is refused and recreated. From then on a change is a new migration at the
 /// end, and a released one is never edited.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod 0.5 baseline",
+    name: "kontod 0.8 baseline",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -30,6 +30,9 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, context TEXT NOT NULL, PRIMARY KEY (creditor, number))",
         "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
         "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, PRIMARY KEY (creditor, reference))",
+        // The producer's evidence for a charge, as its RFC 8785 text: the digest is the stored
+        // bytes' own, so another document cannot take its place.
+        "CREATE TABLE evidence (creditor TEXT NOT NULL, charge TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, charge))",
         "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
         "CREATE TABLE payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
         "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, PRIMARY KEY (creditor, account))",
@@ -78,7 +81,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 35] = [
+pub const TABLES: [&str; 36] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -86,6 +89,7 @@ pub const TABLES: [&str; 35] = [
     "bills",
     "used_reviews",
     "charges",
+    "evidence",
     "sections",
     "payments",
     "holders",
@@ -195,6 +199,17 @@ pub struct ChargeRow {
     pub account: String,
     /// konto's charge as JSON.
     pub body: String,
+    /// The IANA zone of its service period.
+    pub zone: String,
+}
+
+/// A received charge with the bill that took it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCharge {
+    /// konto's charge as JSON.
+    pub body: String,
+    /// The bill it is on, once sealed.
+    pub bill: Option<String>,
     /// The IANA zone of its service period.
     pub zone: String,
 }
@@ -591,7 +606,7 @@ impl Store {
             queue(&mut tx, w, d).await.map_err(conflict)?;
         }
         payouts::keep(&mut tx, w).await?;
-        outbox::append(&mut tx, &w.events, w.at).await.map_err(db)?;
+        outbox::append(&mut tx, &w.events).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         drop(writer);
         self.outbox.written();
@@ -605,13 +620,7 @@ impl Store {
         writer: tokio::sync::MutexGuard<'_, ()>,
         events: &[Outgoing],
     ) -> Result<(), sqlx::Error> {
-        let at = events
-            .iter()
-            .filter_map(|o| o.event.time())
-            .map(cloudevents_kit::Timestamp::unix_seconds)
-            .max()
-            .unwrap_or_default();
-        outbox::append(&mut tx, events, at).await?;
+        outbox::append(&mut tx, events).await?;
         tx.commit().await?;
         drop(writer);
         if !events.is_empty() {
@@ -723,6 +732,106 @@ impl Store {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
+    }
+
+    /// A charge by its producer's reference, with its bill and zone.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn charge_with_zone(
+        &self,
+        creditor: &str,
+        reference: &str,
+    ) -> Result<Option<StoredCharge>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT body, bill, zone FROM charges WHERE creditor = $1 AND reference = $2",
+        )
+        .bind(creditor)
+        .bind(reference)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| StoredCharge {
+            body: r.get(0),
+            bill: r.get(1),
+            zone: r.get(2),
+        }))
+    }
+
+    /// Keep a charge's evidence: `Some(replayed)`, or `None` when the account was erased.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn put_evidence(
+        &self,
+        creditor: &str,
+        charge: &str,
+        account: &str,
+        body: &str,
+    ) -> Result<Option<bool>, sqlx::Error> {
+        // The writer lock orders this against an erasure, which holds it while it deletes.
+        let writer = self.outbox.writer().await;
+        let erased: i64 =
+            sqlx::query("SELECT COUNT(*) FROM erasures WHERE creditor = $1 AND account = $2")
+                .bind(creditor)
+                .bind(account)
+                .fetch_one(&self.pool)
+                .await?
+                .get(0);
+        if erased > 0 {
+            return Ok(None);
+        }
+        let new = sqlx::query("INSERT INTO evidence (creditor, charge, account, body) VALUES ($1, $2, $3, $4) ON CONFLICT (creditor, charge) DO NOTHING")
+            .bind(creditor)
+            .bind(charge)
+            .bind(account)
+            .bind(body)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        drop(writer);
+        Ok(Some(new == 0))
+    }
+
+    /// A charge's evidence document.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn evidence(
+        &self,
+        creditor: &str,
+        charge: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        Ok(
+            sqlx::query("SELECT body FROM evidence WHERE creditor = $1 AND charge = $2")
+                .bind(creditor)
+                .bind(charge)
+                .fetch_optional(&self.pool)
+                .await?
+                .map(|r| r.get(0)),
+        )
+    }
+
+    /// The charges of a bill that have evidence, in order.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn evidenced(
+        &self,
+        creditor: &str,
+        number: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        Ok(sqlx::query("SELECT e.charge FROM evidence e JOIN charges c ON c.creditor = e.creditor AND c.reference = e.charge WHERE c.creditor = $1 AND c.bill = $2 ORDER BY e.charge")
+            .bind(creditor)
+            .bind(number)
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect())
     }
 
     /// The bodies and zones of `account`'s charges not yet billed.
@@ -2055,6 +2164,7 @@ impl Store {
             "DELETE FROM mandates WHERE creditor = $1 AND account = $2",
             "DELETE FROM account_changes WHERE creditor = $1 AND account = $2",
             "DELETE FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL",
+            "DELETE FROM evidence WHERE creditor = $1 AND account = $2",
             "DELETE FROM invitations WHERE creditor = $1 AND account = $2",
         ] {
             sqlx::query(statement)

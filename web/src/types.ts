@@ -37,7 +37,7 @@ export type Overview = {
   open: Open;
   last_bill: {
     number: string;
-    /** „Rechnung“, or „Aufstellung nicht steuerbarer Beträge“. */
+    /** „Rechnung“, „Gutschrift“ or „Aufstellung nicht steuerbarer Beträge“. */
     title_de: string;
     issue_date: string;
     due_date: string;
@@ -61,6 +61,10 @@ export type Bill = {
     seller: { name: string };
     sections: { key: string; title: string; blocks: { id: string; text: string }[] }[];
     charges: { id: string; description: string; period: Period; vat: { category: string } }[];
+    /** What was paid and is deducted, with the VAT in it where an invoice stated it. */
+    payments?: { id: string; date: string; description: string; amount: string; tax?: string }[];
+    /** The agreement under which the company bills itself: the bill is a Gutschrift. */
+    self_billing?: { payee_iban: string };
     /** The earlier bills whose charges this one corrects. */
     preceding?: { number: InvoiceNumber; issue_date: string }[];
   };
@@ -84,7 +88,32 @@ export type BillAnswer = {
   bill: Bill;
   /** The `bill@1` digest anyone can recompute: `sha256:` over the RFC 8785 form. */
   digest?: string;
+  /** „Rechnung“, „Gutschrift“ or „Aufstellung nicht steuerbarer Beträge“. */
+  title: string;
+  /** The charges whose quantity can be followed down to the interval. */
+  evidence: string[];
   matches: boolean;
+  message: string;
+};
+
+/** One interval of a trace: its time on a German clock and its exact quantities. */
+export type Interval = { time: string; value: string; was?: string; factors: string[] };
+
+/** One day of a line and what it adds to the quantity. */
+export type Day = { date: string; label: string; quantity: string; intervals: Interval[] };
+
+/** A line followed to its intervals, as the recompute module answers. */
+export type Explanation = {
+  quantity: string;
+  unit: string;
+  intervals: number;
+  step_minutes: number;
+  rule?: string;
+  factors: { label: string; unit: string }[];
+  /** A correction lists only what changed. */
+  correction: boolean;
+  changed: number;
+  days: Day[];
   message: string;
 };
 

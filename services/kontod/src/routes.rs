@@ -34,14 +34,16 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 71] = [
+pub const ROUTES: [(&str, &str); 73] = [
     ("GET", "/health"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
+    ("PUT", "/v1/charges/{charge}/evidence"),
     ("POST", "/v1/sections"),
     ("POST", "/v1/bills/preview"),
     ("GET", "/v1/bills/{number}"),
     ("GET", "/v1/bills/{number}/document"),
+    ("GET", "/v1/bills/{number}/evidence/{charge}"),
     ("POST", "/v1/accounts/{account}/erasure"),
     ("GET", "/v1/erasures/{id}"),
     ("POST", "/v1/erasures/{id}/confirmations"),
@@ -132,7 +134,7 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
             Ok(Json(value)) => Ok(Self(value)),
             Err(JsonRejection::BytesRejection(_)) => Err(Problem::Refused(Refusal::new(
                 RefusalKind::TooLarge,
-                "Die Anfrage ist zu groß (höchstens 16 MiB).",
+                "Die Anfrage ist zu groß (höchstens 16 MiB, ein Nachweis 4 MiB).",
             ))),
             Err(rejection) => Err(Problem::Rejected(rejection.status(), rejection.body_text())),
         }
@@ -164,7 +166,7 @@ fn confirmation(c: Confirmation) -> Problem {
     }
 }
 
-fn db(error: &sqlx::Error) -> Problem {
+pub(crate) fn db(error: &sqlx::Error) -> Problem {
     eprintln!("kontod: {error}");
     Problem::Internal
 }
@@ -192,7 +194,8 @@ pub(crate) async fn bill_preview(
     Ok(Json(preview(&request)?))
 }
 
-/// `GET /v1/bills/{number}`: the bill with its recompute verdict and its `bill@1` digest.
+/// `GET /v1/bills/{number}`: the bill with its German title, its recompute verdict, its
+/// `bill@1` digest and the lines whose evidence can be read.
 pub(crate) async fn bill_read(
     State(state): State<AppState>,
     Reader(caller): Reader,
@@ -203,9 +206,16 @@ pub(crate) async fn bill_read(
     let verdict = recompute(&bill);
     let message = verdict.message_de();
     let matches = verdict == Verdict::Matches;
-    Ok(Json(
-        json!({ "bill": bill, "digest": digest, "verdict": verdict, "matches": matches, "message": message }),
-    ))
+    let evidence = state
+        .store
+        .evidenced(caller.creditor.as_str(), &number)
+        .await
+        .map_err(|e| db(&e))?;
+    let title = konto_render::title(&bill);
+    Ok(Json(json!({
+        "bill": bill, "title": title, "digest": digest, "evidence": evidence,
+        "verdict": verdict, "matches": matches, "message": message,
+    })))
 }
 
 /// `GET /v1/bills/{number}/document`: the sealed bill as the umbrella's `bill@1`.
@@ -512,7 +522,7 @@ pub(crate) async fn overview(
             .map(|v| v.summary_de());
         json!({
             "number": bill.number().map(ToString::to_string),
-            "title_de": if bill.out_of_scope() { "Aufstellung nicht steuerbarer Beträge" } else { "Rechnung" },
+            "title_de": konto_render::title(bill),
             "issue_date": day::format(bill.request.issue_date),
             "due_date": day::format(bill.request.due_date),
             "period": bill.request.period,
@@ -945,26 +955,12 @@ async fn assembled(
             )));
         }
     };
-    let open: BTreeMap<String, rust_decimal::Decimal> = tenant
-        .books
-        .items(account)?
-        .into_iter()
-        .filter(|i| i.side == Side::Credit)
-        .filter_map(|i| Some((i.payment?.to_string(), i.open)))
-        .collect();
-    let payments: Vec<PaymentReceived> = parse::<PaymentReceived>(
-        &state
-            .store
-            .payments(creditor, account.as_str())
-            .await
-            .map_err(|e| db(&e))?,
-    )?
-    .into_iter()
-    .filter_map(|mut p| {
-        p.amount = *open.get(p.id.as_str())?;
-        Some(p)
-    })
-    .collect();
+    let self_billing = self_billing(state, creditor, account).await?;
+    let payments = if self_billing.is_some() {
+        Vec::new()
+    } else {
+        open_payments(state, tenant, creditor, account).await?
+    };
     let seller = state
         .sellers
         .get(&caller.creditor)
@@ -982,7 +978,7 @@ async fn assembled(
         &payments,
         (scope, &preceding),
     )?;
-    request.self_billing = self_billing(state, creditor, account).await?;
+    request.self_billing = self_billing;
     Ok(Assembled {
         request,
         channel,
@@ -992,6 +988,55 @@ async fn assembled(
         },
         waiting,
     })
+}
+
+/// The account's payments with an open amount. What an earlier bill left of an instalment comes
+/// without its tax: that bill already deducted the whole tax [UStG § 14 Abs. 5 Satz 2].
+async fn open_payments(
+    state: &AppState,
+    tenant: &Tenant,
+    creditor: &str,
+    account: &AccountId,
+) -> Result<Vec<PaymentReceived>, Problem> {
+    let open: BTreeMap<String, rust_decimal::Decimal> = tenant
+        .books
+        .items(account)?
+        .into_iter()
+        .filter(|i| i.side == Side::Credit)
+        .filter_map(|i| Some((i.payment?.to_string(), i.open)))
+        .collect();
+    let mut payments: Vec<PaymentReceived> = parse::<PaymentReceived>(
+        &state
+            .store
+            .payments(creditor, account.as_str())
+            .await
+            .map_err(|e| db(&e))?,
+    )?
+    .into_iter()
+    .filter_map(|p| {
+        let open = *open.get(p.id.as_str())?;
+        Some(p.part(open))
+    })
+    .collect();
+    if payments.iter().all(|p| p.tax.is_none()) {
+        return Ok(payments);
+    }
+    let bills = state
+        .store
+        .bills_of(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    let deducted: BTreeSet<String> = parse::<Bill>(&bills)?
+        .into_iter()
+        .flat_map(|b| b.request.payments)
+        .map(|p| p.id.to_string())
+        .collect();
+    for payment in &mut payments {
+        if deducted.contains(payment.id.as_str()) {
+            payment.tax = None;
+        }
+    }
+    Ok(payments)
 }
 
 /// For an account of feed-in sites, the Gutschrift's agreement with the verified payout
@@ -1515,7 +1560,11 @@ fn sealed(
     )
 }
 
-async fn sealed_bill(state: &AppState, caller: &Caller, number: &str) -> Result<Bill, Problem> {
+pub(crate) async fn sealed_bill(
+    state: &AppState,
+    caller: &Caller,
+    number: &str,
+) -> Result<Bill, Problem> {
     caller.chosen()?;
     let body = state
         .store

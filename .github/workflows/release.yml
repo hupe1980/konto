@@ -1,6 +1,6 @@
 # A tag `v0.1.0` releases konto: the crates on crates.io by trusted publishing (no stored
-# token), and a GitHub release with the `konto` command line. The tag must equal the
-# workspace version.
+# token), kontod's image on ghcr.io with its SBOM and provenance, and a GitHub release with
+# the `konto` command line. The tag must equal the workspace version.
 
 name: Release
 
@@ -52,15 +52,18 @@ jobs:
           toolchain: stable
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
-      # In dependency order; a version already on crates.io is skipped, so a re-run is safe.
+      # In dependency order; a version already on crates.io is skipped, so a re-run is safe. A
+      # crate crates.io does not know is skipped too: its owner publishes the first version.
       - name: Publish what crates.io does not have yet
         run: |
           version="${GITHUB_REF_NAME#v}"
+          known() { curl -s -o /dev/null -w '%{http_code}' -A "konto-release (github.com/hupe1980/konto)" \
+            "https://crates.io/api/v1/crates/$1"; }
           todo=()
           for crate in $CRATES_IN_ORDER; do
-            status="$(curl -s -o /dev/null -w '%{http_code}' -A "konto-release (github.com/hupe1980/konto)" \
-              "https://crates.io/api/v1/crates/$crate/$version")"
-            if [ "$status" = 200 ]; then echo "$crate $version is published"; else todo+=(-p "$crate"); fi
+            if [ "$(known "$crate/$version")" = 200 ]; then echo "$crate $version is published"
+            elif [ "$(known "$crate")" = 404 ]; then echo "::notice::$crate is not on crates.io; its owner publishes the first version"
+            else todo+=(-p "$crate"); fi
           done
           if [ ${#todo[@]} -gt 0 ]; then cargo publish --locked "${todo[@]}"; fi
         env:
@@ -114,9 +117,71 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # Each architecture on its own runner: compiling under emulation takes hours.
+  image:
+    name: Image (${{ matrix.arch }})
+    needs: check
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          target: kontod
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ghcr.io/hupe1980/konto-kontod:${{ github.ref_name }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=MIT OR Apache-2.0
+
+  attest:
+    name: One image for both, attested
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Join the architectures under the version
+        id: join
+        run: |
+          image=ghcr.io/hupe1980/konto-kontod
+          docker buildx imagetools create -t "$image:$GITHUB_REF_NAME" "$image:$GITHUB_REF_NAME-amd64" "$image:$GITHUB_REF_NAME-arm64"
+          echo "digest=$(docker buildx imagetools inspect "$image:$GITHUB_REF_NAME" --format '{{.Manifest.Digest}}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/hupe1980/konto-kontod
+          subject-digest: ${{ steps.join.outputs.digest }}
+          push-to-registry: true
+
   publish:
     name: Publish the GitHub release
-    needs: [crates, binaries]
+    needs: [crates, binaries, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: write

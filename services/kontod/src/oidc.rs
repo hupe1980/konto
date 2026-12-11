@@ -524,7 +524,7 @@ pub(crate) async fn start(
         Some(code) => Some(state.valid_invitation(code).await?.hash),
         None => None,
     };
-    let now = state.now().unix_timestamp();
+    let now = state.transport();
     let metadata = provider.metadata(now).await.map_err(|e| unavailable(&e))?;
     let verifier = URL_SAFE_NO_PAD.encode(random::<32>()?);
     let challenge = URL_SAFE_NO_PAD.encode(Digest::of(verifier.as_bytes()).as_bytes());
@@ -669,7 +669,7 @@ async fn finish(
         };
         return Err(Failed(kind, format!("the provider answered {error:?}")));
     }
-    let now = state.now().unix_timestamp();
+    let now = state.transport();
     let metadata = provider.metadata(now).await.map_err(failed)?;
     // A mix-up defence: the response names its issuer [RFC 9207 § 2.4].
     let iss_required = metadata.authorization_response_iss_parameter_supported;
@@ -718,8 +718,11 @@ impl AppState {
             hash: token_hash,
             expires,
             method: "oidc",
-            // A provider clock ahead of kontod's must not lengthen the confirmation.
-            authenticated: login.auth_time.map_or(0, |t| t.min(now)),
+            // How long ago the provider saw the customer, on the sessions' own clock; a
+            // provider clock ahead of kontod's must not lengthen the confirmation.
+            authenticated: login
+                .auth_time
+                .map_or(0, |t| now - (self.transport() - t).max(0)),
         };
         let invitation = match invitation {
             Some(hash) => Some(

@@ -5,8 +5,8 @@ one ledger and one SEPA mandate, whether they buy electricity, water, broadband,
 or all of them, and every bill recomputes to the cent from its own inputs, in the
 customer's browser too.
 
-`kontod` is the reference implementation: run it as it is, or build your own service on
-the published crates.
+`kontod` is the reference implementation: run it as it is, from source or as a container, or
+build your own service on the crates.
 
 [Documentation](https://hupe1980.github.io/konto/docs/) ·
 [Live bill](https://hupe1980.github.io/konto/#demo) ·
@@ -23,8 +23,9 @@ the published crates.
   the party, contract account, mandate, ledger, bill and dunning, and never learns a
   sector's law.
 - **A bill that proves itself.** A SHA-256 digest over a published canonical encoding;
-  `recompute` names the first line that differs; „Was hat sich geändert?“ splits every
-  change into effects that add up to the cent.
+  `recompute` names the first line that differs; a measured quantity can be followed to its
+  quarter hours; „Was hat sich geändert?“ splits every change into effects that add up to
+  the cent.
 - **Legal documents.** Seller and buyer per § 14 UStG; XRechnung 3.0 (EN 16931 for
   households by post) in CII or UBL, validated before it is written; a correction names the
   bill it corrects, and fees outside the scope of VAT get their own statement; one PDF that is
@@ -51,7 +52,8 @@ the published crates.
 
 ```sh
 git clone https://github.com/hupe1980/konto && cd konto
-just portal     # kontod with two household bills; open the printed passkey link
+just portal     # kontod in memory with household and community bills; open a printed link
+just demo       # or with Docker: an energy community's two months on PostgreSQL
 ```
 
 Or check and render a bill without a server:
@@ -66,8 +68,8 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 
 | Path | Holds |
 |---|---|
-| `crates/konto-core` | identifiers, periods, German money, refusals, the canonical digest, review-then-confirm |
-| `crates/konto-bill` | composition, sealing, recompute and variance |
+| `crates/konto-core` | identifiers, periods, German money, quantities and local time, refusals, the canonical digests, review-then-confirm |
+| `crates/konto-bill` | composition, sealing, recompute, variance and the evidence behind a line |
 | `crates/konto-ledger` | the books on `doubleentry`: open items, allocation, payouts, Kontoauszug, claims |
 | `crates/konto-collect` | collection terms, assessment, decisions, payment plans |
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
@@ -76,6 +78,7 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, the event feed, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
 | `crates/konto` | the `konto` command line: check, render and compare bills (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
+| `Dockerfile`, `deploy/demo/` | kontod's image with the Kundenportal, and the demo |
 | `site/` | the website and documentation (Zola) |
 
 The domain crates are pure: no clock, network, files, randomness or floats; `konto` and

@@ -61,6 +61,7 @@ fn payment(id: &str, amount: &str, date: &str) -> PaymentReceived {
         date: on(date),
         description: "Überweisung".into(),
         amount: d(amount),
+        tax: None,
     }
 }
 

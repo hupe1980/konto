@@ -1,0 +1,94 @@
+# An energy community's October and November on PostgreSQL: `just demo`, then open the links
+# the seeder prints. For this machine only: the tokens and keys are in this file and the
+# clock can be set by anyone who reaches the port.
+name: konto-demo
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_USER: konto
+      POSTGRES_PASSWORD: konto
+      POSTGRES_DB: konto
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U konto -d konto"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kontod:
+    image: konto-demo/kontod
+    build:
+      context: ../..
+      target: kontod
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${KONTO_DEMO_PORT:-8080}:8080"
+    environment:
+      KONTO_ENVIRONMENT: development
+      KONTO_CLOCK: simulated:2026-11-05T08:00:00Z
+      KONTO_DATABASE_URL: postgres://konto:konto@postgres:5432/konto
+      KONTO_REVIEW_KEY: abababababababababababababababababababababababababababababababab
+      KONTO_YEARS: 2026-2030
+      KONTO_SIGNIN_ORIGIN: http://localhost:${KONTO_DEMO_PORT:-8080}
+      KONTO_SIGNIN_NAME: Stadtwerke Musterstadt
+      # token-of-anna and token-of-dora are clerks, token-of-mako delivers, token-of-portal
+      # reads.
+      KONTO_TOKENS: |
+        [
+          {"sha256": "9dc9d809de53dc1ada2d6790621f98d931f3b2435a322850407c7b8d46a7235e", "creditor": "stadtwerke-musterstadt", "actor": "clerk:anna"},
+          {"sha256": "600c054de1261bcfc006605a6fa24d0022eecfd493fb94eb5167a47f1a4e40bf", "creditor": "stadtwerke-musterstadt", "actor": "clerk:dora"},
+          {"sha256": "79c197e31df3bda98e20d783b450f8bfdba5b4e6e121f8b1fba6187db17b6df6", "creditor": "stadtwerke-musterstadt", "actor": "engine:mako", "role": "producer", "engine": "mako"},
+          {"sha256": "f0015baf36f5438389fce8018ec3c810876b8e4c77ce039e18b3b8cb14e3b1e5", "creditor": "stadtwerke-musterstadt", "actor": "portal:web", "role": "portal"}
+        ]
+      KONTO_CREDITORS: |
+        {
+          "stadtwerke-musterstadt": {
+            "name": "Stadtwerke Musterstadt GmbH",
+            "address": {
+              "lines": [
+                "Werkstraße 1"
+              ],
+              "post_code": "12345",
+              "city": "Musterstadt",
+              "country": "DE"
+            },
+            "tax_number": "123/456/78901",
+            "vat_id": "DE123456789",
+            "contact": {
+              "name": "Kundenservice",
+              "phone": "+49 30 1234567",
+              "email": "service@stadtwerke-musterstadt.example"
+            },
+            "electronic_address": "rechnung@stadtwerke-musterstadt.example",
+            "iban": "DE89370400440532013000",
+            "creditor_id": "DE98ZZZ09999999999",
+            "register": "HRB 12345, Amtsgericht Musterstadt"
+          }
+        }
+
+  seed:
+    image: konto-demo/seed
+    build:
+      context: ../..
+      target: seed
+    depends_on:
+      kontod:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["seed", "http://kontod:8080"]
+    environment:
+      KONTO_DEMO_URL: http://localhost:${KONTO_DEMO_PORT:-8080}
+    restart: "no"
+
+volumes:
+  data:

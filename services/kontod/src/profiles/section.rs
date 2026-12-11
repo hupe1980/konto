@@ -10,8 +10,6 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
-use super::jcs;
-
 /// The profile name.
 pub const BILL_SECTION: &str = "bill-section@1";
 
@@ -76,6 +74,6 @@ pub fn receive(document: &Value) -> Result<Received, Refusal> {
             legal_basis: doc.legal_basis,
         },
         contract: ContractRef::new(doc.contract.as_str())?,
-        digest: jcs::digest(document)?,
+        digest: super::digest(document)?,
     })
 }

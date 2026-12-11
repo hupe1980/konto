@@ -23,7 +23,7 @@ use en16931::{
 };
 use en16931_formats::{Syntax as Wire, write};
 use konto_bill::{Address, Bill, BillStatus, Buyer, SelfBilling, Seller, document};
-use konto_core::{Refusal, RefusalKind, day};
+use konto_core::{Refusal, RefusalKind, day, format_eur};
 
 /// Which XML syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,7 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
     let r = &bill.request;
     let own;
     let (doc, seller_party, buyer_party, payment) = if let Some(agreement) = &r.self_billing {
-        own = crate::view::generator_side(r);
+        own = bill.as_read().into_owned().request;
         (
             document(&own)?,
             generator(&r.buyer, agreement, r.account.as_str())?,
@@ -214,6 +214,15 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
     ));
     if r.self_billing.is_some() {
         builder = builder.note(crate::view::GUTSCHRIFT);
+    } else if !r.payments.is_empty() {
+        // BT-113 carries only the sum, so BT-22 names what was deducted. One note, since a
+        // buyer outside Germany may get no more than one (PEPPOL-EN16931-R002).
+        let deducted: Vec<String> = r
+            .payments
+            .iter()
+            .map(|p| format!("{}: {}", crate::view::instalment(p), format_eur(p.amount)))
+            .collect();
+        builder = builder.note(format!("Bereits gezahlt: {}.", deducted.join("; ")));
     }
     let header = builder.build();
     let mut invoice = from_billing(&doc, header).map_err(refuse)?;

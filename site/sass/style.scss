@@ -182,7 +182,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .demo-bill { display: block; width: 100%; height: 60rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--bg); box-shadow: 0 24px 60px -36px #0b1a3380; }
 
 .features { border-top: 1px solid var(--line); padding-block: clamp(3rem, 6vw, 5rem); }
-.features h2, .flow h2, .dev h2 { margin-top: 0; font-size: clamp(1.8rem, 3vw, 2.5rem); letter-spacing: -.04em; }
+.features h2, .flow h2, .dev h2, .faq h2 { margin-top: 0; font-size: clamp(1.8rem, 3vw, 2.5rem); letter-spacing: -.04em; }
 .feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2rem; margin-top: 2rem; }
 .feature-grid article { border-top: 3px solid var(--accent); padding-top: .25rem; }
 .feature-grid h3 { margin: 1rem 0 .5rem; }
@@ -197,6 +197,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 
 .dev { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2rem, 5vw, 4rem); padding-block: clamp(3rem, 6vw, 4rem); border-top: 1px solid var(--line); }
 .dev p { color: var(--ink-soft); }
+.faq { padding-block: clamp(3rem, 6vw, 4rem); border-top: 1px solid var(--line); }
+.faq dl { display: grid; gap: 1.5rem; max-width: 46rem; margin: 0; }
+.faq dt { font-weight: 650; }
+.faq dd { margin: .35rem 0 0; color: var(--ink-soft); }
 
 // ── Documentation ────────────────────────────────────────────────────────────
 

@@ -20,7 +20,7 @@ konto --help
 
 | Command | Does |
 |---|---|
-| `konto check <bill>` | recomputes the bill from its own inputs: „Stimmt auf den Cent.“ or the first difference |
+| `konto check <bill> [--evidence file]…` | recomputes the bill from its own inputs: „Stimmt auf den Cent.“ or the first difference; with `--evidence`, follows the lines to their [quarter hours](@/docs/evidence.md) |
 | `konto render <bill> [-f pdf\|cii\|ubl\|html] [-o file]` | writes the PDF (with the e-invoice embedded), the e-invoice in CII or UBL, or the HTML bill |
 | `konto diff <older> <newer>` | „Was hat sich geändert?“ between two bills of the same account |
 | `konto example [--transfer]` | prints a sealed household bill to try the others on; `--transfer` drops the mandate, so the PDF carries a GiroCode |
@@ -32,6 +32,9 @@ konto --help
 curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/v1/bills/R-2027-000001 | konto check -
 ```
 
+`--evidence` takes kontod's answer to `GET /v1/bills/{number}/evidence/{charge}` and finds
+its line by the digest on the bill.
+
 `--json` on `check` and `diff` prints the verdict or the full variance as JSON. A PDF is
 never written to a terminal; redirect it or use `--output`.
 
@@ -40,7 +43,7 @@ never written to a terminal; redirect it or use `--output`.
 | Code | Means |
 |---|---|
 | 0 | the bill holds, or the command succeeded |
-| 1 | `check`: the bill differs from its recomputation |
+| 1 | `check`: the bill, or a line's evidence, differs |
 | 2 | the input cannot be read, is not a konto bill, or the command cannot run (the reason is on stderr) |
 
 ## Example

@@ -299,7 +299,8 @@ async fn a_generator_is_credited_and_paid_once_on(url: &str) {
     assert_eq!(bill["request"]["self_billing"]["payee_iban"], PAYEE);
     assert_eq!(bill["computed"]["gross_total"], "-100.20");
     let document = ok(&app, "GET", "/v1/bills/G-2027-000001/document", None).await;
-    assert_eq!(document["extensions"]["de.konto"]["self_billed"], true);
+    assert_eq!(document["kind"], "self-billed");
+    assert!(document.get("extensions").is_none());
     let statement = ok(&app, "GET", &format!("/v1/accounts/{GEN}/statement"), None).await;
     assert_eq!(
         statement["statement"]["lines"][0]["text_de"],
@@ -528,4 +529,55 @@ async fn a_run_of_a_thousand_accounts_is_quick() {
         (json!(1_000), json!("12340.00"))
     );
     assert!(elapsed.as_millis() < 2_000, "{elapsed:?}");
+}
+
+/// What the generator paid stays open on the account: every reader of the Gutschrift sees the
+/// remuneration alone.
+#[tokio::test]
+async fn a_gutschrift_leaves_the_accounts_payments_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = service(&sqlite(&dir)).await;
+    as_(
+        &app,
+        TOKEN_ADAPTER,
+        "POST",
+        "/v1/sites",
+        Some(&site(GEN, CONTRACT, "E-1/1", "feed-in")),
+    )
+    .await;
+    deliver(&app, &[feed_in("e-1", "-80.00", None)]).await;
+    as_(
+        &app,
+        TOKEN_P,
+        "POST",
+        "/v1/sections",
+        Some(&json!({ "sections": [{
+            "profile": "bill-section@1", "key": "einspeisung", "producer": "mako", "contract": CONTRACT,
+            "ordinal": 1, "title": "Einspeisung", "legal_basis": ["§ 19 EEG 2023"], "blocks": [],
+        }] })),
+    )
+    .await;
+    ok(
+        &app,
+        "PUT",
+        &format!("/v1/accounts/{GEN}/holder"),
+        Some(&holder()),
+    )
+    .await;
+    let entered = payout_account(&app, PAYEE).await;
+    verify(&app, TOKEN_D, &entered["payout_account"]["revision"]).await;
+    let payment = json!({ "id": "g-1", "account": GEN, "creditor": A, "date": "2027-01-10", "description": "Überweisung", "amount": "50.00" });
+    ok(&app, "POST", "/v1/payments", Some(&payment)).await;
+
+    let bill = seal(&app).await;
+    assert_eq!(
+        bill["request"]["payments"].as_array().map_or(0, Vec::len),
+        0
+    );
+    assert_eq!(bill["computed"]["payable"], "-95.20");
+    let review = ok(&app, "POST", "/v1/payouts/review", Some(&run())).await;
+    assert_eq!(
+        review["total"], "145.20",
+        "the payment is paid back with it"
+    );
 }

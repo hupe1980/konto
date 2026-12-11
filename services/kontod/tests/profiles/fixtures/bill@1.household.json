@@ -1,5 +1,6 @@
 {
   "profile": "bill@1",
+  "kind": "invoice",
   "number": {
     "series": "R-2027",
     "sequence": 42

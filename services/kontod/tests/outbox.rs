@@ -317,11 +317,12 @@ async fn a_long_feed_is_read_in_pages() {
         event: cloudevents_kit::Event::builder(format!("e-{n}"), "/k", "de.konto.payment.booked")
             .build()
             .unwrap(),
+        written: 1,
     };
     let events: Vec<_> = (1..=1_200).map(event).collect();
     let writer = state.store.outbox().writer().await;
     let mut tx = state.store.pool().begin().await.unwrap();
-    konto_service::outbox::append(&mut tx, &events, 1)
+    konto_service::outbox::append(&mut tx, &events)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -388,4 +389,61 @@ async fn the_probes_live_beside_the_api_and_say_nothing_more() {
     assert_eq!(status, StatusCode::NOT_FOUND, "not on the public port");
     state.store.pool().close().await;
     assert_eq!(get("/readyz").await, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// A kontod whose business is two months ahead still signs at the real time, and an attempt
+/// that failed is repeated after seconds, not months.
+#[tokio::test]
+async fn a_simulated_month_neither_ages_a_signature_nor_holds_a_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let got: Received = Arc::default();
+    let sink = got.clone();
+    let router = axum::Router::new().route(
+        "/hook",
+        axum::routing::post(move |headers: HeaderMap, body: Bytes| {
+            let sink = sink.clone();
+            async move {
+                let mut got = sink.lock().unwrap();
+                got.push((headers, body));
+                if got.len() == 1 {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    StatusCode::NO_CONTENT
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/hook", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let subscribers =
+        json!([{ "name": "erp", "creditor": A, "url": url, "keys": [ERP_KEY] }]).to_string();
+    let now = || time::OffsetDateTime::now_utc();
+    let ahead = kontod::state::SimulatedClock::new(now() + time::Duration::days(61));
+    let state = state_on(
+        &sqlite(&dir),
+        &[
+            ("KONTO_PUBLIC_URL", PUBLIC_URL),
+            ("KONTO_SUBSCRIBERS", &subscribers),
+        ],
+        Arc::new(ahead),
+    )
+    .await;
+    let _operations = Ops::start(&state).await.unwrap();
+    let app = kontod::app(state);
+    let body = site("V-77/1");
+    call(&app, "POST", "/v1/sites", Some(TOKEN_ADAPTER), Some(&body)).await;
+    for _ in 0..500 {
+        if got.lock().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let received = got.lock().unwrap().clone();
+    assert_eq!(received.len(), 2, "one attempt failed, one repeated it");
+    let keys = Keys::parse(&[ERP_KEY]).unwrap();
+    for (headers, body) in &received {
+        assert!(keys.verify(headers, body, now().unix_timestamp()));
+    }
+    assert_eq!(received[0].0["webhook-id"], received[1].0["webhook-id"]);
 }

@@ -677,6 +677,7 @@ async fn a_customer_session_reaches_only_its_routes() {
         "/v1/accounts/{account}/items",
         "/v1/bills/{number}",
         "/v1/bills/{number}/document",
+        "/v1/bills/{number}/evidence/{charge}",
         "/v1/bills/{number}/html",
         "/v1/bills/{number}/pdf",
         "/v1/bills/{number}/xrechnung",
@@ -700,6 +701,7 @@ async fn a_customer_session_reaches_only_its_routes() {
         let path = route
             .replace("{account}", ACCOUNT)
             .replace("{number}", "R-1")
+            .replace("{charge}", "x")
             .replace("{id}", "x");
         let body = (*method != "GET").then(|| json!({}));
         let (status, problem, _) = web(

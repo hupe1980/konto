@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { forged, plusTen } from "./demo.tsx";
-import { abs, formatDate, formatMoney, lastDay, negate, prose } from "./format.ts";
+import { abs, formatDate, formatMoney, formatQuantity, lastDay, negate, prose } from "./format.ts";
 
 describe("money and dates", () => {
   it("formats German money with a true minus sign", () => {
@@ -14,6 +14,11 @@ describe("money and dates", () => {
     expect(abs("-0.30")).toBe("0.30");
     expect(plusTen("97.47")).toBe("107.47");
     expect(plusTen("0.1")).toBe("10.10");
+  });
+  it("shows a quantity with every decimal and zero without a sign", () => {
+    expect(formatQuantity("-0.0125")).toBe("−0,0125");
+    expect(formatQuantity("-0.000")).toBe("0,000");
+    expect(formatQuantity("-0.04", 1)).toBe("0,0");
   });
   it("writes dates the German way and ends a half-open period a day early", () => {
     expect(formatDate("2027-02-17")).toBe("17.02.2027");

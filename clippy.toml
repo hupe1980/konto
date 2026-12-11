@@ -1,7 +1,7 @@
 # Statute names and German domain terms are words, not identifiers, so
 # `doc_markdown` must not demand backticks for them. Code still gets backticks.
 doc-valid-idents = [
-    "EnWG", "StromGVV", "GasGVV", "TKG", "BGB", "AO", "HGB", "UStG", "UStDV", "GoBD",
+    "EnWG", "StromGVV", "GasGVV", "TKG", "BGB", "AO", "HGB", "SoZV", "UStG", "UStDV", "GoBD",
     "BDEW", "BNetzA", "OpenID", "MaLo", "XRechnung", "ZUGFeRD", "CloudEvents", "OpenMetrics", "GiroCode",
     "Abschlag", "Sperrung", "Stadtwerk", "Stadtwerke", "Konzessionsabgabe",
     "..",

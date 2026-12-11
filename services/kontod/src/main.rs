@@ -1,8 +1,10 @@
 //! `kontod`: read the configuration, open the database, serve the API and the operations
-//! listener, and deliver events until asked to stop.
+//! listener, and deliver events until asked to stop. `kontod healthcheck` asks a running
+//! kontod on this machine whether it is ready, for images without a shell.
 
 use std::process::ExitCode;
 
+use kontod::config::OPS_BIND;
 use kontod::operations::Ops;
 use kontod::{AppState, Config, Store, app};
 
@@ -13,8 +15,49 @@ async fn listen(bind: &str) -> Result<tokio::net::TcpListener, ExitCode> {
     })
 }
 
+/// Ask `/readyz` on the operations listener bound at `bind`: success when it answers 200.
+async fn healthcheck(bind: &str) -> ExitCode {
+    // A listener on every address is asked on this machine's own.
+    let address = match bind.parse::<std::net::SocketAddr>() {
+        Ok(a) if a.ip().is_unspecified() => format!("127.0.0.1:{}", a.port()),
+        _ => bind.to_owned(),
+    };
+    let asked = reqwest::Client::new()
+        .get(format!("http://{address}/readyz"))
+        .timeout(std::time::Duration::from_secs(3))
+        .send()
+        .await;
+    match asked {
+        Ok(answer) if answer.status().is_success() => ExitCode::SUCCESS,
+        Ok(answer) => {
+            eprintln!("kontod: not ready: {}", answer.status());
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("kontod: {address} does not answer: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the binary reads its arguments and environment"
+)]
 #[tokio::main]
 async fn main() -> ExitCode {
+    let mut arguments = std::env::args().skip(1);
+    match arguments.next().as_deref() {
+        None => {}
+        Some("healthcheck") => {
+            let bind = std::env::var("KONTO_OPS_BIND").unwrap_or_default();
+            return healthcheck(if bind.is_empty() { OPS_BIND } else { &bind }).await;
+        }
+        Some(other) => {
+            eprintln!("kontod: unknown argument {other:?}; `kontod` or `kontod healthcheck`");
+            return ExitCode::from(2);
+        }
+    }
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(e) => {
@@ -34,6 +77,9 @@ async fn main() -> ExitCode {
         (Ok(api), Ok(ops)) => (api, ops),
         (Err(code), _) | (_, Err(code)) => return code,
     };
+    if config.development {
+        eprintln!("kontod: development mode: anyone who reaches {bind} may set the clock");
+    }
     let state = AppState::new(store, config);
     let operations = match Ops::start(&state).await {
         Ok(ops) => konto_service::ops::router(ops),

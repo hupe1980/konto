@@ -170,8 +170,8 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
         "the site is named in the profile's own field"
     );
     assert!(
-        doc["items"][0]["extensions"].get("de.konto").is_none(),
-        "no konto extension on a suspend item"
+        doc["items"][0].get("lifts").is_none(),
+        "a suspension lifts nothing"
     );
     assert!(
         !doc.to_string().contains("Härtefall"),
@@ -182,7 +182,7 @@ fn the_suspension_konto_hands_over_is_an_order_request() {
     assert_eq!(lift["items"][0]["product"], doc["items"][0]["product"]);
     assert_eq!(lift["items"][0]["site"], doc["items"][0]["site"]);
     assert_eq!(
-        lift["items"][0]["extensions"]["de.konto"]["lifts"],
+        lift["items"][0]["lifts"],
         serde_json::json!({ "client_reference": "konto:suspend/acc-77/2027-03-29/1", "item": "1" })
     );
     assert_eq!(

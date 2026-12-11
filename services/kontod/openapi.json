@@ -1106,7 +1106,7 @@
         "summary": "A sealed bill with its recompute verdict (Nachrechnen)",
         "responses": {
           "200": {
-            "description": "{bill, digest, verdict, matches, message}: digest is the bill@1 digest (sha256 over RFC 8785)"
+            "description": "{bill, title, digest, evidence, verdict, matches, message}: title is the German name of the document, digest the bill@1 digest (sha256 over RFC 8785), evidence the charges whose evidence can be read"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1175,6 +1175,56 @@
         "parameters": [
           {
             "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Roles: clerk, portal, customer (own accounts; another answers 404)."
+      }
+    },
+    "/v1/bills/{number}/evidence/{charge}": {
+      "get": {
+        "summary": "The evidence of one line of a bill, with all its check needs again",
+        "responses": {
+          "200": {
+            "description": "{document, corrected?: {bill, document}}: corrected is the line a correction corrects, on its own sealed bill"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "charge",
             "in": "path",
             "required": true,
             "schema": {
@@ -1397,6 +1447,75 @@
           }
         },
         "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ]
+      }
+    },
+    "/v1/charges/{charge}/evidence": {
+      "put": {
+        "summary": "Deliver the evidence of a charge: the document whose RFC 8785 digest the charge carries as rating_evidence_digest",
+        "description": "Roles: producer, clerk. Its trace must cover the service period in German local time and add up to the billed quantity; a correction needs the corrected charge's evidence first. At most 4 MiB.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{charge, intervals, changed, message, replayed}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "404": {
+            "description": "Unknown charge, or its account is erased"
+          },
+          "409": {
+            "description": "The corrected charge's evidence is missing (evidence_missing)"
+          },
+          "422": {
+            "description": "Another document (evidence_foreign), or a trace that does not fit (evidence_invalid)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The producer's document; konto reads its member trace and keeps the rest as given",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceDocument"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "charge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "Idempotency-Key",
             "in": "header",
@@ -2627,7 +2746,7 @@
     "/v1/accounts/{account}/suspensions/decision": {
       "post": {
         "summary": "Decide a proposal as the caller: approve with reason and sites, or decline",
-        "description": "Roles: clerk. An approval issues one order@1 request with one suspend item per bound site, naming the binding under extensions de.konto; the reason stays in konto.",
+        "description": "Roles: clerk. An approval issues one order@1 request with one suspend item per bound site, named in the item's site; the reason stays in konto.",
         "responses": {
           "200": {
             "description": "{suspension, order?}"
@@ -3572,6 +3691,89 @@
           "subject": {
             "type": "string",
             "description": "The id the refusal is about"
+          }
+        }
+      },
+      "EvidenceDocument": {
+        "type": "object",
+        "required": [
+          "trace"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "trace": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "step_minutes",
+              "unit",
+              "values"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "description": "The service period's first local midnight, in UTC"
+              },
+              "step_minutes": {
+                "type": "integer",
+                "enum": [
+                  15,
+                  30,
+                  60
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "description": "The charge's UN/ECE unit"
+              },
+              "values": {
+                "type": "array",
+                "maxItems": 35136,
+                "items": {
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+                },
+                "description": "One decimal string per interval; their sum is the billed quantity, for a correction its difference to the corrected trace"
+              },
+              "factors": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "unit",
+                    "values"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "unit": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "values": {
+                      "type": "array",
+                      "maxItems": 35136,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+                      }
+                    }
+                  }
+                }
+              },
+              "rule": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "How a value follows from the factors, in the producer's words"
+              }
+            }
           }
         }
       }

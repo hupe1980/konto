@@ -536,8 +536,8 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
         "<script>51238696799</script>",
     )
     .await;
-    let other = bind(&app, "V-99/1", "mako:vertrag/V-99", "51238696800").await;
-    let revoked = bind(&app, "V-77/3", "mako:vertrag/V-77", "51238696801").await;
+    let other = bind(&app, "V-99/1", "mako:vertrag/V-99", "51238696806").await;
+    let revoked = bind(&app, "V-77/3", "mako:vertrag/V-77", "51238696814").await;
     as_(
         &app,
         TOKEN_ADAPTER,
@@ -630,7 +630,6 @@ async fn a_suspension_names_its_sites_and_follows_the_engine_on(url: &str) {
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["product"]["id"], "p-77");
     assert_eq!(items[1]["site"]["component"], "V-77/2");
-    assert!(items[1]["extensions"].get("de.konto").is_none());
     assert_eq!(
         items[1]["extensions"]["energy"]["marktlokation"], "<script>51238696799</script>",
         "the site's detail comes back as the same JSON text, never interpreted"

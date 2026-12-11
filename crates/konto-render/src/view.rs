@@ -4,47 +4,14 @@
 //! cannot say different things. Values are unescaped text; each renderer makes them safe
 //! for its own syntax.
 
-use konto_bill::{Bill, BillStatus, ChargeAmount, Variance};
-use konto_core::{format_date_de, format_eur};
+use konto_bill::{Bill, BillStatus, ChargeAmount, PaymentReceived, Variance};
+use konto_core::{format_date_de, format_decimal_de, format_eur, unit_label};
 use rust_decimal::Decimal;
 use serde::Serialize;
 
 /// An amount whose `€` never wraps onto its own line.
 pub(crate) fn eur(amount: Decimal) -> String {
     format_eur(amount).replace(' ', "\u{a0}")
-}
-
-/// A decimal the German way: `312,4`, `1.234,5678`.
-pub(crate) fn decimal_de(value: Decimal) -> String {
-    let text = value.normalize().abs().to_string();
-    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-    let mut grouped = String::new();
-    for (i, c) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 {
-            grouped.push('.');
-        }
-        grouped.push(c);
-    }
-    let sign = if value < Decimal::ZERO { "−" } else { "" };
-    if fraction.is_empty() {
-        format!("{sign}{grouped}")
-    } else {
-        format!("{sign}{grouped},{fraction}")
-    }
-}
-
-/// The reader-facing unit of a UN/ECE code.
-pub(crate) fn unit(code: &str) -> &str {
-    match code {
-        "KWH" => "kWh",
-        "MTQ" => "m³",
-        "HUR" => "h",
-        "MIN" => "min",
-        "DAY" => "Tage",
-        "MON" => "Monate",
-        "KMT" => "km",
-        other => other,
-    }
 }
 
 /// `DE89 3704 0044 0532 0130 00`.
@@ -76,7 +43,7 @@ pub struct Party {
 /// What is due, the first thing a reader sees.
 #[derive(Debug, Clone, Serialize)]
 pub struct Due {
-    /// `Zu zahlen`, `Ihr Guthaben` or `Ausgeglichen`.
+    /// `Zu zahlen`, `Ihr Guthaben`, `Wir zahlen Ihnen` or `Ausgeglichen`.
     pub label: String,
     /// The amount, absent when settled.
     pub amount: Option<String>,
@@ -156,7 +123,7 @@ pub struct View {
     pub sections: Vec<Section>,
     /// One row per VAT group.
     pub vat: Vec<Row>,
-    /// Net, VAT, gross and prepaid.
+    /// Net, VAT, gross and each payment deducted.
     pub totals: Vec<Row>,
     /// What is to be paid, or the Guthaben.
     pub total: Row,
@@ -190,21 +157,27 @@ pub(crate) fn pays_by_transfer(bill: &Bill) -> bool {
     r.buyer.mandate.is_none() || r.seller.creditor_id.is_none()
 }
 
+/// What is due on a bill [as read](Bill::as_read). A Gutschrift whose corrections exceed the
+/// supply is paid by the generator like an invoice.
 fn due(bill: &Bill) -> Due {
     let r = &bill.request;
     let c = &bill.computed;
     let date = format_date_de(r.due_date);
-    if let Some(agreement) = &r.self_billing {
-        return Due {
-            label: "Wir zahlen Ihnen".to_owned(),
-            amount: Some(eur(c.payable)),
-            lines: vec![format!(
-                "Wir überweisen den Betrag auf Ihr Konto mit der IBAN-Endung {}.",
-                iban_tail(&agreement.payee_iban)
-            )],
-        };
-    }
-    match c.payable.cmp(&Decimal::ZERO) {
+    let owed = match &r.self_billing {
+        Some(agreement) if c.payable > Decimal::ZERO => {
+            return Due {
+                label: "Wir zahlen Ihnen".to_owned(),
+                amount: Some(eur(c.payable)),
+                lines: vec![format!(
+                    "Wir überweisen den Betrag auf Ihr Konto mit der IBAN-Endung {}.",
+                    iban_tail(&agreement.payee_iban)
+                )],
+            };
+        }
+        Some(_) => -c.payable,
+        None => c.payable,
+    };
+    match owed.cmp(&Decimal::ZERO) {
         std::cmp::Ordering::Greater => {
             let how = match (&r.buyer.mandate, &r.seller.creditor_id) {
                 (Some(mandate), Some(creditor)) => {
@@ -226,13 +199,13 @@ fn due(bill: &Bill) -> Due {
             };
             Due {
                 label: "Zu zahlen".to_owned(),
-                amount: Some(eur(c.payable)),
+                amount: Some(eur(owed)),
                 lines: vec![format!("fällig am {date}"), how],
             }
         }
         std::cmp::Ordering::Less => Due {
             label: "Ihr Guthaben".to_owned(),
-            amount: Some(eur(-c.payable)),
+            amount: Some(eur(-owed)),
             lines: vec!["Sie müssen nichts zahlen.".to_owned()],
         },
         std::cmp::Ordering::Equal => Due {
@@ -266,8 +239,12 @@ fn sections(bill: &Bill) -> Vec<Section> {
                     unit: code,
                     unit_price,
                 } => (
-                    format!("{} {}", decimal_de(*quantity), unit(code)),
-                    format!("{}\u{a0}€/{}", decimal_de(*unit_price), unit(code)),
+                    format!("{} {}", format_decimal_de(*quantity), unit_label(code)),
+                    format!(
+                        "{}\u{a0}€/{}",
+                        format_decimal_de(*unit_price),
+                        unit_label(code)
+                    ),
                 ),
                 ChargeAmount::Fixed { .. } => (String::new(), String::new()),
             };
@@ -308,7 +285,11 @@ fn vat_rows(bill: &Bill) -> Vec<Row> {
         .iter()
         .map(|g| Row {
             label: match g.category.as_str() {
-                "S" => format!("Umsatzsteuer {} % auf {}", decimal_de(g.rate), eur(g.base)),
+                "S" => format!(
+                    "Umsatzsteuer {} % auf {}",
+                    format_decimal_de(g.rate),
+                    eur(g.base)
+                ),
                 "O" => format!("Nicht umsatzsteuerbar: {}", not_subject_reason(bill)),
                 other => format!("Steuerfrei ({other}) auf {}", eur(g.base)),
             },
@@ -317,79 +298,50 @@ fn vat_rows(bill: &Bill) -> Vec<Row> {
         .collect()
 }
 
-/// Net, VAT, gross and prepaid; a statement of charges not subject to VAT has no VAT rows.
-fn total_rows(bill: &Bill, out_of_scope: bool) -> Vec<Row> {
-    let c = &bill.computed;
-    let totals: &[(&str, Decimal)] = if out_of_scope {
-        &[
-            ("Gesamtbetrag", c.gross_total),
-            ("Bereits gezahlt", -c.prepaid),
-        ]
-    } else {
-        &[
-            ("Nettobetrag", c.net_total),
-            ("Umsatzsteuer", c.vat_total),
-            (
-                if bill.request.self_billing.is_some() {
-                    "Gutschriftsbetrag"
-                } else {
-                    "Rechnungsbetrag"
-                },
-                c.gross_total,
-            ),
-            ("Bereits gezahlt (Abschläge)", -c.prepaid),
-        ]
-    };
-    totals
-        .iter()
-        .copied()
-        .map(|(label, amount)| Row {
-            label: label.to_owned(),
-            amount: eur(amount),
-        })
-        .collect()
+/// What a payment deducted from the bill was, with its day and the tax in it where an
+/// invoice had stated it [UStG § 14 Abs. 5 Satz 2]: „Abschlag Januar, gezahlt am 15.01.2027,
+/// darin 12,77 € Umsatzsteuer“.
+pub(crate) fn instalment(p: &PaymentReceived) -> String {
+    let paid = format!("{}, gezahlt am {}", p.description, format_date_de(p.date));
+    match p.tax {
+        Some(tax) => format!("{paid}, darin {} Umsatzsteuer", eur(tax)),
+        None => paid,
+    }
 }
 
-/// The request from the generator's side: every amount negated, payments left out.
-pub(crate) fn generator_side(r: &konto_bill::BillRequest) -> konto_bill::BillRequest {
-    let mut out = r.clone();
-    out.payments.clear();
-    for charge in &mut out.charges {
-        charge.amount = match &charge.amount {
-            konto_bill::ChargeAmount::Metered {
-                quantity,
-                unit,
-                unit_price,
-            } => konto_bill::ChargeAmount::Metered {
-                quantity: -*quantity,
-                unit: unit.clone(),
-                unit_price: *unit_price,
-            },
-            konto_bill::ChargeAmount::Fixed { net } => {
-                konto_bill::ChargeAmount::Fixed { net: -*net }
-            }
+/// Net, VAT, gross and every payment deducted; a statement of charges not subject to VAT has
+/// no VAT rows.
+fn total_rows(bill: &Bill, out_of_scope: bool) -> Vec<Row> {
+    let c = &bill.computed;
+    let row = |label: &str, amount| Row {
+        label: label.to_owned(),
+        amount: eur(amount),
+    };
+    let mut rows = if out_of_scope {
+        vec![row("Gesamtbetrag", c.gross_total)]
+    } else {
+        let gross = if bill.self_billed() {
+            "Gutschriftsbetrag"
+        } else {
+            "Rechnungsbetrag"
         };
-    }
-    out
+        vec![
+            row("Nettobetrag", c.net_total),
+            row("Umsatzsteuer", c.vat_total),
+            row(gross, c.gross_total),
+        ]
+    };
+    rows.extend(
+        bill.request
+            .payments
+            .iter()
+            .map(|p| row(&instalment(p), -p.amount)),
+    );
+    rows
 }
 
 /// The marking a Gutschrift carries [UStG § 14 Abs. 4 Satz 1 Nr. 10].
 pub(crate) const GUTSCHRIFT: &str = "Gutschrift im Sinne des § 14 Abs. 2 Satz 5 UStG";
-
-/// A Gutschrift is read by the generator: its amounts are shown from the generator's side.
-fn shown(bill: &Bill) -> std::borrow::Cow<'_, Bill> {
-    if bill.request.self_billing.is_none() {
-        return std::borrow::Cow::Borrowed(bill);
-    }
-    let request = generator_side(&bill.request);
-    konto_bill::compose(&request).map_or(std::borrow::Cow::Borrowed(bill), |computed| {
-        std::borrow::Cow::Owned(Bill {
-            request,
-            computed,
-            ..bill.clone()
-        })
-    })
-}
 
 /// The notes under the heading: the bills corrected, and a Gutschrift's marking.
 fn notes(r: &konto_bill::BillRequest) -> Vec<String> {
@@ -398,7 +350,12 @@ fn notes(r: &konto_bill::BillRequest) -> Vec<String> {
         .iter()
         .map(|p| {
             format!(
-                "Korrigiert Rechnung {} vom {}.",
+                "Korrigiert {} {} vom {}.",
+                if r.self_billing.is_some() {
+                    "Gutschrift"
+                } else {
+                    "Rechnung"
+                },
                 p.number,
                 format_date_de(p.issue_date)
             )
@@ -431,24 +388,30 @@ fn notes(r: &konto_bill::BillRequest) -> Vec<String> {
     notes
 }
 
+/// What the document is to its reader: `Rechnung`, `Gutschrift`, or `Aufstellung nicht
+/// steuerbarer Beträge`.
+#[must_use]
+pub fn title(bill: &Bill) -> &'static str {
+    if bill.self_billed() {
+        "Gutschrift"
+    } else if bill.out_of_scope() {
+        "Aufstellung nicht steuerbarer Beträge"
+    } else {
+        "Rechnung"
+    }
+}
+
 /// The view of a bill, with the variance against the previous bill when given.
 #[must_use]
 pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
-    let shown = shown(bill);
+    let shown = bill.as_read();
     let bill = shown.as_ref();
     let r = &bill.request;
-    let c = &bill.computed;
     let s = &r.seller;
     let b = &r.buyer;
     let number = number(bill);
     let out_of_scope = bill.out_of_scope();
-    let title = if r.self_billing.is_some() {
-        "Gutschrift"
-    } else if out_of_scope {
-        "Aufstellung nicht steuerbarer Beträge"
-    } else {
-        "Rechnung"
-    };
+    let title = title(bill);
     let heading = match &bill.status {
         BillStatus::Sealed { .. } => format!("{title} {number}"),
         BillStatus::Preview if out_of_scope => format!("{title} (Vorschau)"),
@@ -458,21 +421,10 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
     let last = r.period.end().previous_day().unwrap_or(r.period.end());
     let vat = vat_rows(bill);
     let totals = total_rows(bill, out_of_scope);
-    let total = if r.self_billing.is_some() {
-        Row {
-            label: "Wir zahlen Ihnen".to_owned(),
-            amount: eur(c.payable),
-        }
-    } else if c.payable < Decimal::ZERO {
-        Row {
-            label: "Ihr Guthaben".to_owned(),
-            amount: eur(-c.payable),
-        }
-    } else {
-        Row {
-            label: "Zu zahlen".to_owned(),
-            amount: eur(c.payable),
-        }
+    let due = due(bill);
+    let total = Row {
+        label: due.label.clone(),
+        amount: due.amount.clone().unwrap_or_else(|| eur(Decimal::ZERO)),
     };
     let mut legal = vec![s.name.clone()];
     legal.extend(s.register.clone());
@@ -510,7 +462,7 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
             format_date_de(last),
             r.account.as_str()
         ),
-        due: due(bill),
+        due,
         change: change.map(Variance::summary_de),
         sections: sections(bill),
         vat,
@@ -547,11 +499,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn german_numbers_units_and_ibans() {
-        assert_eq!(decimal_de("1234.5678".parse().unwrap()), "1.234,5678");
-        assert_eq!(decimal_de("312.40".parse().unwrap()), "312,4");
-        assert_eq!(decimal_de("-2".parse().unwrap()), "−2");
-        assert_eq!(unit("MTQ"), "m³");
+    fn german_ibans() {
         assert_eq!(
             iban_grouped("DE89370400440532013000"),
             "DE89 3704 0044 0532 0130 00"

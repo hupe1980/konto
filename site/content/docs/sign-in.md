@@ -1,6 +1,6 @@
 +++
 title = "Customer sign-in"
-description = "Customers sign in with a passkey or with the operator's own customer login, no customer number typed, and share their account read-only with a partner or a Betreuer until a date."
+description = "Customers sign in with a passkey or the operator's own OpenID Connect login and share their account read-only with someone they trust until a date."
 weight = 85
 
 [extra]
@@ -19,7 +19,7 @@ A clerk sees who has access and locks a lost device out.
 Set the origin of the page your customers open:
 
 ```sh
-export KONTO_SIGNIN_ORIGIN='https://kunden.stadtwerke-musterstadt.de'
+export KONTO_SIGNIN_ORIGIN='https://kunden.stadtwerke-musterstadt.example'
 export KONTO_SIGNIN_NAME='Stadtwerke Musterstadt'   # shown in the passkey dialog
 export KONTO_SIGNIN_CREDITORS='stadtwerke-musterstadt'   # required with several creditors
 ```
@@ -48,8 +48,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
 ```
 
 The name is the recorded holder's unless you send one; it is what your clerks see for the
-person. The code is shown only in this
-answer: konto stores its SHA-256, never the code. It works once and for 14 days, and a
+person. The code is shown only in this answer: konto stores its SHA-256, never the code. It works once and for 14 days, and a
 newer holder invitation for the account ends the older one. Delivering it is yours: print
 it in the welcome letter, or send a link `https://kunden…/#invitation=7K3M-…`. The
 fragment never reaches a server, and the portal removes it from the address bar.
@@ -98,7 +97,7 @@ the redirect address `{KONTO_SIGNIN_ORIGIN}/v1/signin/oidc/callback` and, for lo
 `{KONTO_SIGNIN_ORIGIN}/` as the address after logout. Then:
 
 ```sh
-export KONTO_SIGNIN_OIDC_ISSUER='https://login.stadtwerke-musterstadt.de/realms/kunden'
+export KONTO_SIGNIN_OIDC_ISSUER='https://login.stadtwerke-musterstadt.example/realms/kunden'
 export KONTO_SIGNIN_OIDC_CLIENT_ID='konto'
 export KONTO_SIGNIN_OIDC_CLIENT_SECRET='…'
 export KONTO_SIGNIN_OIDC_NAME='Stadtwerke-Login'   # „Weiter mit Stadtwerke-Login“
@@ -194,10 +193,10 @@ rows with who did it and when.
 
 For each person: a name, their passkeys (credential id, public key, counter, when
 created and last used) and their provider logins (issuer and subject, when linked and
-last used). For each grant and invitation: the creditor, the account, the
-kind, the name the invitation gave, the end date and who issued and ended it. Codes and session tokens only as SHA-256. No password,
-no e-mail address, no token of the provider and no device data. Erasing an account
-removes the passkeys and logins of every person left without access.
+last used). For each grant and invitation: the creditor, the account, the kind, the name
+the invitation gave, the end date and who issued and ended it. Codes and session tokens
+only as SHA-256. No password, no e-mail address, no token of the provider and no device
+data. Erasing an account removes the passkeys and logins of every person left without access.
 
 ## Clock
 

@@ -180,6 +180,11 @@ impl AppState {
         self.clock.now()
     }
 
+    /// The real time in Unix seconds, for what other machines judge.
+    pub(crate) fn transport(&self) -> i64 {
+        self.clock.transport().unix_timestamp()
+    }
+
     pub(crate) fn signin(&self) -> Result<&Signin, Problem> {
         self.signin.as_ref().ok_or_else(|| {
             refused(
@@ -721,7 +726,7 @@ pub(crate) async fn signout(
         .map_err(|e| db(&e))?;
     let provider = state.signin()?.oidc.as_ref();
     let end_session = match provider {
-        Some(p) if c.method == "oidc" => p.end_session(state.now().unix_timestamp()).await,
+        Some(p) if c.method == "oidc" => p.end_session(state.transport()).await,
         _ => None,
     };
     Ok((

@@ -16,8 +16,11 @@
 pub mod canon;
 pub mod date;
 pub mod id;
+pub mod jcs;
+pub mod local;
 pub mod money;
 pub mod period;
+pub mod quantity;
 pub mod refusal;
 pub mod review;
 pub mod text;
@@ -30,6 +33,7 @@ pub use id::{
 };
 pub use money::{format_eur, format_eur_signed};
 pub use period::{Period, day, day_list, day_option};
+pub use quantity::{format_decimal_de, unit_label};
 pub use refusal::{Refusal, RefusalKind};
 pub use review::{Confirmation, Current, Read, Review, ReviewKey, confirm};
 pub use text::TextBlock;

@@ -31,6 +31,9 @@ pub struct Outgoing {
     pub audience: Vec<String>,
     /// The event.
     pub event: Event,
+    /// When it was written, in Unix seconds of the service's own clock: what [`prune`] counts
+    /// from, whatever business time the event states.
+    pub written: i64,
 }
 
 /// The writer lock and the wake-up for delivery; one per process, shared by every writer.
@@ -61,16 +64,12 @@ fn audience(keys: &[String]) -> String {
     format!(" {} ", keys.join(" "))
 }
 
-/// Append `events` in the caller's transaction at `written` (Unix seconds). Hold
-/// [`Outbox::writer`] until the transaction commits.
+/// Append `events` in the caller's transaction. Hold [`Outbox::writer`] until the
+/// transaction commits.
 ///
 /// # Errors
 /// The database's error; the caller's transaction is then rolled back with its fact.
-pub async fn append(
-    tx: &mut AnyConnection,
-    events: &[Outgoing],
-    written: i64,
-) -> Result<(), sqlx::Error> {
+pub async fn append(tx: &mut AnyConnection, events: &[Outgoing]) -> Result<(), sqlx::Error> {
     if events.is_empty() {
         return Ok(());
     }
@@ -91,7 +90,7 @@ pub async fn append(
             .bind(audience(&out.audience))
             .bind(out.event.ty())
             .bind(String::from_utf8_lossy(&cloudevents_kit::json::to_vec(&out.event)).into_owned())
-            .bind(written)
+            .bind(out.written)
             .execute(&mut *tx)
             .await?;
     }
@@ -237,9 +236,10 @@ pub(crate) mod tests {
                 tenant: (*tenant).into(),
                 audience: keys.iter().map(|k| (*k).to_owned()).collect(),
                 event: event(id, "de.konto.payment.booked"),
+                written: 100,
             })
             .collect();
-        append(&mut tx, &out, 100).await.unwrap();
+        append(&mut tx, &out).await.unwrap();
         tx.commit().await.unwrap();
     }
 
@@ -296,8 +296,9 @@ pub(crate) mod tests {
             tenant: "a".into(),
             audience: vec!["operator".into()],
             event: event("x", "t"),
+            written: 1,
         };
-        append(&mut tx, &[out], 1).await.unwrap();
+        append(&mut tx, &[out]).await.unwrap();
         tx.rollback().await.unwrap();
         assert_eq!(head(&pool).await.unwrap(), 0);
     }

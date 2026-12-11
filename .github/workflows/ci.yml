@@ -127,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
         env:
           POSTGRES_PASSWORD: konto
         ports:
@@ -142,7 +142,7 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --locked
+      - run: cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --test payouts --test evidence --locked
 
   keycloak:
     name: Sign-in with Keycloak
@@ -155,6 +155,18 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - run: just test-idp
+
+  image:
+    name: Image and demo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: just demo   # kontod's image on PostgreSQL, healthy, with the community's months
+      - name: The bill and the portal answer
+        run: |
+          curl -sf -H "Authorization: Bearer token-of-portal" http://localhost:8080/v1/bills/E-2026-000004 | jq -e .matches
+          curl -sf http://localhost:8080/portal/ | grep -q '<div id="root">'
 
   docs:
     name: Docs (-D warnings)

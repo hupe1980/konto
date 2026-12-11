@@ -1,6 +1,6 @@
 +++
 title = "Invoices and documents"
-description = "A legal German invoice per § 14 UStG: an EN 16931 e-invoice (XRechnung 3.0 where the buyer can receive one) in CII and UBL, one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD, and an accessible HTML bill."
+description = "A legal German invoice per § 14 UStG: XRechnung 3.0 or EN 16931 in CII and UBL, one PDF/A-3b and PDF/UA-1 file with ZUGFeRD, and accessible HTML."
 weight = 40
 
 [extra]
@@ -30,6 +30,16 @@ sequential number [UStG § 14 Abs. 4 Satz 1 Nr. 4]. konto refuses a bill without
 
 Both are inside the bill's digest, so a changed address is caught by recompute like a
 changed amount.
+
+## Instalments already paid
+
+The totals list each payment received with its day, and the VAT in it where an invoice for
+the instalment stated it (`tax` on the payment): the final invoice deducts the instalment
+and its tax [UStG § 14 Abs. 5 Satz 2]. What a bill leaves open of a payment goes to the
+next bill without tax, so no tax is stated twice.
+
+The e-invoice carries their sum as the prepaid amount (BT-113) and names each in one
+invoice note (BT-22), because XRechnung allows a single note (`PEPPOL-EN16931-R002`).
 
 ## Corrections and charges not subject to VAT
 

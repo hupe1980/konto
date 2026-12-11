@@ -144,6 +144,17 @@ impl Command {
 pub trait Clock: Send + Sync {
     /// Now, in UTC.
     fn now(&self) -> time::OffsetDateTime;
+
+    /// Now for what other machines judge: webhook signatures, delivery and its retries, the
+    /// outbox's age, a provider's tokens. A simulated clock answers the real time here.
+    fn transport(&self) -> time::OffsetDateTime {
+        self.now()
+    }
+
+    /// Set a simulated clock; `false` on a clock that cannot be set.
+    fn set(&self, _now: time::OffsetDateTime) -> bool {
+        false
+    }
 }
 
 /// The system clock.
@@ -157,6 +168,41 @@ impl Clock for SystemClock {
     )]
     fn now(&self) -> time::OffsetDateTime {
         time::OffsetDateTime::from(std::time::SystemTime::now())
+    }
+}
+
+/// A clock for development: it starts at a chosen instant and runs on from there, and can be
+/// set. Only [`Clock::now`] is simulated.
+#[derive(Debug)]
+pub struct SimulatedClock(std::sync::Mutex<time::Duration>);
+
+impl SimulatedClock {
+    /// A clock showing `now`.
+    #[must_use]
+    pub fn new(now: time::OffsetDateTime) -> Self {
+        Self(std::sync::Mutex::new(now - SystemClock.now()))
+    }
+
+    fn ahead(&self) -> std::sync::MutexGuard<'_, time::Duration> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Clock for SimulatedClock {
+    fn now(&self) -> time::OffsetDateTime {
+        let real = SystemClock.now();
+        real.checked_add(*self.ahead()).unwrap_or(real)
+    }
+
+    fn transport(&self) -> time::OffsetDateTime {
+        SystemClock.now()
+    }
+
+    fn set(&self, now: time::OffsetDateTime) -> bool {
+        *self.ahead() = now - SystemClock.now();
+        true
     }
 }
 
@@ -224,6 +270,12 @@ pub struct Inner {
     pub sellers: std::collections::BTreeMap<CreditorId, konto_bill::Seller>,
     /// The clock, for expiry only.
     pub clock: Arc<dyn Clock>,
+    /// Whether the development routes are mounted.
+    pub development: bool,
+    /// Whether the clock was configured as simulated.
+    pub simulated: bool,
+    /// The built Kundenportal served at `/portal/`, when configured.
+    pub portal: Option<std::path::PathBuf>,
     /// Customer sign-in, when an origin is configured.
     pub signin: Option<Signin>,
     /// Where the contract engines reach kontod.
@@ -254,14 +306,19 @@ fn internal(error: &impl std::fmt::Display) -> Problem {
 }
 
 impl AppState {
-    /// State over an opened store, on the system clock.
+    /// State over an opened store, on the configured clock: the system's, or in development
+    /// a simulated one.
     ///
     /// # Panics
     ///
     /// Never for a configuration [`Config::from_vars`] accepted.
     #[must_use]
     pub fn new(store: Store, config: Config) -> Self {
-        Self::with_clock(store, config, Arc::new(SystemClock))
+        let clock: Arc<dyn Clock> = match config.clock {
+            Some(at) => Arc::new(SimulatedClock::new(at)),
+            None => Arc::new(SystemClock),
+        };
+        Self::with_clock(store, config, clock)
     }
 
     /// State over an opened store, on `clock`.
@@ -306,6 +363,9 @@ impl AppState {
             years: config.years,
             sellers: config.sellers,
             clock,
+            development: config.development,
+            simulated: config.clock.is_some(),
+            portal: config.portal,
             signin,
             public_url: config.public_url,
             senders: config.senders,

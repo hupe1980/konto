@@ -3,10 +3,10 @@
 //! Every input is immutable. A correction is a new charge that cites the one it corrects.
 
 use konto_core::{
-    AccountId, Canon, ChargeId, ContractRef, CreditorId, Digest, PaymentId, Period, SectionKey,
-    TextBlock, day,
+    AccountId, Canon, ChargeId, ContractRef, CreditorId, Digest, PaymentId, Period, Refusal,
+    RefusalKind, SectionKey, TextBlock, day,
 };
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use time::Date;
 
@@ -176,6 +176,14 @@ pub struct PaymentReceived {
     /// The gross amount received.
     #[serde(with = "rust_decimal::serde::str")]
     pub amount: Decimal,
+    /// The VAT in it, where an invoice for the instalment stated it: the final bill then
+    /// deducts the instalment and its tax [UStG § 14 Abs. 5 Satz 2].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "rust_decimal::serde::str_option"
+    )]
+    pub tax: Option<Decimal>,
 }
 
 impl Charge {
@@ -276,6 +284,38 @@ impl Section {
 }
 
 impl PaymentReceived {
+    /// Whether the stated tax can be in the amount: not negative and below it.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::InvalidAmount`] naming the payment.
+    pub fn check_tax(&self) -> Result<(), Refusal> {
+        match self.tax {
+            Some(tax) if tax < Decimal::ZERO || tax >= self.amount => Err(Refusal::new(
+                RefusalKind::InvalidAmount,
+                format!(
+                    "Die Umsatzsteuer der Zahlung {} liegt nicht zwischen null und ihrem Betrag.",
+                    self.id
+                ),
+            )
+            .about(self.id.as_str())),
+            _ => Ok(()),
+        }
+    }
+
+    /// The payment as far as `open` of it is still open, with the same part of its tax.
+    #[must_use]
+    pub fn part(mut self, open: Decimal) -> Self {
+        if open != self.amount {
+            self.tax = self
+                .tax
+                .and_then(|tax| tax.checked_mul(open)?.checked_div(self.amount))
+                .map(|tax| tax.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero));
+            self.amount = open;
+        }
+        self
+    }
+
     /// Its revision: the digest of its canonical encoding (`konto/payment/v1`).
     #[must_use]
     pub fn revision(&self) -> Digest {
@@ -291,5 +331,10 @@ impl PaymentReceived {
             .date(self.date)
             .text(&self.description)
             .decimal(self.amount);
+        // Appended only when present, so every payment without it keeps its revision. The tag
+        // tells it from what follows: a length's first byte is always zero.
+        if let Some(tax) = self.tax {
+            c.tag(1).decimal(tax);
+        }
     }
 }

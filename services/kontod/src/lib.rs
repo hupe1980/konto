@@ -12,6 +12,9 @@
 //!   reaches one creditor's (`?creditor=`).
 //! - **The charge inbox.** Producers deliver `rated-charge@1` and their sections; konto
 //!   assembles each account's bill from what it holds and previews the next one.
+//! - **Evidence under the sealed digest.** A producer's trace of a line is taken only when it
+//!   is the document the charge names and adds up to the billed quantity; the customer's
+//!   browser checks it again with the same code.
 //! - **Review, then confirm.** Sealing and allocation are two calls; a confirmed review is
 //!   recorded in the same transaction as its effect and refused the second time. Sealing
 //!   also queues the bill's delivery for a courier.
@@ -22,7 +25,8 @@
 //! - **Mandate and delivery are konto's.** The holder, signed in, or a clerk grants or ends
 //!   the SEPA mandate and chooses e-mail or post; every change is logged.
 //! - **One clock, for the customer's own actions.** Expiry, consent and change times; every
-//!   booking date is in the request.
+//!   booking date is in the request. In development it can be simulated; what other machines
+//!   judge, signatures and retries, stays on the real time.
 //! - **German problems.** Errors are RFC 9457 documents with konto's refusal codes.
 
 #![forbid(unsafe_code)]
@@ -30,15 +34,18 @@
 pub mod access;
 pub mod auth;
 pub mod config;
+mod dev;
 mod emit;
 pub mod erasure;
 pub mod events;
+pub mod evidence;
 pub mod feed;
 pub mod idempotency;
 pub mod oidc;
 pub mod operations;
 pub mod payouts;
 pub mod policy;
+pub mod portal;
 pub mod problem;
 pub mod profiles;
 pub mod routes;
@@ -59,14 +66,18 @@ pub use store::Store;
 /// The largest request body, in bytes.
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
 
-/// The service's router.
+/// The service's router; the development routes and the Kundenportal only when configured.
 #[expect(clippy::too_many_lines, reason = "the route table, one route per line")]
 pub fn app(state: AppState) -> Router {
-    Router::new()
+    let mut router = Router::new()
         .route("/health", get(routes::health))
         .route("/openapi.json", get(routes::openapi))
         .route("/v1/bills/preview", post(routes::bill_preview))
         .route("/v1/charges", post(routes::deliver_charges))
+        .route(
+            "/v1/charges/{charge}/evidence",
+            put(evidence::put).layer(DefaultBodyLimit::max(evidence::MAX_DOCUMENT)),
+        )
         .route("/v1/sections", post(routes::sections))
         .route("/v1/accounts/{account}/charges", get(routes::inbox))
         .route(
@@ -86,6 +97,7 @@ pub fn app(state: AppState) -> Router {
             "/v1/bills/{number}/document",
             get(routes::bill_profile_document),
         )
+        .route("/v1/bills/{number}/evidence/{charge}", get(evidence::read))
         .route("/v1/accounts/{account}/erasure", post(erasure::erase))
         .route("/v1/erasures/{id}", get(erasure::read))
         .route("/v1/erasures/{id}/confirmations", post(erasure::confirm))
@@ -178,6 +190,12 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             idempotency::layer,
         ))
-        .layer(DefaultBodyLimit::max(MAX_BODY))
-        .with_state(state)
+        .layer(DefaultBodyLimit::max(MAX_BODY));
+    if state.development {
+        router = router.merge(dev::router());
+    }
+    if let Some(dir) = &state.portal {
+        router = router.merge(portal::router(dir.clone()));
+    }
+    router.with_state(state)
 }

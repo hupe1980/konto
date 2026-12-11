@@ -196,3 +196,39 @@ fn the_summary_names_each_kind_of_effect_once() {
         "{summary}"
     );
 }
+
+/// A Gutschrift is booked as negative amounts; its reader sees what they receive.
+#[test]
+fn gutschriften_are_compared_from_the_generators_side() {
+    let feed_in = |start, end, kwh: &str| {
+        let p = period(start, end);
+        let mut r = request(
+            p,
+            vec![section("strom", 1, "Einspeisung")],
+            vec![power("a", p, d(kwh), d("0.10"))],
+            vec![],
+        );
+        r.buyer.vat_id = Some("DE987654321".into());
+        r.self_billing = Some(konto_bill::SelfBilling {
+            agreed_on: konto_core::day::parse("2026-12-01").unwrap(),
+            payee_iban: "DE02120300000000202051".into(),
+            vat_id: Some("DE987654321".into()),
+            tax_number: None,
+            small_business_id: None,
+        });
+        r
+    };
+    let more = preview(&feed_in("2027-04-01", "2027-05-01", "-300")).unwrap();
+    let less = preview(&feed_in("2027-05-01", "2027-05-31", "-200")).unwrap();
+    let v = variance(&more, &less).unwrap();
+    assert!(v.self_billed && v.gross_change == d("-11.90"), "{v:?}");
+    assert_eq!(
+        v.summary_de(),
+        "Der Gutschriftsbetrag ist um 11,90 € niedriger als die vorige Gutschrift. Einspeisung −10,00 € netto (Menge −10,00 €)."
+    );
+    assert_eq!(less.as_read().computed.payable, d("23.80"));
+    let mut invoice = feed_in("2027-05-01", "2027-05-31", "200");
+    invoice.self_billing = None;
+    let mixed = variance(&more, &preview(&invoice).unwrap()).unwrap_err();
+    assert_eq!(mixed.kind, RefusalKind::BillsNotComparable);
+}

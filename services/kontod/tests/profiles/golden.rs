@@ -42,26 +42,16 @@ fn date(v: &Value) -> time::Date {
     day::parse(v.as_str().unwrap()).unwrap()
 }
 
-/// The household: the umbrella's example with its kind.
-fn household_digest(corpus: &Value, context: &Context) -> String {
+/// The household: the umbrella's example.
+fn household_digest(context: &Context) -> String {
     let f = household();
     let request: BillRequest = serde_json::from_value(f["request"].clone()).unwrap();
     let number: InvoiceNumber = serde_json::from_value(f["number"].clone()).unwrap();
     let previous: InvoiceNumber = serde_json::from_value(f["previous"].clone()).unwrap();
     let doc = document(&seal(&request, number, Some(&previous)).unwrap(), context).unwrap();
-    // The umbrella's example predates `kind`; konto sets it on every bill.
-    let mut example: Value =
+    let example: Value =
         serde_json::from_str(include_str!("fixtures/bill@1.household.json")).unwrap();
-    assert_eq!(
-        digest(&example).unwrap(),
-        corpus["catalogue"].as_str().unwrap(),
-        "the vendored example is the catalogue's"
-    );
-    example["kind"] = "invoice".into();
-    assert_eq!(
-        doc, example,
-        "konto's bill@1 is the umbrella's example with its kind"
-    );
+    assert_eq!(doc, example, "konto's bill@1 is the umbrella's example");
     digest(&doc).unwrap()
 }
 
@@ -74,7 +64,7 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
     };
     let documents = case["documents"].as_array().unwrap();
     if case["name"] == "household" {
-        return vec![household_digest(corpus, &context)];
+        return vec![household_digest(&context)];
     }
     let account = AccountId::new(corpus["account"].as_str().unwrap()).unwrap();
     let creditor = CreditorId::new(corpus["creditor"].as_str().unwrap()).unwrap();

@@ -7,7 +7,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-# The interim service, built from source; not a crate.
+# Shipped as a container image and built from source; not a crate.
 publish = false
 
 [dependencies]
@@ -53,7 +53,7 @@ p256.workspace = true
 [lints]
 workspace = true
 
-# The sandbox's own tests (loopback only, its CSP, the files it serves) run with the suite.
+# The sandbox's own test (loopback only) runs with the suite.
 [[example]]
 name = "sandbox"
 test = true

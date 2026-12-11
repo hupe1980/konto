@@ -44,6 +44,7 @@ specs/
 /site/public/
 /site/static/docs/
 /site/static/llms.txt
+/site/static/llms-full.txt
 /site/static/openapi.json
 /site/static/demo/*
 !/site/static/demo/demo.js

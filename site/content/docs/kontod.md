@@ -33,6 +33,8 @@ something is missing or invalid.
 | `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `source` an https URL or a URN, `keys` one or two `whsec_` keys of 24 to 64 bytes |
 | `KONTO_SUBSCRIBERS` | JSON list of where kontod [pushes its events](@/docs/subscribe.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http only to this machine) |
 | `KONTO_OPS_BIND` | the operations listener, default `127.0.0.1:9090` |
+| `KONTO_PORTAL` | the directory of the built [Kundenportal](@/docs/portal.md#serve-it); kontod then serves it at `/portal/` |
+| `KONTO_ENVIRONMENT`, `KONTO_CLOCK` | [development mode and its clock](@/docs/demo.md#the-clock); leave both unset in production |
 
 ```sh
 export KONTO_DATABASE_URL='sqlite://konto.db?mode=rwc'
@@ -62,8 +64,9 @@ log). `GET /metrics` is OpenMetrics text:
 | `konto_delivery_failures_total` | failed push attempts |
 | `konto_subscriber_lag{subscriber}` | events a subscriber has not received yet |
 
-No label names a customer, an account or a person. `GET /health` on the API answers while
-the process runs, for a load balancer.
+No label names a customer, an account or a person. `kontod healthcheck` asks `/readyz` and
+exits with 0 when it is ready, for a container without a shell. `GET /health` on the API
+answers while the process runs, for a load balancer.
 
 ## Tokens and roles
 
@@ -74,9 +77,9 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 | Role | May |
 |---|---|
 | `clerk` (default) | everything for its creditor; verifying a payout account takes a second clerk |
-| `producer` | deliver charges and sections, preview an explicit bill request, pull its engine's orders and the claims behind them, read its sites' bindings and its engine's [events](@/docs/subscribe.md) |
+| `producer` | deliver charges with their [evidence](@/docs/evidence.md) and sections, preview an explicit bill request, pull its engine's orders and the claims behind them, read its sites' bindings and its engine's [events](@/docs/subscribe.md) |
 | `courier` | list deliveries, fetch a bill's PDF and XRechnung, report sent or failed |
-| `portal` | read the overview, statement, items and a bill's JSON, HTML, PDF and XRechnung |
+| `portal` | read the overview, statement, items and a bill's JSON, evidence, HTML, PDF and XRechnung |
 | `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |
 | `subscriber` | read the operator's [events](@/docs/subscribe.md), nothing else |
 
@@ -134,7 +137,8 @@ Back up the database before you start a new kontod.
 
 `POST /v1/accounts/{account}/erasure` with `{"basis":"request","client_reference":"…"}`
 erases an account's personal data that no law requires konto to keep: the holder and the
-delivery choice, mandates, the change log, unbilled charges, invitations and grants, and
+delivery choice, mandates, the change log, unbilled charges, the
+[evidence](@/docs/evidence.md) of every charge, invitations and grants, and
 the sign-in of every person left without a grant. The sealed bills, their deliveries,
 the payments and the books stay. Treating an issued invoice as a Buchungsbeleg, bills are
 kept eight years [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 4] [HGB § 257 Abs. 4 Satz 1, Abs. 1
@@ -157,14 +161,13 @@ allocation or assessment, comes with the request. Around midnight in Germany a s
 Customers act in their own time: invitations, ceremonies, sessions and delegations expire,
 a mandate given online is dated today, consent to e-mail too, and every change to access,
 payment and delivery is logged with its time. kontod reads one clock for that, and for
-nothing else. `AppState::with_clock`
-takes another clock, so tests move time instead of waiting for it.
+nothing else. In development it can be [simulated](@/docs/demo.md#the-clock).
 
 ## Limits
 
 | Limit | Value |
 |---|---|
-| request body | 16 MiB |
+| request body | 16 MiB, an evidence document 4 MiB |
 | charges per delivery | 1,000 |
 | charges per bill | 10,000 |
 | deliveries per list | 500 |

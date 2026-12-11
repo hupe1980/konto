@@ -1,14 +1,14 @@
-//! The umbrella's digest: SHA-256 over the RFC 8785 (JSON Canonicalization Scheme) form of a
-//! document, written `sha256:<64 hex>`.
+//! The digest of a JSON document: SHA-256 over its RFC 8785 (JSON Canonicalization Scheme)
+//! form.
 //!
-//! Profile documents carry only strings, integers within ±2^53, booleans, null, arrays and
-//! objects; a float is refused, not digested, because its canonical form depends on
-//! formatting rules the umbrella does not rely on.
+//! A document carries strings, integers within ±2^53, booleans, null, arrays and objects. A
+//! float is refused, not digested: a quantity belongs into a decimal string.
 
 use std::fmt::Write as _;
 
-use konto_core::{Digest, Refusal, RefusalKind};
 use serde_json::Value;
+
+use crate::{Digest, Refusal, RefusalKind};
 
 /// The largest integer JCS writes exactly.
 const EXACT: u64 = 1 << 53;
@@ -31,16 +31,13 @@ pub fn canonical(value: &Value) -> Result<String, Refusal> {
     Ok(out)
 }
 
-/// `sha256:` and the hex SHA-256 of the RFC 8785 form of `value`.
+/// The SHA-256 of the RFC 8785 form of `value`.
 ///
 /// # Errors
 ///
 /// As [`canonical`].
-pub fn digest(value: &Value) -> Result<String, Refusal> {
-    Ok(format!(
-        "sha256:{}",
-        Digest::of(canonical(value)?.as_bytes())
-    ))
+pub fn digest(value: &Value) -> Result<Digest, Refusal> {
+    Ok(Digest::of(canonical(value)?.as_bytes()))
 }
 
 fn write(value: &Value, out: &mut String) -> Result<(), Refusal> {

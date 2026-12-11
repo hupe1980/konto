@@ -142,11 +142,19 @@ pub enum RefusalKind {
     IdempotencyKeyReused,
     /// An `Idempotency-Key` whose first request is still running.
     IdempotencyKeyInFlight,
+    /// An evidence document whose digest is not the one the charge carries.
+    EvidenceForeign,
+    /// An evidence trace that does not cover the charge's period or add up to its quantity.
+    EvidenceInvalid,
+    /// The evidence of the charge a correction corrects is not there.
+    EvidenceMissing,
+    /// The clock is the system's and cannot be set.
+    ClockReal,
 }
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 66] = [
+    pub const ALL: [Self; 70] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -213,6 +221,10 @@ impl RefusalKind {
         Self::IdempotencyKeyMismatch,
         Self::IdempotencyKeyReused,
         Self::IdempotencyKeyInFlight,
+        Self::EvidenceForeign,
+        Self::EvidenceInvalid,
+        Self::EvidenceMissing,
+        Self::ClockReal,
     ];
 
     /// The stable code, as serialised.
@@ -285,6 +297,10 @@ impl RefusalKind {
             Self::IdempotencyKeyMismatch => "idempotency_key_mismatch",
             Self::IdempotencyKeyReused => "idempotency_key_reused",
             Self::IdempotencyKeyInFlight => "idempotency_key_in_flight",
+            Self::EvidenceForeign => "evidence_foreign",
+            Self::EvidenceInvalid => "evidence_invalid",
+            Self::EvidenceMissing => "evidence_missing",
+            Self::ClockReal => "clock_real",
         }
     }
 
@@ -429,6 +445,14 @@ impl RefusalKind {
             Self::IdempotencyKeyInFlight => {
                 "Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch."
             }
+            Self::EvidenceForeign => {
+                "Genau das Dokument senden, dessen Prüfsumme die Position nennt; nach einer Änderung die Position korrigieren."
+            }
+            Self::EvidenceInvalid => {
+                "Die Reihe muss den Leistungszeitraum lückenlos abdecken und genau die Menge der Position ergeben."
+            }
+            Self::EvidenceMissing => "Zuerst den Nachweis der korrigierten Position senden.",
+            Self::ClockReal => "Eine stellbare Uhr gibt es nur in der Entwicklung (KONTO_CLOCK).",
         }
     }
 }

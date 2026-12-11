@@ -1,6 +1,6 @@
 +++
 title = "Payment and delivery"
-description = "konto keeps the SEPA direct debit mandate and how bills reach the holder: the customer grants a mandate and chooses e-mail in the portal, a clerk records a paper mandate, every change is logged."
+description = "Customers grant the SEPA direct debit mandate and choose e-mail or post in the portal; clerks record paper mandates; every change is logged."
 weight = 87
 
 [extra]
@@ -81,8 +81,8 @@ A payment binds the payer only when they authorised it [BGB § 675j Abs. 1 Satz 
 mandate given in the portal carries no handwritten signature: konto records that the
 holder, signed in within 15 minutes with a passkey and user verification or with the
 operator's login, agreed to the stored text on that day. A debtor can still dispute a
-debit as unauthorised within 13 months [BGB § 676b Abs. 2 Satz 1]; the creditor carries that risk, as with every online mandate.
-The change log and the stored text are what you show in such a dispute.
+debit as unauthorised within 13 months [BGB § 676b Abs. 2 Satz 1]; the creditor carries
+that risk, as with every online mandate. The change log and the stored text are what you show in such a dispute.
 
 ## Choose e-mail or post
 

@@ -10,6 +10,9 @@ use konto_service::delivery::Subscriber;
 use konto_service::webhook::Keys;
 use serde::Deserialize;
 
+/// Where the operations listener binds unless `KONTO_OPS_BIND` says otherwise.
+pub const OPS_BIND: &str = "127.0.0.1:9090";
+
 /// What a token may do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -193,6 +196,61 @@ pub struct Config {
     pub subscribers: Vec<Subscriber>,
     /// `KONTO_OPS_BIND`, default `127.0.0.1:9090`: `/livez`, `/readyz` and `/metrics`.
     pub ops_bind: String,
+    /// `KONTO_PORTAL`: the directory of the built Kundenportal, served at `/portal/`.
+    pub portal: Option<std::path::PathBuf>,
+    /// `KONTO_ENVIRONMENT=development`: the routes that read and set the clock exist.
+    pub development: bool,
+    /// `KONTO_CLOCK=simulated:<RFC 3339>`, in development only: the instant the clock starts
+    /// at.
+    pub clock: Option<time::OffsetDateTime>,
+}
+
+/// The environment and the clock; a simulated clock outside development is refused.
+fn environment<'a>(
+    get: impl Fn(&str) -> Option<&'a str>,
+) -> Result<(bool, Option<time::OffsetDateTime>), ConfigError> {
+    let development = match get("KONTO_ENVIRONMENT").map(str::trim) {
+        None | Some("production") => false,
+        Some("development") => true,
+        Some(_) => {
+            return Err(ConfigError(
+                "KONTO_ENVIRONMENT ist production oder development.".into(),
+            ));
+        }
+    };
+    let clock = match get("KONTO_CLOCK").map(str::trim) {
+        None | Some("system") => None,
+        Some(_) if !development => {
+            return Err(ConfigError(
+                "KONTO_CLOCK gibt es nur mit KONTO_ENVIRONMENT=development.".into(),
+            ));
+        }
+        Some(text) => Some(
+            text.strip_prefix("simulated:")
+                .and_then(|at| {
+                    time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
+                        .ok()
+                })
+                .and_then(|at| at.checked_to_offset(time::UtcOffset::UTC))
+                .filter(|at| crate::dev::YEARS.contains(&at.year()))
+                .ok_or_else(|| {
+                    ConfigError("KONTO_CLOCK hat die Form simulated:2026-11-05T08:00:00Z.".into())
+                })?,
+        ),
+    };
+    Ok((development, clock))
+}
+
+/// The portal's directory; one without its page is refused before anything starts.
+fn portal(dir: &str) -> Result<std::path::PathBuf, ConfigError> {
+    let dir = std::path::PathBuf::from(dir.trim());
+    if dir.join("index.html").is_file() {
+        Ok(dir)
+    } else {
+        Err(ConfigError(
+            "In KONTO_PORTAL liegt kein gebautes Kundenportal (index.html fehlt).".into(),
+        ))
+    }
 }
 
 /// Where customers sign in: the page origin their passkeys are bound to.
@@ -386,6 +444,9 @@ impl fmt::Debug for Config {
             .field("senders", &self.senders)
             .field("subscribers", &self.subscribers)
             .field("ops_bind", &self.ops_bind)
+            .field("portal", &self.portal)
+            .field("development", &self.development)
+            .field("clock", &self.clock)
             .finish_non_exhaustive()
     }
 }
@@ -418,6 +479,7 @@ impl Config {
                 .map(String::as_str)
                 .filter(|v| !v.trim().is_empty())
         };
+        let (development, clock) = environment(get)?;
         let database_url = get("KONTO_DATABASE_URL")
             .ok_or_else(|| missing("KONTO_DATABASE_URL"))?
             .to_owned();
@@ -483,7 +545,10 @@ impl Config {
             public_url,
             senders,
             subscribers,
-            ops_bind: get("KONTO_OPS_BIND").unwrap_or("127.0.0.1:9090").to_owned(),
+            ops_bind: get("KONTO_OPS_BIND").unwrap_or(OPS_BIND).to_owned(),
+            portal: get("KONTO_PORTAL").map(portal).transpose()?,
+            development,
+            clock,
         })
     }
 
@@ -955,5 +1020,35 @@ mod tests {
             group.into_iter().map(|c| c.to_string()).collect::<Vec<_>>(),
             ["sw"]
         );
+    }
+
+    #[test]
+    fn a_clock_that_can_be_set_exists_only_in_development() {
+        let with = |pairs: &[(&str, &str)]| {
+            let mut all = vars(&"ab".repeat(32), TOKENS);
+            for (k, v) in pairs {
+                all.insert((*k).into(), (*v).into());
+            }
+            Config::from_vars(&all)
+        };
+        let clock = ("KONTO_CLOCK", "simulated:2026-11-05T08:00:00Z");
+        let development = ("KONTO_ENVIRONMENT", "development");
+        let plain = with(&[]).unwrap();
+        assert!(!plain.development && plain.clock.is_none());
+        let simulated = with(&[development, clock]).unwrap();
+        assert_eq!(
+            simulated.clock.unwrap().unix_timestamp(),
+            1_793_865_600,
+            "05.11.2026, 08:00 UTC"
+        );
+        for refused in [
+            &[clock][..],
+            &[("KONTO_ENVIRONMENT", "production"), clock],
+            &[("KONTO_ENVIRONMENT", "dev")],
+            &[development, ("KONTO_CLOCK", "2026-11-05T08:00:00Z")],
+            &[("KONTO_PORTAL", "/nirgends")],
+        ] {
+            assert!(with(refused).is_err(), "{refused:?}");
+        }
     }
 }

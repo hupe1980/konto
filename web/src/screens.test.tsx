@@ -2,9 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accounts } from "./Accounts.tsx";
 import { BillView } from "./Bill.tsx";
+import { explain, recompute } from "./recompute.ts";
 import { Settings } from "./Settings.tsx";
 import { Signin } from "./Signin.tsx";
-import type { BillAnswer, Me, Settings as SettingsData } from "./types.ts";
+import type { BillAnswer, Explanation, Me, Settings as SettingsData } from "./types.ts";
+
+// The module itself is checked by its own tests and, in a browser, by e2e/portal.ts.
+vi.mock("./recompute.ts", () => ({ recompute: vi.fn(), explain: vi.fn() }));
 
 afterEach(() => {
   cleanup();
@@ -76,7 +80,11 @@ describe("signing in", () => {
 
 const MARKUP = '<img src=x onerror="window.pwned=1">';
 
+const SOURCES = { pdf: "p", xml: "x", wasm: "w", evidence: (charge: string) => `/e/${charge}` };
+
 const answer = (seller: string, description: string): BillAnswer => ({
+  title: "Rechnung",
+  evidence: [],
   matches: true,
   message: "Stimmt auf den Cent.",
   bill: {
@@ -113,9 +121,7 @@ const answer = (seller: string, description: string): BillAnswer => ({
 
 describe("the bill", () => {
   it("shows what is to pay first, and every server text as text", () => {
-    const { container } = render(
-      <BillView answer={answer(MARKUP, MARKUP)} sources={{ pdf: "p", xml: "x", wasm: "w" }} />,
-    );
+    const { container } = render(<BillView answer={answer(MARKUP, MARKUP)} sources={SOURCES} />);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Rechnung R-2027-000001");
     expect(container.textContent).toContain("fällig am 17.02.2027");
     expect(container.textContent).toContain("27,71");
@@ -129,25 +135,167 @@ describe("the bill", () => {
     corrected.bill.request.preceding = [
       { number: { series: "R-2026", sequence: 12 }, issue_date: "2026-12-31" },
     ];
-    const { container } = render(
-      <BillView answer={corrected} sources={{ pdf: "p", xml: "x", wasm: "w" }} />,
-    );
+    const { container } = render(<BillView answer={corrected} sources={SOURCES} />);
     expect(container.textContent).toContain("Korrigiert Rechnung R-2026-000012 vom 31.12.2026.");
+  });
+
+  it("lists each instalment with the tax in it", () => {
+    const paid = answer("Stadtwerke", "Strom");
+    paid.bill.request.payments = [
+      {
+        id: "z1",
+        date: "2027-01-15",
+        description: "Abschlag Januar",
+        amount: "80.00",
+        tax: "12.77",
+      },
+      { id: "z2", date: "2027-01-20", description: "Zahlung", amount: "8.28" },
+    ];
+    render(<BillView answer={paid} sources={SOURCES} />);
+    const totals = screen.getByRole("table", { name: "Summen" }).textContent?.replace(/\s/g, " ");
+    expect(totals).toContain(
+      "Abschlag Januar, gezahlt am 15.01.2027, darin 12,77 € Umsatzsteuer−80,00 €",
+    );
+    expect(totals).toContain("Zahlung, gezahlt am 20.01.2027−8,28 €");
+  });
+
+  it("shows a Gutschrift from the generator's side", () => {
+    const credit = answer("Stadtwerke", "Einspeisung");
+    credit.title = "Gutschrift";
+    credit.bill.request.self_billing = { payee_iban: "DE02120300000000202051" };
+    credit.bill.computed.payable = "-27.71";
+    const { container } = render(<BillView answer={credit} sources={SOURCES} />);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Gutschrift R-2027-000001");
+    expect(container.textContent).toContain("Wir zahlen Ihnen");
+    expect(container.textContent).toContain("IBAN-Endung 2051");
+    expect(container.textContent).not.toMatch(/Zu zahlen|fällig/);
+  });
+
+  it("shows a Gutschrift the generator has to pay as owed", () => {
+    const credit = answer("Stadtwerke", "Korrektur Einspeisung");
+    credit.title = "Gutschrift";
+    credit.bill.request.self_billing = { payee_iban: "DE02120300000000202051" };
+    const { container } = render(<BillView answer={credit} sources={SOURCES} />);
+    expect(container.textContent).toContain("Zu zahlen");
+    expect(container.textContent).toContain("fällig am 17.02.2027");
+    expect(container.textContent).not.toMatch(/Wir zahlen|Wir überweisen/);
   });
 
   it("titles a statement of charges not subject to VAT, without VAT lines", () => {
     const fee = answer("Stadtwerke", "Mahngebühr");
     const charge = fee.bill.request.charges[0];
     if (charge) charge.vat = { category: "out_of_scope" };
-    const { container } = render(
-      <BillView answer={fee} sources={{ pdf: "p", xml: "x", wasm: "w" }} />,
-    );
+    fee.title = "Aufstellung nicht steuerbarer Beträge";
+    const { container } = render(<BillView answer={fee} sources={SOURCES} />);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
       "Aufstellung nicht steuerbarer Beträge R-2027-000001",
     );
     expect(container.textContent).toContain("Nicht umsatzsteuerbar");
     expect(container.textContent).not.toContain("Umsatzsteuer18");
     expect(screen.queryByText("Rechnungsbetrag")).toBeNull();
+  });
+});
+
+/** Two days of the October clock change; texts a producer wrote are hostile on purpose. */
+const october: Explanation = {
+  quantity: "0.800",
+  unit: "KWH",
+  intervals: 3,
+  step_minutes: 60,
+  rule: MARKUP,
+  factors: [{ label: MARKUP, unit: "KWH" }],
+  correction: false,
+  changed: 3,
+  days: [
+    {
+      date: "2026-10-24",
+      label: "Sa, 24.10.2026",
+      quantity: "0.300",
+      intervals: [{ time: "23:00", value: "0.300", factors: ["1.000"] }],
+    },
+    {
+      date: "2026-10-25",
+      label: "So, 25.10.2026",
+      quantity: "0.500",
+      intervals: [
+        { time: "02:00 (2A)", value: "0.125", factors: ["0.250"] },
+        { time: "02:00 (2B)", value: "0.375", factors: ["0.750"] },
+      ],
+    },
+  ],
+  message: "0,8 kWh aus 3 Stunden.",
+};
+
+describe("the Herleitung", () => {
+  const measured = () => ({ ...answer("Stadtwerke", "Solarstrom"), evidence: ["c1"] });
+
+  it("shows the days as one choice and the chosen day's intervals, all text as text", async () => {
+    kontod({ "/e/c1": { document: {} } });
+    vi.mocked(explain).mockResolvedValue({ matches: true, message: "", explanation: october });
+    const { container } = render(<BillView answer={measured()} sources={SOURCES} />);
+    const button = screen.getByRole("button", { name: "Herleitung: Solarstrom" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    await screen.findByText("0,8 kWh aus 3 Stunden.");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const days = screen.getAllByRole("radio");
+    expect(days.map((d) => d.getAttribute("aria-label"))).toEqual([
+      "Sa, 24.10.2026: 0,300 kWh",
+      "So, 25.10.2026: 0,500 kWh",
+    ]);
+    expect(screen.queryByRole("rowheader", { name: "02:00 (2A)" })).toBeNull();
+    if (days[1]) fireEvent.click(days[1]);
+    expect(screen.getByRole("rowheader", { name: "02:00 (2A)" })).toBeTruthy();
+    expect(screen.getByRole("rowheader", { name: "02:00 (2B)" })).toBeTruthy();
+    expect(container.textContent).toContain(MARKUP);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("shows a correction as before and now, without a calendar for one day", async () => {
+    kontod({ "/e/c1": { document: {} } });
+    const corrected: Explanation = {
+      ...october,
+      correction: true,
+      factors: [],
+      days: [
+        {
+          date: "2026-10-25",
+          label: "So, 25.10.2026",
+          quantity: "-0.060",
+          intervals: [{ time: "14:45", value: "0.090", was: "0.150", factors: [] }],
+        },
+      ],
+    };
+    vi.mocked(explain).mockResolvedValue({ matches: true, message: "", explanation: corrected });
+    render(<BillView answer={measured()} sources={SOURCES} />);
+    fireEvent.click(screen.getByRole("button", { name: "Herleitung: Solarstrom" }));
+    const table = await screen.findByRole("table", { name: /−0,060 kWh/ });
+    expect(table.textContent).toContain("vorher (kWh)jetzt (kWh)");
+    expect(table.textContent).toContain("14:450,1500,090");
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("is part of „Rechnung nachrechnen“, which names the line whose values differ", async () => {
+    kontod({ "/e/c1": { document: {} } });
+    vi.mocked(recompute).mockResolvedValue({ matches: true, message: "Stimmt auf den Cent." });
+    vi.mocked(explain).mockResolvedValue({ matches: false, message: "Die Werte sind andere." });
+    render(<BillView answer={measured()} sources={SOURCES} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rechnung nachrechnen" }));
+    await screen.findByText(/Position „Solarstrom“: Die Werte sind andere\./);
+    cleanup();
+    vi.mocked(explain).mockResolvedValue({ matches: true, message: "", explanation: october });
+    render(<BillView answer={measured()} sources={SOURCES} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rechnung nachrechnen" }));
+    await screen.findByText(/Stimmt auf den Cent\. Die Einzelwerte hinter 1 Position/);
+  });
+
+  it("calls a line it could not load unchecked, not wrong", async () => {
+    kontod({});
+    vi.mocked(recompute).mockResolvedValue({ matches: true, message: "Stimmt auf den Cent." });
+    const { container } = render(<BillView answer={measured()} sources={SOURCES} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rechnung nachrechnen" }));
+    await screen.findByText(/Nicht vollständig nachgerechnet\. Die Einzelwerte zu „Solarstrom“/);
+    expect(container.textContent).not.toMatch(/[✓✗]|Nachgerechnet in Ihrem Browser/);
   });
 });
 

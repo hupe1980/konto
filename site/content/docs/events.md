@@ -1,6 +1,6 @@
 +++
 title = "Send events"
-description = "Engines send rated charges, sections, collection terms, products and order outcomes to one signed webhook: CloudEvents in structured mode, signed with Standard Webhooks, applied once."
+description = "Engines send rated charges, sections, collection terms, products and order outcomes to one webhook, signed with Standard Webhooks and applied once."
 weight = 76
 
 [extra]

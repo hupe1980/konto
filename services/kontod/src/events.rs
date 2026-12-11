@@ -46,7 +46,7 @@ fn db(error: &sqlx::Error) -> Problem {
 
 /// The sender whose key signed `body`, if the timestamp is within five minutes.
 fn signer<'a>(state: &'a AppState, headers: &HeaderMap, body: &[u8]) -> Option<&'a Sender> {
-    let now = state.now().unix_timestamp();
+    let now = state.transport();
     state
         .senders
         .iter()

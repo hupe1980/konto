@@ -77,7 +77,9 @@ pub fn document(bill: &Bill, context: &Context) -> Result<Value, Refusal> {
     doc.insert("profile".into(), json!(BILL));
     doc.insert(
         "kind".into(),
-        json!(if bill.out_of_scope() {
+        json!(if bill.self_billed() {
+            "self-billed"
+        } else if bill.out_of_scope() {
             "statement"
         } else {
             "invoice"
@@ -117,14 +119,6 @@ pub fn document(bill: &Bill, context: &Context) -> Result<Value, Refusal> {
     doc.insert("vat_groups".into(), Value::Array(vat_groups));
     if !payments.is_empty() {
         doc.insert("payments".into(), Value::Array(payments));
-    }
-    if r.self_billing.is_some() {
-        // `bill@1` has no kind for a Gutschrift yet: an invoice the creditor issued for the
-        // holder's supply, its amounts the creditor's.
-        doc.insert(
-            "extensions".into(),
-            json!({ "de.konto": { "self_billed": true } }),
-        );
     }
     doc.insert(
         "totals".into(),

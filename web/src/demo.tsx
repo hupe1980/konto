@@ -66,6 +66,7 @@ function Demo() {
           pdf: at("pdf", "rechnung.pdf"),
           xml: at("xml", "rechnung.xml"),
           wasm: at("wasm", "konto_wasm.wasm"),
+          evidence: (charge) => `evidence/${encodeURIComponent(charge)}.json`,
         }}
       />
     </main>

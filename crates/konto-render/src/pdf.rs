@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn addresses_meant_to_be_copied_stay_whole() {
         let mut shown = serde_json::json!({
-            "contact": "Fragen: service@stadtwerke-musterstadt.de",
+            "contact": "Fragen: service@stadtwerke-musterstadt.example",
             "digest": "d".repeat(64),
             "sections": [{ "title": "Y".repeat(30) }],
         });

@@ -1,6 +1,6 @@
 +++
 title = "Get started"
-description = "Run the sandbox with two household bills, check a bill in your browser, run the tests, and find your way into the crates and the service."
+description = "Run the konto sandbox with household and energy-community bills, check a bill in your browser and on the command line, and run the tests."
 weight = 10
 
 [extra]
@@ -14,7 +14,8 @@ This page runs konto on your machine in a few minutes.
 You need [Rust](https://rustup.rs) (the repository pins the toolchain), the
 [`just`](https://just.systems) command runner and Git. For the browser parts, add the
 `wasm32-unknown-unknown` target (`rust-toolchain.toml` installs it) and Node.js 26 or
-later. Docker is only needed to run the database tests on PostgreSQL.
+later. Docker is needed for the [demo](@/docs/demo.md) and the database tests on
+PostgreSQL. `just doctor` says what is missing.
 
 ```sh
 git clone https://github.com/hupe1980/konto
@@ -28,16 +29,19 @@ just portal
 ```
 
 The sandbox builds the recompute module, starts kontod with an in-memory database, seals
-a December and a January bill for the example household and a December fibre bill from a
-second company, invites the holder, and prints an invitation link, the second company's
-invitation code and a read-only token link:
+a December and a January bill for the example household, a December fibre bill from a
+second company and two months of an energy community, invites the holder, and prints an
+invitation link, the second company's invitation code and read-only token links:
 
 ```text
 konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser (GF-2000777, Dezember)
 
-  Als Kundin, mit Passkey:  http://localhost:8080/portal/#invitation=7K3M-Q2XW-…
+  Als Kundin:               http://localhost:8080/portal/#invitation=7K3M-Q2XW-…
   Dann „Konto eines weiteren Unternehmens hinzufügen“: 4HZD-…
   Als Kundenportal:         http://localhost:8080/portal/#token=token-of-portal&account=VK-1000123
+  Energiegemeinschaft, jede Viertelstunde hergeleitet:
+    Mitglied:               http://localhost:8080/portal/#token=token-of-portal&account=VK-4000101
+    Anlage (Gutschrift):    http://localhost:8080/portal/#token=token-of-portal&account=VK-4000100
 ```
 
 Open the first. Press **Zugang einrichten** and confirm with your fingerprint, face or
@@ -46,12 +50,14 @@ account shows what is open and by when, the January bill with what changed again
 December, and the Verlauf. On the bill, press **Rechnung nachrechnen**: your browser
 recomputes the bill with konto's own code and answers „Stimmt auf den Cent.“ Below,
 **Bezahlen** sets up a SEPA direct debit under the mandate text, **Rechnungen erhalten**
-switches between e-mail and post, and **Zugang teilen** issues a code for someone you trust. Sign out and back in: one tap, no
-name, no password. The second link reads kontod as an operator's backend does, with a
-read-only token.
+switches between e-mail and post, and **Zugang teilen** issues a code for someone you
+trust. Sign out and back in: one tap, no name, no password. The other links read kontod as
+an operator's backend does, with a read-only token. On the community member's bill, **Herleitung** follows a line to its
+[quarter hours](@/docs/evidence.md).
 
 The sandbox listens on 127.0.0.1 only and runs in memory, so its passkeys and invitation
-end with it. Its tokens are test tokens; never use them anywhere else.
+end with it. Its tokens are test tokens; never use them anywhere else. If port 8080 is taken,
+`KONTO_SANDBOX_PORT=8090 just portal` takes another.
 
 ## Check and render a bill
 
@@ -90,6 +96,7 @@ just portal-check   # the Kundenportal in Chromium against the sandbox, with axe
 | You want to | Read |
 |---|---|
 | understand what konto holds and what it leaves to the sector engines | [How konto works](@/docs/how-konto-works.md) |
+| run the container image with a demo community | [Demo and image](@/docs/demo.md) |
 | run kontod with your own configuration | [Run kontod](@/docs/kontod.md) |
 | send charges from your billing or rating system | [Deliver charges](@/docs/charge-inbox.md) |
 | give customers their account screen | [Kundenportal](@/docs/portal.md) |

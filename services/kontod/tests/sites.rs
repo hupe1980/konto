@@ -43,7 +43,7 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
     assert_eq!(first["replayed"], false);
     let one = first["site"]["id"].as_str().unwrap().to_owned();
     bind(&app, &site(ACCOUNT, "V-77/2", "51238696799")).await;
-    bind(&app, &site(OTHER, "V-77/9", "51238696800")).await;
+    bind(&app, &site(OTHER, "V-77/9", "51238696806")).await;
 
     // The same binding again is a replay, with the same id.
     let (status, again) = bind(&app, &site(ACCOUNT, "V-77/1", "51238696781")).await;
@@ -172,13 +172,13 @@ async fn a_site_belongs_to_one_account_at_a_time_on(url: &str) {
     newline["component"] = json!("V-77/\n5");
     let mut foreign = site(ACCOUNT, "V-77/5", "x");
     foreign["contract"] = json!("telco:vertrag/T-1");
-    let mut reserved = site(ACCOUNT, "V-77/5", "x");
-    reserved["extensions"] = json!({ "de.konto": { "site": "forged" } });
+    let mut unnamed = site(ACCOUNT, "V-77/5", "x");
+    unnamed["extensions"] = json!({ "Energy": { "site": "x" } });
     for (body, status, expected) in [
         (large, StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
         (newline, StatusCode::UNPROCESSABLE_ENTITY, "invalid_id"),
         (foreign, StatusCode::UNPROCESSABLE_ENTITY, "invalid_id"),
-        (reserved, StatusCode::UNPROCESSABLE_ENTITY, "invalid_text"),
+        (unnamed, StatusCode::UNPROCESSABLE_ENTITY, "invalid_text"),
     ] {
         let (got, problem) = bind(&app, &body).await;
         assert_eq!((got, kind(&problem)), (status, expected.to_owned()));
@@ -538,12 +538,7 @@ async fn a_lift_names_what_it_ends_and_lifts_each_site_once_on(url: &str) {
     let mut lifts: Vec<(Value, Value)> = resumes
         .iter()
         .flat_map(|o| o["items"].as_array().unwrap().iter())
-        .map(|i| {
-            (
-                i["site"]["component"].clone(),
-                i["extensions"]["de.konto"]["lifts"].clone(),
-            )
-        })
+        .map(|i| (i["site"]["component"].clone(), i["lifts"].clone()))
         .collect();
     lifts.sort_by_key(|(component, _)| component.to_string());
     assert_eq!(

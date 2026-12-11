@@ -1,11 +1,14 @@
 //! # konto-wasm
 //!
-//! Rechnung nachrechnen in the browser with the code that sealed the bill. Three exports,
-//! no generated glue:
+//! Rechnung nachrechnen in the browser with the code that sealed the bill. Four exports, no
+//! generated glue:
 //!
-//! 1. `input(len)` returns a buffer of `len` bytes; the page writes the bill JSON into it.
-//! 2. `recompute()` recomputes and returns the length of the answer.
-//! 3. `output()` returns the answer: `{"matches": bool, "message": "…", "verdict": …}`.
+//! 1. `input(len)` returns a buffer of `len` bytes; the page writes a JSON text into it.
+//! 2. `recompute()` recomputes the bill in it; `explain()` follows one line of a bill through
+//!    its evidence, given `{"bill": …, "charge": "…", "evidence": …}` with kontod's answer as
+//!    `evidence`. Both return the length of the answer.
+//! 3. `output()` returns the answer: `{"matches": bool, "message": "…"}` with the `verdict`,
+//!    or the `explanation` of a line that holds.
 //!
 //! The buffers are ordinary `Vec`s owned here; the only `unsafe` is naming the exports.
 
@@ -14,7 +17,9 @@
 
 use std::cell::RefCell;
 
-use konto_bill::{Bill, Verdict, recompute as recompute_bill};
+use konto_bill::{Bill, Evidence, Verdict, explain_line, recompute as recompute_bill};
+use konto_core::ChargeId;
+use serde::Deserialize;
 use serde_json::json;
 
 thread_local! {
@@ -43,7 +48,42 @@ pub fn answer(bill_json: &[u8]) -> String {
     .to_string()
 }
 
-/// A buffer of `len` bytes for the bill JSON.
+/// What `explain` is asked.
+#[derive(Deserialize)]
+struct Question {
+    bill: Bill,
+    charge: ChargeId,
+    evidence: Evidence,
+}
+
+/// One line of a bill followed through its evidence: days and intervals when everything
+/// holds, else why not.
+#[must_use]
+pub fn explanation(question_json: &[u8]) -> String {
+    match serde_json::from_slice::<Question>(question_json) {
+        Ok(q) => match explain_line(&q.bill, &q.charge, &q.evidence) {
+            Ok(e) => json!({ "matches": true, "message": e.message, "explanation": e }),
+            Err(r) => json!({ "matches": false, "message": r.message }),
+        },
+        Err(_) => json!({
+            "matches": false,
+            "message": "Der Nachweis ließ sich nicht lesen; bitte die Rechnung neu laden.",
+        }),
+    }
+    .to_string()
+}
+
+/// Answer what is in the input buffer; the length of the answer in the output buffer.
+fn respond(answer: fn(&[u8]) -> String) -> usize {
+    let text = INPUT.with(|buffer| answer(&buffer.borrow()));
+    OUTPUT.with(|out| {
+        let mut out = out.borrow_mut();
+        *out = text.into_bytes();
+        out.len()
+    })
+}
+
+/// A buffer of `len` bytes for the JSON text.
 #[expect(unsafe_code, reason = "the exported name is the WebAssembly interface")]
 #[unsafe(no_mangle)]
 pub extern "C" fn input(len: usize) -> *mut u8 {
@@ -59,15 +99,17 @@ pub extern "C" fn input(len: usize) -> *mut u8 {
 #[expect(unsafe_code, reason = "the exported name is the WebAssembly interface")]
 #[unsafe(no_mangle)]
 pub extern "C" fn recompute() -> usize {
-    let text = INPUT.with(|buffer| answer(&buffer.borrow()));
-    OUTPUT.with(|out| {
-        let mut out = out.borrow_mut();
-        *out = text.into_bytes();
-        out.len()
-    })
+    respond(answer)
 }
 
-/// The answer of the last `recompute`.
+/// Follow the line in the input buffer through its evidence; the length of the answer.
+#[expect(unsafe_code, reason = "the exported name is the WebAssembly interface")]
+#[unsafe(no_mangle)]
+pub extern "C" fn explain() -> usize {
+    respond(explanation)
+}
+
+/// The answer of the last `recompute` or `explain`.
 #[expect(unsafe_code, reason = "the exported name is the WebAssembly interface")]
 #[unsafe(no_mangle)]
 pub extern "C" fn output() -> *const u8 {
@@ -137,5 +179,37 @@ mod tests {
             assert_eq!(answer["matches"], false);
             assert!(answer["message"].as_str().unwrap().contains("nicht lesen"));
         }
+    }
+
+    fn cases() -> serde_json::Value {
+        serde_json::from_str(include_str!(
+            "../../../crates/konto-bill/tests/fixtures/evidence.json"
+        ))
+        .unwrap()
+    }
+
+    fn explained(case: &serde_json::Value) -> serde_json::Value {
+        serde_json::from_str(&explanation(&serde_json::to_vec(case).unwrap())).unwrap()
+    }
+
+    #[test]
+    fn a_line_is_followed_and_a_changed_value_is_named() {
+        let cases = cases();
+        let answer = explained(&cases["first"]);
+        assert_eq!(answer["matches"], true, "{answer}");
+        let day = &answer["explanation"]["days"][0];
+        assert_eq!(day["label"], "So, 25.10.2026");
+        assert_eq!(day["intervals"][13]["time"], "02:15 (2B)");
+        assert_eq!(answer["explanation"]["quantity"], "9.900");
+
+        let answer = explained(&cases["correction"]);
+        assert_eq!(answer["explanation"]["changed"], 1, "{answer}");
+
+        let mut forged = cases["first"].clone();
+        forged["evidence"]["document"]["trace"]["values"][3] = serde_json::json!("9");
+        let answer = explained(&forged);
+        assert_eq!(answer["matches"], false);
+        assert!(answer["message"].as_str().unwrap().contains("solar-10"));
+        assert_eq!(explained(&serde_json::json!({}))["matches"], false);
     }
 }

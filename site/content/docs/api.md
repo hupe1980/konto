@@ -10,7 +10,7 @@ topic = "Reference"
 kontod speaks JSON over HTTP. Every `/v1` route acts for the creditor of the bearer token,
 or of the signed-in customer's session, and admits only the roles listed: the
 [authorization policy](@/docs/security.md#who-may-do-what) decides every request. The machine-readable contract is
-[openapi.json](/openapi.json), also served by kontod at `GET /openapi.json`; a test keeps
+[openapi.json](https://hupe1980.github.io/konto/openapi.json), also served by kontod at `GET /openapi.json`; a test keeps
 it, and this page, equal to the router.
 
 ## Routes
@@ -20,10 +20,12 @@ it, and this page, equal to the router.
 | `GET /health` | none | liveness |
 | `GET /openapi.json` | none | the OpenAPI document |
 | `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT |
+| `PUT /v1/charges/{charge}/evidence` | producer, clerk | deliver the [evidence](@/docs/evidence.md) of a charge: accepted only under the digest the charge carries, when its intervals add up |
 | `POST /v1/events` | a configured sender (signature) | the umbrella's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
 | `POST /v1/bills/preview` | producer, clerk | preview an explicit bill request |
-| `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict |
+| `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict, its title and the charges that have evidence |
+| `GET /v1/bills/{number}/evidence/{charge}` | clerk, portal, customer | what the check of one line down to its intervals needs |
 | `GET /v1/bills/{number}/document` | clerk, portal, customer | the sealed bill as the umbrella's `bill@1` document |
 | `POST /v1/accounts/{account}/erasure` | clerk | erase the account's personal data that no law requires konto to keep; answers the `erasure@1` document and emits it to the operator and the engines |
 | `GET /v1/erasures/{id}` | clerk | an erasure and the engines' confirmations |
@@ -89,6 +91,9 @@ it, and this page, equal to the router.
 | `POST /v1/me/delegations` | customer (holder) | share an account read-only until a date |
 | `DELETE /v1/me/delegations/{id}` | customer (holder) | revoke a delegation |
 
+In [development mode](@/docs/demo.md#the-clock) only, `/api/v1/dev/clock` reads and sets the
+business clock; these routes are not part of the contract.
+
 A `customer` is a session from [customer sign-in](@/docs/sign-in.md): it reaches only the
 accounts of its current grants, and its calls that change something must come from the
 sign-in origin. A session with accounts at [several companies](@/docs/several-creditors.md)
@@ -106,7 +111,7 @@ names one with `?creditor=` on account and bill routes.
   remembered 30 days; a server error forgets it, so the request can be sent again.
 - Money is a decimal string (`"27.71"`); a JSON number for money is refused.
 - Dates are `YYYY-MM-DD`; periods are half-open (`end` is the first day after).
-- The request body is at most 16 MiB.
+- The request body is at most 16 MiB, an evidence document 4 MiB.
 
 ## Errors
 

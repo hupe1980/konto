@@ -17,7 +17,7 @@
   {%- set canonical = config.base_url ~ "/" -%}
 {%- endif -%}
 {%- if page_title == config.title -%}
-  {%- set display_title = "konto — the customer account for multi-utilities" -%}
+  {%- set display_title = "konto: open-source billing and customer accounts for multi-utilities" -%}
 {%- else -%}
   {%- set display_title = page_title ~ " · konto" -%}
 {%- endif -%}
@@ -114,7 +114,7 @@
       <a href="https://hupe1980.github.io/open-utility-stack/">Open Utility Stack</a>
       <a href="{{ config.extra.repository }}/issues" rel="noopener">Issues</a>
     </nav>
-    <p class="fine">konto is unreleased and changes without notice. The examples use invented people, addresses and accounts.</p>
+    <p class="fine">konto is experimental: APIs can change between 0.x releases. The examples use invented people, addresses and accounts.</p>
   </div>
 </footer>
 

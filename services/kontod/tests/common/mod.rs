@@ -13,6 +13,7 @@ use kontod::{AppState, Config, Store, app};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+pub mod community;
 pub mod idp;
 
 pub const A: &str = "stadtwerke-musterstadt";

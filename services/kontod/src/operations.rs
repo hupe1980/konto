@@ -23,6 +23,9 @@ pub struct Ops {
 /// Events every push subscriber has received are kept this long for the feed's readers.
 pub const KEEP: i64 = 30 * 24 * 3_600;
 
+// A reader that was away for a week must find every event it missed.
+const _: () = assert!(KEEP >= 7 * 24 * 3_600);
+
 impl Ops {
     /// Start delivering to the configured subscribers and pruning what all of them received
     /// and is older than [`KEEP`]; the operations listener's state.
@@ -33,7 +36,7 @@ impl Ops {
     pub async fn start(state: &AppState) -> Result<Self, sqlx::Error> {
         let clock = {
             let state = state.clone();
-            Arc::new(move || state.now().unix_timestamp())
+            Arc::new(move || state.transport())
         };
         let delivery = Delivery::new(
             state.store.pool().clone(),
@@ -46,7 +49,7 @@ impl Ops {
         let pruning = state.clone();
         tokio::spawn(async move {
             loop {
-                let before = pruning.now().unix_timestamp() - KEEP;
+                let before = pruning.transport() - KEEP;
                 if let Err(e) = outbox::prune(pruning.store.pool(), before).await {
                     eprintln!("kontod: pruning the outbox: {e}");
                 }

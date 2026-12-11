@@ -1,5 +1,6 @@
 // The portal in a real Chromium against the sandbox (Playwright + axe): the read-only token
-// mode, „Rechnung nachrechnen“ under the sandbox's CSP and its fallback, then a customer who
+// mode, „Rechnung nachrechnen“ under the sandbox's CSP and its fallback, a community
+// member's bill followed to its quarter hours on a desktop and a phone, then a customer who
 // sets up a passkey from an invitation link (a virtual authenticator as the phone), shares
 // and revokes, signs out and in, grants a mandate, confirms with the passkey again, adds the
 // second company and opens its bill; every server text stays text. Then a customer with the
@@ -60,9 +61,93 @@ try {
   assert.match(await page.locator("[aria-live=polite]").innerText(), /^✓ /);
   await accessible(page, "the read-only account");
 
+  // ── A member of the energy community: every quarter hour behind its bill. ──
+  await page.goto("about:blank");
+  await page.goto(`${portal}#token=${TOKEN}&account=VK-4000101`);
+  await page.getByRole("heading", { level: 2, name: "Ihr Konto VK-4000101" }).waitFor();
+  await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
+  await page.getByText(/Die Einzelwerte hinter 3 Positionen ergeben/).waitFor();
+  await page.getByText(/Abschlag November 2026, gezahlt am 15\.11\.2026, darin 7,18/).waitFor();
+  // A correction shows its three quarter hours, before and now.
+  await page.getByRole("button", { name: /^Herleitung: Korrektur .*Gemeinschaft/ }).click();
+  const changed = page.getByRole("table", { name: /Mo, 12\.10\.2026/ });
+  await changed.waitFor();
+  assert.equal(await changed.getByRole("row").count(), 4, "a head and three quarter hours");
+  assert.match(await changed.innerText(), /vorher[\s\S]*jetzt[\s\S]*12:00/);
+  // A month is a calendar; the arrow keys walk through its days.
+  await page.getByRole("button", { name: "Herleitung: Solarstrom aus der Gemeinschaft" }).click();
+  const days = page.getByRole("radio");
+  await days.first().waitFor();
+  assert.equal(await days.count(), 30);
+  await days.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("table", { name: /Mo, 02\.11\.2026/ }).waitFor();
+  await accessible(page, "the Herleitung");
+  if (process.env.KONTO_SHOT)
+    await page.screenshot({ path: `${process.env.KONTO_SHOT}.member.png`, fullPage: true });
+
+  // October's bill has the day with 25 hours, and fits a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const october = (await (
+    await fetch(`${base}/v1/bills/E-2026-000001`, { headers: { Authorization: `Bearer ${TOKEN}` } })
+  ).json()) as { bill: unknown };
+  assert.ok(october.bill, "October's bill");
+  await page.getByRole("button", { name: "E-2026-000001" }).first().click();
+  await page.getByRole("heading", { level: 2, name: "Rechnung E-2026-000001" }).waitFor();
+  await page.getByRole("button", { name: "Herleitung: Solarstrom aus der Gemeinschaft" }).click();
+  await page.getByRole("radio", { name: /^So, 25\.10\.2026/ }).check();
+  const long = page.getByRole("table", { name: /So, 25\.10\.2026/ });
+  await long.waitFor();
+  assert.equal(await long.getByRole("row").count(), 101, "a head and 100 quarter hours");
+  assert.match(await long.innerText(), /02:45 \(2A\)[\s\S]*02:00 \(2B\)/);
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...document.querySelectorAll("main *")]
+        .filter((e) => !e.closest("section[tabindex]") && e.getBoundingClientRect().right > 391)
+        .map((e) => `${e.tagName}.${e.className}`),
+    ),
+    [],
+    "nothing wider than the phone",
+  );
+  await accessible(page, "the Herleitung on a phone");
+  if (process.env.KONTO_SHOT)
+    await page.screenshot({ path: `${process.env.KONTO_SHOT}.phone.png`, fullPage: true });
+
+  // A value changed on the way is named with its line.
+  await page.route("**/evidence/gemeinschaft*", async (route) => {
+    const response = await route.fetch();
+    const evidence = (await response.json()) as {
+      document: { trace: { values: string[] } };
+    };
+    evidence.document.trace.values[50] = "9";
+    await route.fulfill({ response, json: evidence });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
+  await page
+    .getByText(/Position „.*Solarstrom aus der Gemeinschaft“: .*nicht der Nachweis/)
+    .waitFor();
+  await page.unrouteAll();
+
+  // The plant sees its Gutschrift from its own side.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("about:blank");
+  await page.goto(`${portal}#token=${TOKEN}&account=VK-4000100`);
+  await page.getByRole("heading", { level: 2, name: "Gutschrift G-2026-000002" }).waitFor();
+  const plant = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  assert.match(plant, /Letzte Gutschrift 124,44 €.*Der Gutschriftsbetrag ist um .* niedriger/);
+  assert.match(plant, /Korrigiert Gutschrift G-2026-000001.*Wir zahlen Ihnen 124,44 €/);
+  assert.match(plant, /Strom an die Gemeinschaft 01\.11\.2026 – 30\.11\.2026 Herleitung 52,66 €/);
+  await page.getByRole("button", { name: "Gutschrift nachrechnen" }).click();
+  await page.getByText(/Die Einzelwerte hinter 4 Positionen ergeben/).waitFor();
+  await accessible(page, "the Gutschrift");
+  if (process.env.KONTO_SHOT)
+    await page.screenshot({ path: `${process.env.KONTO_SHOT}.plant.png`, fullPage: true });
+
   // Without the module the page says so and shows konto's own verdict.
   await page.route("**/konto_wasm.wasm", (route) => route.fulfill({ status: 404, body: "" }));
-  await page.reload();
+  await page.goto("about:blank");
+  await page.goto(`${portal}#token=${TOKEN}&account=VK-1000123`);
   await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
   await page
     .getByText(/nicht verfügbar\. konto hat nachgerechnet: Stimmt auf den Cent\./)
@@ -292,7 +377,7 @@ try {
   const real = errors.filter((e) => !/status of (401|403)/.test(e));
   assert.deepEqual(real, [], "no console error, so no CSP violation either");
   process.stdout.write(
-    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, demo, axe\n",
+    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, a community bill down to the quarter hour, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, demo, axe\n",
   );
 } finally {
   await browser.close();

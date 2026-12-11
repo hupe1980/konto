@@ -1,5 +1,5 @@
 // The account screen: what is open, the last bill and what changed, then the Verlauf.
-import { formatDate, prose } from "./format.ts";
+import { formatDate, negate, prose } from "./format.ts";
 import type { Loaded } from "./load.ts";
 import type { Entry, Overview } from "./types.ts";
 import { Button, Card, Failure, Figure, Label, Loading, Money } from "./ui.tsx";
@@ -16,6 +16,7 @@ export function Account({
   const o = overview.data;
   const owed = Number(o.open.amount) > 0;
   const bill = o.last_bill;
+  const credited = bill?.title_de === "Gutschrift";
   return (
     <section className="grid gap-5" aria-labelledby="account-title">
       <h2 id="account-title" className="text-title1 font-semibold">
@@ -33,15 +34,17 @@ export function Account({
         </Card>
         {bill && (
           <Card>
-            <Label>{bill.title_de === "Rechnung" ? "Letzte Rechnung" : bill.title_de}</Label>
+            <Label>
+              {bill.title_de.startsWith("Aufstellung") ? bill.title_de : `Letzte ${bill.title_de}`}
+            </Label>
             <Figure>
-              <Money value={bill.gross} />
+              <Money value={credited ? negate(bill.gross) : bill.gross} />
             </Figure>
             <p>
               {bill.number} vom {formatDate(bill.issue_date)}
             </p>
             <Button variant="link" onClick={() => onOpen(bill.number)}>
-              {bill.title_de === "Rechnung" ? "Rechnung ansehen" : "Aufstellung ansehen"}
+              {bill.title_de.split(" ")[0]} ansehen
             </Button>
           </Card>
         )}

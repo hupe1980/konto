@@ -38,3 +38,26 @@ export function isoDay(days: number): string {
   d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+const UNITS: Record<string, string> = { KWH: "kWh", MTQ: "m³", HUR: "h", MIN: "min" };
+
+/** The reader's name of a UN/ECE unit. */
+export const unitLabel = (code: string): string => UNITS[code] ?? code;
+
+const QUANTITIES = new Map<number, Intl.NumberFormat>();
+
+/** `-0.0125` → `−0,0125`: every decimal kept, or rounded to `digits`. `format` reads the
+ * string itself, so no digit passes through a float. */
+export function formatQuantity(value: string, digits?: number): string {
+  const places = digits ?? value.split(".")[1]?.length ?? 0;
+  let format = QUANTITIES.get(places);
+  if (!format) {
+    format = new Intl.NumberFormat("de-DE", {
+      minimumFractionDigits: places,
+      maximumFractionDigits: places,
+      signDisplay: "negative", // no „−0“
+    });
+    QUANTITIES.set(places, format);
+  }
+  return format.format(value as `${number}`).replace("-", "−");
+}

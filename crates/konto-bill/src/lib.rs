@@ -33,6 +33,7 @@ mod assemble;
 mod bill;
 mod charge;
 mod compose;
+mod evidence;
 mod party;
 mod request;
 mod variance;
@@ -42,6 +43,10 @@ pub use assemble::assemble;
 pub use bill::{Bill, BillStatus, InvoiceNumber, SEAL, confirm_seal, preview, review_seal, seal};
 pub use charge::{Charge, ChargeAmount, Exemption, Fact, PaymentReceived, Section, VatTreatment};
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
+pub use evidence::{
+    Corrected, DayTrace, Evidence, Explanation, Factor, FactorHead, Interval, MAX_FACTORS,
+    MAX_INTERVALS, MAX_RULE, Trace, explain, explain_line,
+};
 pub use konto_core::TextBlock;
 pub use party::{Address, Buyer, Contact, SelfBilling, Seller};
 pub use request::{

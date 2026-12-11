@@ -49,7 +49,7 @@ fn amount_and_due_date_come_first_then_the_sections_in_order() {
         page.contains("Umsatzsteuer 19 % auf 145,76\u{a0}€")
             && page.contains("Umsatzsteuer 7 % auf 13,33\u{a0}€")
     );
-    assert!(page.contains("Bereits gezahlt (Abschläge)") && page.contains("−160,00\u{a0}€"));
+    assert_eq!(page.matches("−80,00\u{a0}€").count(), 2, "each instalment");
     assert!(
         page.contains(&bill.digest.to_string()),
         "the digest to recompute"

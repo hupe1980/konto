@@ -3,6 +3,37 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.8.0
+
+A billed quantity explains itself down to the quarter hour, and kontod comes as an image
+with the Kundenportal and a demo community.
+
+- **Evidence:** a producer delivers the document behind a charge's
+  `rating_evidence_digest` (`PUT /v1/charges/{id}/evidence`); konto accepts only the document
+  under that digest, without a gap and adding up exactly. `GET
+  /v1/bills/{number}/evidence/{charge}` serves it as the bill is read. The Kundenportal's
+  „Herleitung“ shows the rule, the days and their quarter hours, a correction before and now;
+  the browser, `konto check --evidence` and `konto_bill::explain_line` check it against the
+  sealed bill. Erasing an account deletes it.
+- **Gutschrift:** shown from the generator's side everywhere, with its own wording in the
+  comparison of two bills. It deducts no payment (`foreign_input`), and one whose corrections
+  exceed the supply says „Zu zahlen“.
+- **Instalments:** a payment may state the VAT in it (`tax`); the final invoice lists every
+  instalment with its day and tax in HTML, PDF and the e-invoice, and each tax once.
+- **kontod serves the Kundenportal** at `/portal/` when `KONTO_PORTAL` names its directory.
+- **Image and demo:** a container image with both, published with SBOM and provenance;
+  `kontod healthcheck`; `just demo` runs an energy community's two months on PostgreSQL;
+  `just doctor` checks the tools.
+- **Simulated clock:** `KONTO_ENVIRONMENT=development` and `KONTO_CLOCK=simulated:…`, moved
+  over `/api/v1/dev/clock`. Webhook signatures, event delivery and provider tokens stay on
+  real time.
+- **Demo data:** addresses end in `.example`, market locations have a right check digit.
+- **Breaking:** `order@1` items carry `lifts` and `bill@1` says `kind: "self-billed"`; the
+  copies in `extensions["de.konto"]` are gone. `PaymentReceived` gains `tax`, `Variance`
+  gains `self_billed`, and an invoice is not compared with a Gutschrift. In `konto-service`,
+  `Outgoing` gains `written` and `outbox::append` loses its time. The schema baseline gained
+  the `evidence` table: a 0.7 database is recreated.
+
 ## 0.7.0
 
 konto's facts become events other systems build on, and the shell kontod runs on is

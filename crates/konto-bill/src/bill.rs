@@ -1,6 +1,7 @@
 //! Sealing and previewing, the bill digest, and review-then-confirm for sealing.
 
 use core::fmt;
+use std::borrow::Cow;
 
 use konto_core::{
     Canon, Confirmation, Current, Digest, Read, Refusal, RefusalKind, Review, ReviewId, ReviewKey,
@@ -8,6 +9,7 @@ use konto_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::charge::ChargeAmount;
 use crate::compose::{Computed, compose};
 use crate::request::BillRequest;
 
@@ -91,6 +93,35 @@ impl Bill {
     pub const fn self_billed(&self) -> bool {
         self.request.self_billing.is_some()
     }
+
+    /// The bill with the signs its reader expects. A Gutschrift is booked as what the creditor
+    /// owes, so its amounts are negative; its reader, the generator, sees what they receive.
+    /// The digest stays the sealed bill's, so only the original recomputes.
+    #[must_use]
+    pub fn as_read(&self) -> Cow<'_, Self> {
+        if !self.self_billed() {
+            return Cow::Borrowed(self);
+        }
+        let mut request = self.request.clone();
+        for charge in &mut request.charges {
+            match &mut charge.amount {
+                ChargeAmount::Metered { quantity, .. } => *quantity = turned(*quantity),
+                ChargeAmount::Fixed { net } => *net = turned(*net),
+            }
+        }
+        compose(&request).map_or(Cow::Borrowed(self), |computed| {
+            Cow::Owned(Self {
+                request,
+                computed,
+                ..self.clone()
+            })
+        })
+    }
+}
+
+/// The value with its sign turned; zero has none, so it never reads „−0“.
+pub(crate) fn turned(value: rust_decimal::Decimal) -> rust_decimal::Decimal {
+    if value.is_zero() { value.abs() } else { -value }
 }
 
 fn encode_request(c: &mut Canon, request: &BillRequest) {
@@ -347,5 +378,19 @@ pub fn confirm_seal(
     match confirm(key, review, &current, already_used) {
         Confirmation::Accepted => bill.map_err(|_| Confirmation::Stale),
         other => Err(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::turned;
+
+    #[test]
+    fn a_turned_zero_has_no_sign() {
+        let shown = |v: &str| turned(v.parse().unwrap()).to_string();
+        assert_eq!(
+            [shown("0.000"), shown("-0.000"), shown("-0.125")],
+            ["0.000", "0.000", "0.125"]
+        );
     }
 }

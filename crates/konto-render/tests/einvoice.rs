@@ -52,6 +52,48 @@ fn the_household_is_valid_xrechnung_in_both_syntaxes() {
     }
 }
 
+/// The final bill names every instalment it deducts, with the tax its invoice stated.
+#[test]
+fn every_instalment_is_named_in_the_note_and_on_the_page() {
+    let mut r = household();
+    r.payments[0].tax = Some("12.77".parse().unwrap());
+    let bill = sealed(&r);
+    let page = konto_render::html(&bill, None);
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let back = read_back(&xrechnung(&bill, syntax).unwrap());
+        assert_eq!(back.notes.len(), 1, "{syntax:?}");
+        let note = back.notes[0].note.as_deref().unwrap();
+        assert!(
+            note.contains("darin 12,77\u{a0}€ Umsatzsteuer: 80,00 €"),
+            "{note}"
+        );
+        assert_eq!(note.matches(": 80,00 €").count(), 2, "{note}");
+        assert!(en16931::profiles::XRECHNUNG.validate(&back).is_valid());
+    }
+    assert!(page.contains("darin 12,77\u{a0}€ Umsatzsteuer"));
+    let sum: Decimal = r.payments.iter().map(|p| p.amount).sum();
+    assert_eq!(sum, bill.computed.prepaid);
+
+    for tax in ["-0.01", "80.00"] {
+        r.payments[0].tax = Some(tax.parse().unwrap());
+        let refusal = konto_bill::preview(&r).unwrap_err();
+        assert_eq!(
+            refusal.kind,
+            konto_core::RefusalKind::InvalidAmount,
+            "{tax}"
+        );
+    }
+    let mut part = r.payments[1].clone();
+    part.tax = Some("12.77".parse().unwrap());
+    let half = part.clone().part("40.00".parse().unwrap());
+    assert_eq!(half.tax.unwrap().to_string(), "6.39");
+    assert_ne!(
+        part.revision(),
+        r.payments[1].revision(),
+        "the tax is digested"
+    );
+}
+
 #[test]
 fn without_a_mandate_it_is_a_credit_transfer_and_previews_are_no_invoices() {
     let mut r = household();
@@ -267,6 +309,43 @@ fn a_gutschrift_is_the_generators_invoice_paid_to_its_account() {
             .unwrap()
             .contains("Gutschrift im Sinne des § 14 Abs. 2 Satz 5 UStG")
     );
+}
+
+/// Corrections took back more than the generator supplied: it pays like on an invoice.
+#[test]
+fn a_gutschrift_below_zero_is_paid_by_the_generator() {
+    let mut r = gutschrift();
+    for charge in &mut r.charges {
+        match &mut charge.amount {
+            ChargeAmount::Metered { quantity, .. } => *quantity = -*quantity,
+            ChargeAmount::Fixed { net } => *net = -*net,
+        }
+    }
+    r.buyer.mandate = None;
+    let bill = sealed(&r);
+    assert!(bill.computed.payable > Decimal::ZERO);
+    let owed = konto_core::format_eur(bill.computed.payable);
+    let page = konto_render::html(&bill, None).replace('\u{a0}', " ");
+    let text = konto_render::pdf_text(&bill)
+        .unwrap()
+        .replace('\u{a0}', " ");
+    for shown in [&page, &text] {
+        assert!(shown.contains("Zu zahlen") && shown.contains(&owed));
+        assert!(shown.contains("Bitte überweisen Sie bis"));
+        assert!(!shown.contains("Wir zahlen Ihnen") && !shown.contains("Wir überweisen"));
+    }
+    assert!(konto_render::girocode(&bill).is_some());
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        xrechnung(&bill, syntax).unwrap();
+    }
+}
+
+#[test]
+fn a_gutschrift_deducts_no_payment() {
+    let mut r = gutschrift();
+    r.payments = household().payments;
+    let refused = konto_bill::preview(&r).unwrap_err();
+    assert_eq!(refused.kind, konto_core::RefusalKind::ForeignInput);
 }
 
 #[test]

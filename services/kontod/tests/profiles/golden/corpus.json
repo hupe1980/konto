@@ -1,14 +1,13 @@
 {
   "about": "Golden bills: each case's inputs, where they come from, and the bill@1 digest every document must produce. The umbrella's inputs are its contract examples at the commit below; an engine adds a case with its own inputs and source.",
-  "umbrella": "4bf91e8",
-  "catalogue": "sha256:29910f2fa36bb69a2f419edfead0be64622d9ae4b4153b5d261c1a0787555e23",
+  "umbrella": "3c0fcb3",
   "account": "VK-1000123",
   "creditor": "stadtwerke-musterstadt",
   "zone": "Europe/Berlin",
   "cases": [
     {
       "name": "household",
-      "source": "konto: the household fixture (power, fibre, water, a correction, two Abschläge); the umbrella's bill@1 example, with the kind konto sets on every bill (the example and the catalogue's digest, under catalogue above, carry no kind)",
+      "source": "konto: the household fixture (power, fibre, water, a correction, two Abschläge); the umbrella's bill@1 example, whose digest its catalogue records",
       "documents": [
         { "number": { "series": "R-2027", "sequence": 1 }, "digest": "sha256:d14201e45cfc0b56d29f8542d3df56a333f8355435a90ae414eb18c5d5ff5890" }
       ]

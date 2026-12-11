@@ -91,6 +91,7 @@ pub fn payment(id: &str, amount: Decimal) -> PaymentReceived {
         date: day::parse("2027-01-02").unwrap(),
         description: "Abschlag".into(),
         amount,
+        tax: None,
     }
 }
 

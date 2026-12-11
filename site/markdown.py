@@ -1,5 +1,5 @@
-"""Write llms.txt and a Markdown copy of every guide into site/static, for agents and readers
-who want the text without the page. Standard library only; run from the repository root."""
+"""Write llms.txt, llms-full.txt and a Markdown copy of every guide into site/static, for
+agents and readers who want the text without the page. Standard library only; run from the repository root."""
 
 import re
 import tomllib
@@ -29,8 +29,8 @@ def main():
         if path.name == "_index.md":
             continue
         front, body = split(path)
-        guides.append((front, path.stem))
         copy = f"# {front['title']}\n\n> {front['description']}\n\n{plain_links(body)}\n"
+        guides.append((front, path.stem, copy))
         (OUT / "docs").mkdir(parents=True, exist_ok=True)
         (OUT / "docs" / path.name).write_text(copy)
 
@@ -40,16 +40,20 @@ def main():
         "",
         f"> {CONFIG['description']}",
         "",
-        "Every guide is also available as Markdown at the address below.",
+        "Every guide is also available as Markdown at the address below; all of them in one "
+        "file: [llms-full.txt](llms-full.txt).",
         "",
     ]
+    full = []
     for topic in topics:
         lines += [f"## {topic}", ""]
-        for front, slug in sorted((g for g in guides if g[0]["extra"]["topic"] == topic), key=lambda g: g[0]["weight"]):
+        for front, slug, copy in sorted((g for g in guides if g[0]["extra"]["topic"] == topic), key=lambda g: g[0]["weight"]):
             lines.append(f"- [{front['title']}](docs/{slug}.md): {front['description']}")
+            full.append(copy)
         lines.append("")
     lines += ["## Optional", "", "- [OpenAPI document](openapi.json): every kontod route and its roles", ""]
     (OUT / "llms.txt").write_text("\n".join(lines))
+    (OUT / "llms-full.txt").write_text("\n".join(full))
 
 
 if __name__ == "__main__":

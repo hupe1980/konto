@@ -44,9 +44,9 @@ A bill's digest is the Open Utility Stack's: SHA-256 over the RFC 8785 (JSON
 Canonicalization Scheme) form of the bill as a `bill@1` document, written `sha256:<hex>`.
 Anyone recomputes it with a JCS library and no konto code. kontod serves the document at
 `GET /v1/bills/{number}/document`, names its digest in `GET /v1/bills/{number}`, and the
-portal shows it as the Prüfsumme. The document says whether it is an `invoice` or a
-`statement` of charges not subject to VAT (`kind`), and names the bills it corrects
-(`preceding`). The household bill in `crates/konto-bill/tests/fixtures/household.json` is
+portal shows it as the Prüfsumme. Its `kind` says whether it is an `invoice`, `self-billed`
+(a Gutschrift) or a `statement` of charges not subject to VAT, and `preceding` names the
+bills it corrects. The household bill in `crates/konto-bill/tests/fixtures/household.json` is
 the umbrella's `bill@1` example; its digest is
 `sha256:d14201e45cfc0b56d29f8542d3df56a333f8355435a90ae414eb18c5d5ff5890`.
 
@@ -79,6 +79,10 @@ line, VAT group by VAT group, total by total and finally the digest. It answers
 Abweichung bei Zeile strom-2027-01-arbeit: angegeben 1,00 €, nachgerechnet 97,47 €.
 ```
 
+Behind a measured quantity there can be [evidence](@/docs/evidence.md): the values of every
+quarter hour, under the digest the sealed bill covers, so the check goes on from the line to
+the interval.
+
 The same function runs in kontod (`GET /v1/bills/{number}` returns its verdict), in the
 Rust crate, and in the browser as WebAssembly
 ([Recompute in the browser](@/docs/browser-recompute.md)). Try it on the
@@ -105,6 +109,9 @@ their two largest effects:
 Der Rechnungsbetrag ist um 22,54 € höher als die Rechnung R-2027-000001.
 Strom +18,94 € netto (Zeitraum +9,36 €, Preis +6,46 €).
 ```
+
+On a Gutschrift the sentence speaks of the Gutschriftsbetrag and shows the amounts as the
+generator receives them.
 
 Bills of different period lengths or with other sections are not compared; the account
 screen then simply shows no sentence.

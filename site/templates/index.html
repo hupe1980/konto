@@ -5,19 +5,29 @@
 {% block head %}
 {% endblock %}
 
-{% block structured_data %}{
+{% block structured_data %}[{
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
   "name": "konto",
   "description": "{{ config.description }}",
   "url": "{{ config.base_url }}/",
   "codeRepository": "{{ config.extra.repository }}",
-  "programmingLanguage": ["Rust", "JavaScript"],
+  "programmingLanguage": ["Rust", "TypeScript"],
   "runtimePlatform": "Rust {{ config.extra.msrv }}",
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
   "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
-}{% endblock %}
+}, {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "What is konto?", "acceptedAnswer": {"@type": "Answer", "text": "konto is an open-source customer account for German multi-utilities. It keeps one account, one bill, one ledger and one SEPA mandate per customer across electricity, gas, water, broadband and charging, and produces XRechnung and ZUGFeRD invoices."}},
+    {"@type": "Question", "name": "How does konto differ from a billing engine?", "acceptedAnswer": {"@type": "Answer", "text": "A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff."}},
+    {"@type": "Question", "name": "Can a customer check a konto bill?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them."}},
+    {"@type": "Question", "name": "Which e-invoice formats does konto write?", "acceptedAnswer": {"@type": "Answer", "text": "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."}},
+    {"@type": "Question", "name": "Is konto ready for production?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0."}}
+  ]
+}]{% endblock %}
 
 {% block content %}
 <section class="cover">
@@ -26,7 +36,7 @@
       <p class="kicker">Open source · Rust · for German multi-utilities</p>
       <p class="status-note"><strong>Experimental</strong> · pre-1.0 · APIs can change between releases</p>
       <h1>One account. One bill. Right to the cent.</h1>
-      <p class="intro">konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too. kontod is the reference implementation: run it as it is, or build your own service on the published crates.</p>
+      <p class="intro">konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too. kontod is the reference implementation: run it as it is, or build your own service on its crates.</p>
       <div class="cta">
         <a class="btn primary" href="#demo">Check a live bill</a>
         <a class="btn ghost" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
@@ -58,7 +68,7 @@
   <div class="demo-text">
     <h2 id="demo-title">A bill that proves itself</h2>
     <p>This is a real sealed bill, shown by the bill screen of konto's Kundenportal. Press <strong lang="de">Rechnung nachrechnen</strong>: your browser recomputes every line, VAT group and total with the same Rust code that sealed it, compiled to WebAssembly. No server is asked.</p>
-    <p>Then press <strong>Change one amount</strong>, as a forger would, and recompute again.</p>
+    <p>Open <strong lang="de">Herleitung</strong> under the Arbeitspreis to follow its 312,4&nbsp;kWh to each day and quarter hour. Then press <strong>Change one amount</strong>, as a forger would, and recompute again.</p>
     <p class="demo-more">Download the same bill as <a href="{{ get_url(path='demo/rechnung.pdf') | safe }}">PDF with the e-invoice embedded</a> or as <a href="{{ get_url(path='demo/rechnung.xml') | safe }}">XRechnung</a>, then read <a href="{{ get_url(path='@/docs/bill.md') | safe }}">how the bill proves itself</a>.</p>
   </div>
   <iframe class="demo-bill" src="{{ get_url(path='demo/demo.html') | safe }}" title="Example bill" loading="lazy"></iframe>
@@ -75,8 +85,8 @@
     </article>
     <article>
       <h3>Bills that recompute</h3>
-      <p>A SHA-256 digest over a published canonical encoding, and a recompute that names the first line that differs. „Was hat sich geändert?“ explains every change in euros.</p>
-      <a href="{{ get_url(path='@/docs/bill.md') | safe }}">The bill</a>
+      <p>A SHA-256 digest over a published canonical encoding, a recompute that names the first line that differs, and every measured quantity followed to its quarter hours. „Was hat sich geändert?“ explains every change in euros.</p>
+      <a href="{{ get_url(path='@/docs/bill.md') | safe }}">The bill</a> · <a href="{{ get_url(path='@/docs/evidence.md') | safe }}">Down to the quarter hour</a>
     </article>
     <article>
       <h3>Legal e-invoices</h3>
@@ -114,7 +124,7 @@
 <section class="dev wrap" aria-labelledby="dev-title">
   <div>
     <h2 id="dev-title">Run it in one command</h2>
-    <p>The sandbox starts kontod in memory with two household bills and serves the account screen on your machine.</p>
+    <p>The sandbox starts kontod in memory with two household bills and an energy community, and serves the account screen on your machine. With Docker, <code>just demo</code> runs the image on PostgreSQL.</p>
     <pre><code>git clone {{ config.extra.repository }}
 cd konto
 just portal   # → http://localhost:8080/portal/</code></pre>
@@ -132,6 +142,16 @@ let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, e-invoice inside</co
     <a class="btn ghost" href="{{ get_url(path='@/docs/rust.md') | safe }}">Use the Rust crates</a>
     <a class="btn ghost" href="{{ get_url(path='@/docs/build-a-service.md') | safe }}">Build your own service</a>
   </div>
+</section>
+<section class="faq wrap" aria-labelledby="faq-title">
+  <h2 id="faq-title">Questions and answers</h2>
+  <dl>
+    <div><dt>What is konto?</dt><dd>konto is an open-source customer account for German multi-utilities. It keeps one account, one bill, one ledger and one SEPA mandate per customer across electricity, gas, water, broadband and charging, and produces XRechnung and ZUGFeRD invoices.</dd></div>
+    <div><dt>How does konto differ from a billing engine?</dt><dd>A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff.</dd></div>
+    <div><dt>Can a customer check a konto bill?</dt><dd>Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them.</dd></div>
+    <div><dt>Which e-invoice formats does konto write?</dt><dd>XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing).</dd></div>
+    <div><dt>Is konto ready for production?</dt><dd>No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0.</dd></div>
+  </dl>
 </section>
 {% endblock content %}
 

@@ -144,3 +144,44 @@ fn the_example_is_the_household_test_vector() {
         "crates/konto/data/household.json must stay a copy of konto-bill's fixture"
     );
 }
+
+#[test]
+fn a_line_is_followed_through_its_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let cases: serde_json::Value = serde_json::from_str(include_str!(
+        "../../konto-bill/tests/fixtures/evidence.json"
+    ))
+    .unwrap();
+    let file = |name: &str, value: &serde_json::Value| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, value.to_string()).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let case = &cases["correction"];
+    let bill = file("bill.json", &case["bill"]);
+    let good = file("good.json", &case["evidence"]);
+    let out = konto(&["check", &bill, "--evidence", &good], None);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains(
+        "solar-10-korrektur: −0,06 kWh Änderung in 1 Viertelstunde: Nachweise unverändert"
+    ));
+
+    // The first bill's line is not on this bill, whatever the file is called.
+    let other = file("other.json", &cases["first"]["evidence"]);
+    let out = konto(
+        &[
+            "check",
+            &bill,
+            "--evidence",
+            &good,
+            "--evidence",
+            &other,
+            "--json",
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(answer["evidence"][0]["matches"], true);
+    assert_eq!(answer["evidence"][1]["refusal"]["kind"], "evidence_foreign");
+}

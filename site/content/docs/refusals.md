@@ -91,6 +91,10 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `idempotency_key_mismatch` | 400 | An `Idempotency-Key` that differs from the body's own reference. | Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen. |
 | `idempotency_key_reused` | 422 | An `Idempotency-Key` used before for another request. | Für eine andere Anfrage einen neuen Idempotency-Key verwenden. |
 | `idempotency_key_in_flight` | 409 | An `Idempotency-Key` whose first request is still running. | Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch. |
+| `evidence_foreign` | 422 | An evidence document whose digest is not the one the charge carries. | Genau das Dokument senden, dessen Prüfsumme die Position nennt; nach einer Änderung die Position korrigieren. |
+| `evidence_invalid` | 422 | An evidence trace that does not cover the charge's period or add up to its quantity. | Die Reihe muss den Leistungszeitraum lückenlos abdecken und genau die Menge der Position ergeben. |
+| `evidence_missing` | 409 | The evidence of the charge a correction corrects is not there. | Zuerst den Nachweis der korrigierten Position senden. |
+| `clock_real` | 409 | The clock is the system's and cannot be set. | Eine stellbare Uhr gibt es nur in der Entwicklung (KONTO_CLOCK). |
 
 kontod also answers without a refusal code in four cases: `400 bad_request` for a body
 that is not JSON, `422 unprocessable_body` for an unknown or invalid field (named in the

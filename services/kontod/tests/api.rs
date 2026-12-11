@@ -276,6 +276,7 @@ async fn every_role_reaches_only_its_routes() {
             TOKEN_P,
             &[
                 "/v1/charges",
+                "/v1/charges/{charge}/evidence",
                 "/v1/sections",
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
@@ -293,6 +294,7 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/accounts/{account}/items",
                 "/v1/bills/{number}",
                 "/v1/bills/{number}/document",
+                "/v1/bills/{number}/evidence/{charge}",
                 "/v1/bills/{number}/html",
                 "/v1/bills/{number}/pdf",
                 "/v1/bills/{number}/xrechnung",
@@ -947,6 +949,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
             && !PUBLIC.contains(p)
             && ![
                 "/v1/charges",
+                "/v1/charges/{charge}/evidence",
                 "/v1/sections",
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
@@ -1560,4 +1563,46 @@ async fn a_sealed_bill_is_the_profiles_bill_document_with_its_digest() {
     // konto names the kind on every bill; the umbrella's example predates the field.
     example["kind"] = json!("invoice");
     assert_eq!(doc, example);
+}
+
+/// The first bill deducts an instalment and its whole tax; what it leaves open comes back on
+/// the next bill without tax, so no tax is stated twice.
+#[tokio::test]
+async fn the_tax_in_an_instalment_is_stated_on_one_bill() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = service(&sqlite(&dir)).await;
+    let paid = json!({ "id": "abschlag", "account": ACCOUNT, "creditor": A, "date": "2026-12-15", "description": "Abschlag Dezember", "amount": "1000.00", "tax": "159.66" });
+    ok(&app, "POST", "/v1/payments", Some(&paid)).await;
+    seal_december(&app).await;
+    let first = ok(&app, "GET", "/v1/bills/R-2026-000001", None).await;
+    let deducted = &first["bill"]["request"]["payments"][0];
+    assert_eq!(
+        (&deducted["amount"], &deducted["tax"]),
+        (&json!("1000.00"), &json!("159.66")),
+        "{first}"
+    );
+    as_(
+        &app,
+        TOKEN_P,
+        "POST",
+        "/v1/charges",
+        Some(&json!({ "account": ACCOUNT, "charges": january_charges() })),
+    )
+    .await;
+    let next = ok(
+        &app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/preview"),
+        Some(&january()),
+    )
+    .await;
+    let carried = next["bill"]["request"]["payments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "abschlag")
+        .unwrap();
+    assert!(carried["tax"].is_null(), "{carried}");
+    let left: rust_decimal::Decimal = carried["amount"].as_str().unwrap().parse().unwrap();
+    assert!(left > 0.into() && left < 1000.into(), "{left}");
 }

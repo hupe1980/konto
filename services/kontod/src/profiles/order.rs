@@ -83,9 +83,9 @@ pub fn request(
 }
 
 /// The `order@1` request lifting `items` (by id) of the `suspend` order: a `resume` item for
-/// each, with the same product, site and extensions, naming the order and item it lifts
-/// under konto's extension, since the profile has no field for it. Before the interruption
-/// the engine withdraws the suspension, after it restores the supply.
+/// each, with the same product, site and extensions, naming in `lifts` the order and item it
+/// ends. Before the interruption the engine withdraws the suspension, after it restores the
+/// supply.
 ///
 /// # Errors
 ///
@@ -99,18 +99,17 @@ pub fn resume(suspend: &Value, client_reference: &str, lift: &[String]) -> Resul
         if !lift.iter().any(|l| l == id) {
             continue;
         }
-        let mut extensions = item["extensions"].as_object().cloned().unwrap_or_default();
-        extensions.insert(
-            KONTO.into(),
-            json!({ "lifts": { "client_reference": original, "item": id } }),
-        );
-        items.push(json!({
+        let mut resume = json!({
             "id": (items.len() + 1).to_string(),
             "action": "resume",
             "product": item["product"],
             "site": item["site"],
-            "extensions": extensions,
-        }));
+            "lifts": { "client_reference": original, "item": id },
+        });
+        if let Some(extensions) = item.get("extensions") {
+            resume["extensions"] = extensions.clone();
+        }
+        items.push(resume);
     }
     Ok(json!({
         "profile": ORDER,
@@ -129,7 +128,7 @@ pub fn lifted(resume: &Value, suspend_reference: &str) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(|item| {
-            let lifts = &item["extensions"][KONTO]["lifts"];
+            let lifts = &item["lifts"];
             (lifts["client_reference"].as_str() == Some(suspend_reference))
                 .then(|| lifts["item"].as_str().map(str::to_owned))
                 .flatten()
@@ -176,9 +175,6 @@ pub fn item_ids(order: &Value) -> Vec<String> {
         .filter_map(|item| item["id"].as_str().map(str::to_owned))
         .collect()
 }
-
-/// konto's namespace under an item's `extensions`.
-const KONTO: &str = "de.konto";
 
 /// The reason codes the profile allows.
 pub const REASONS: [&str; 11] = [

@@ -40,18 +40,19 @@ konto meets the engines through the Open Utility Stack's profiles only:
 | `bill@1` | konto → anyone | the sealed bill, with its digest |
 | `erasure@1` | konto → engines | an erased account, with every engine contract it had |
 
-The published crates know konto's own types only; kontod maps the profiles onto them. Because the profiles are the only coupling, either side can
-be replaced: a utility can keep its existing billing system and send the same charges.
+The published crates know konto's own types only; kontod maps the profiles onto them.
+Because the profiles are the only coupling, either side can be replaced: a utility can keep its existing billing system and send the same charges.
 
 ## The pieces
 
 | Piece | Does |
 |---|---|
 | `konto-core` | shared vocabulary: identifiers, periods, German money, refusals, the canonical digest, review-then-confirm |
-| `konto-bill` | composes, seals and recomputes the bill; explains the change between two bills |
+| `konto-bill` | composes, seals and recomputes the bill; explains the change between two bills and a line down to its quarter hours |
 | `konto-ledger` | the books: open items, payments, allocation, the Kontoauszug, claims |
 | `konto-collect` | evaluates collection terms, proposes and decides, plans instalments |
 | `konto-render` | XRechnung, the PDF, the HTML bill and the delivery notice |
+| `konto-events`, `konto-service` | konto's event types, and the shell for [a service of your own](@/docs/build-a-service.md) |
 | `konto` | the command line: check, render and compare bills offline (`cargo install konto`) |
 | `kontod` | the HTTP service: tenancy, persistence, roles, customer sign-in, the charge inbox, delivery, erasure, and the profiles mapped onto konto's types |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |

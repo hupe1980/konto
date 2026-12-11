@@ -77,6 +77,11 @@ boundary:
         echo "$names" >&2
         exit 1
     fi
+    # Demo data writes to nobody: the Stadtwerke's addresses end in .example (RFC 2606).
+    if git grep -nE 'stadtwerke-musterstadt\.(de|com|net|org|eu)' -- ':!justfile'; then
+        echo "❌ demo data uses a domain somebody can own" >&2
+        exit 1
+    fi
     echo "🧱 boundary: no engine crate in the graph, no umbrella name in a published crate"
 
 # 🧪 Every test, and the service example end to end
@@ -92,7 +97,7 @@ perf:
     cargo test --release -q -p konto-bill -p konto-collect -p konto-ledger -p kontod -- --exact \
         thousand_charges_are_instant a_thousand_claims_across_ten_contracts_are_instant \
         a_thousand_charges_and_a_hundred_payments_are_fast a_thousand_charges_are_delivered_and_sealed_quickly \
-        a_run_of_a_thousand_accounts_is_quick
+        a_run_of_a_thousand_accounts_is_quick a_leap_year_of_quarter_hours_is_checked_quickly
 
 # The customer recomputes a bill in the browser with the same code konto sealed it
 # with, so the domain crates must build for WebAssembly.
@@ -106,7 +111,8 @@ wasm:
     if command -v node >/dev/null; then
         bill="$(mktemp)"; trap 'rm -f "$bill"' EXIT
         cargo run -q -p konto -- example > "$bill"
-        node web/konto-wasm/smoke.mjs target/wasm32-unknown-unknown/wasm/konto_wasm.wasm "$bill"
+        node web/konto-wasm/smoke.mjs target/wasm32-unknown-unknown/wasm/konto_wasm.wasm "$bill" \
+            crates/konto-bill/tests/fixtures/evidence.json
     fi
 
 # The Kundenportal's packages, installed when the lockfile changed.
@@ -126,54 +132,53 @@ web-deps:
 web: web-deps
     cd web && npm run check
 
+# The built Kundenportal with the recompute module beside it, as kontod serves it.
+[private]
+portal-dist: wasm web-deps
+    cd web && npm run build -- --logLevel error
+    cp target/wasm32-unknown-unknown/wasm/konto_wasm.wasm web/dist/
+
 # The account screen in the browser: household data of two companies, the built portal and
-# the recompute module, on 127.0.0.1. Opens nothing; the links are printed.
+# the recompute module, on 127.0.0.1:8080 ($KONTO_SANDBOX_PORT chooses another port). Opens
+# nothing; the links are printed.
 #
 # 🖥️  Run the sandbox
-portal: wasm web-deps
-    cd web && npm run build
+portal: portal-dist
     cargo run -q -p kontod --example sandbox
 
 # The portal in Chromium against the sandbox, with a virtual authenticator and axe
 # (web/e2e/portal.ts).
 #
 # 🧭 Check the portal in a browser
-portal-check: wasm web-deps
+portal-check: portal-dist
     #!/usr/bin/env bash
     set -euo pipefail
-    (cd web && npm run build -- --logLevel error && npx playwright install chromium >/dev/null)
+    (cd web && npx playwright install chromium >/dev/null)
     cargo build -q -p kontod --example sandbox
     log="$(mktemp)"
-    target/debug/examples/sandbox > "$log" &
+    # A free port, so another program on 8080 neither blocks this nor answers for it.
+    port="$(node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+    KONTO_SANDBOX_PORT="$port" target/debug/examples/sandbox > "$log" &
     sandbox=$!
     trap 'kill $sandbox 2>/dev/null; rm -f "$log"' EXIT
-    for _ in $(seq 1 100); do curl -sf -o /dev/null http://127.0.0.1:8080/health && break; sleep 0.1; done
+    for _ in $(seq 1 100); do curl -sf -o /dev/null "http://127.0.0.1:$port/health" && break; sleep 0.1; done
     invitation="$(sed -n 's/.*#invitation=//p' "$log")"
     second="$(sed -n 's/.*hinzufügen“: //p' "$log")"
-    cd web && node e2e/portal.ts http://localhost:8080 "$invitation" "$second"
+    cd web && node e2e/portal.ts "http://localhost:$port" "$invitation" "$second"
 
 # The site's generated files: the live bill of the start page from the household example,
 # the bill demo and the recompute module, the OpenAPI document, llms.txt and Markdown copies.
 #
 # 🌐 Prepare the site's generated files
-site-assets: wasm web-deps
+site-assets: portal-dist
     #!/usr/bin/env bash
     set -euo pipefail
     demo=site/static/demo
-    (cd web && npm run build -- --logLevel error)
     rm -rf "$demo/assets"
     mkdir -p "$demo"
     # The bill demo is the portal build's second page; the start page frames it.
-    cp -R web/dist/assets web/dist/demo.html target/wasm32-unknown-unknown/wasm/konto_wasm.wasm "$demo/"
-    cargo build -q -p konto
-    konto=target/debug/konto
-    "$konto" example > "$demo/sealed.json"
-    # What kontod answers for a bill: the bill with konto's own verdict.
-    digest="$(cargo run -q -p kontod --example digest -- Europe/Berlin < "$demo/sealed.json")"
-    "$konto" check "$demo/sealed.json" --json | python3 -c 'import json,sys; v=json.load(sys.stdin); v["bill"]=json.load(open(sys.argv[1])); v["digest"]=sys.argv[2]; print(json.dumps(v))' "$demo/sealed.json" "$digest" > "$demo/bill.json"
-    "$konto" render "$demo/sealed.json" --format pdf --output "$demo/rechnung.pdf"
-    "$konto" render "$demo/sealed.json" --format cii --output "$demo/rechnung.xml"
-    rm "$demo/sealed.json"
+    cp -R web/dist/assets web/dist/demo.html web/dist/konto_wasm.wasm "$demo/"
+    cargo run -q -p kontod --example demo_bill -- "$demo"
     cp services/kontod/openapi.json site/static/openapi.json
     python3 site/markdown.py
 
@@ -202,7 +207,7 @@ test-db:
     trap 'docker rm -f konto-test-pg >/dev/null' EXIT
     port="$(docker port konto-test-pg 5432/tcp | head -1 | sed 's/.*://')"
     until docker exec konto-test-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --test payouts
+    KONTO_TEST_POSTGRES="postgres://postgres:konto@127.0.0.1:$port/postgres" cargo test -p kontod --test postgres --test signin --test settings --test creditors --test oidc --test engines --test sites --test payouts --test evidence
 
 # Sign-in with a real OpenID Connect provider: Keycloak in a container with konto's realm,
 # driven through its login form (services/kontod/tests/keycloak.rs).
@@ -220,6 +225,36 @@ test-idp:
     port="$(docker port konto-test-keycloak 8080/tcp | head -1 | sed 's/.*://')"
     for _ in $(seq 1 120); do curl -sf -o /dev/null "http://127.0.0.1:$port/realms/konto/.well-known/openid-configuration" && break; sleep 1; done
     KONTO_TEST_KEYCLOAK="http://127.0.0.1:$port" cargo test -p kontod --test keycloak
+
+# What this machine has of the tools the recipes use.
+#
+# 🩺 Check the tools
+doctor:
+    #!/usr/bin/env bash
+    for tool in cargo node npm zola python3 docker cargo-deny; do
+        if path="$(command -v "$tool")"; then echo "✅ $tool  $("$path" --version 2>/dev/null | head -1)"
+        else echo "❌ $tool is missing"; fi
+    done
+    docker info >/dev/null 2>&1 || echo "❌ Docker does not answer (needed by demo, test-db and test-idp)"
+
+# An energy community's two months on PostgreSQL, with kontod's image and a clock that can be
+# set, on http://localhost:8080 ($KONTO_DEMO_PORT chooses another port). The links are printed.
+#
+# 🐳 Run the demo in Docker
+demo:
+    docker compose -f deploy/demo/compose.yaml up --build --detach --wait kontod
+    docker compose -f deploy/demo/compose.yaml run --build --rm seed
+
+# 🧹 Remove the demo and its data
+demo-down:
+    docker compose -f deploy/demo/compose.yaml down --volumes --remove-orphans
+
+# The inputs of the community's bills, for a checking program of one's own: readings, shares
+# and prices as JSON.
+#
+# 🧾 Print the community's month
+community:
+    @cargo run -q -p kontod --example community -- print
 
 # 📜 Licences, advisories and sources
 deny:

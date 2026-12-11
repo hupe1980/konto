@@ -14,6 +14,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 konto-bill.workspace = true
+konto-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 # The workspace forbids `unsafe`; exporting a symbol by name is an unsafe attribute in

@@ -1,22 +1,38 @@
 // The bill: amount and due date first, „Rechnung nachrechnen“ in the browser, PDF and
-// e-invoice, then the sections and totals.
-import { useState } from "react";
-import { messageOf, request } from "./api.ts";
-import { abs, formatDate, lastDay, negate, prose } from "./format.ts";
-import { recompute, type Verdict } from "./recompute.ts";
-import { type BillAnswer, billNumber, formatNumber, outOfScope } from "./types.ts";
+// e-invoice, then the sections, each measured line down to its intervals, and the totals.
+import { Fragment, useCallback, useId, useRef, useState } from "react";
+import { messageOf, request, send } from "./api.ts";
+import { Evidence, type Explained } from "./Evidence.tsx";
+import { abs, formatDate, formatMoney, lastDay, negate, prose } from "./format.ts";
+import { explain, recompute, type Verdict } from "./recompute.ts";
+import { type Bill, type BillAnswer, billNumber, formatNumber, outOfScope } from "./types.ts";
 import { Button, Card, Figure, Label, Money } from "./ui.tsx";
 
 /** Where the bill's documents and the recompute module come from. */
-export type Sources = { pdf: string; xml: string; wasm: string };
+export type Sources = {
+  pdf: string;
+  xml: string;
+  wasm: string;
+  evidence: (charge: string) => string;
+};
 
 /** `/v1/bills/R-1?creditor=x` → `/v1/bills/R-1/pdf?creditor=x`. */
-export function documentUrl(src: string, kind: "pdf" | "xrechnung"): string {
+export function documentUrl(src: string, kind: string): string {
   const [path, query] = src.split("?");
   return `${path}/${kind}${query ? `?${query}` : ""}`;
 }
 
-type Check = { state: "idle" } | { state: "busy" } | { state: "done"; verdict: Verdict | null };
+type Check =
+  | { state: "idle" }
+  | { state: "busy" }
+  | { state: "done"; verdict: Verdict | null }
+  | { state: "failed"; why: string };
+
+/** What was deducted: „Abschlag Januar, gezahlt am 15.01.2027, darin 12,77 € Umsatzsteuer“. */
+function instalment(p: NonNullable<Bill["request"]["payments"]>[number]): string {
+  const tax = p.tax ? `, darin ${formatMoney(p.tax)} Umsatzsteuer` : "";
+  return `${p.description}, gezahlt am ${formatDate(p.date)}${tax}`;
+}
 
 export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sources }) {
   const { bill } = answer;
@@ -24,14 +40,61 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
   const c = bill.computed;
   const number = billNumber(bill);
   const statement = outOfScope(bill);
-  const title = statement ? "Aufstellung nicht steuerbarer Beträge" : "Rechnung";
+  const credited = r.self_billing !== undefined;
+  // A Gutschrift is booked as what the company owes; its reader sees what they receive.
+  const read = (amount: string) => (credited ? negate(amount) : amount);
+  // Positive is what the reader pays, also on a Gutschrift whose corrections exceed the supply.
   const owed = Number(c.payable) > 0;
+  const received = credited && Number(c.payable) < 0;
   const [check, setCheck] = useState<Check>({ state: "idle" });
   const [failed, setFailed] = useState<string | null>(null);
 
+  // A line's values are fetched and checked once, for the check and the Herleitung alike.
+  const lines = useRef(new Map<string, Promise<Explained>>());
+  const line = useCallback(
+    (charge: string): Promise<Explained> => {
+      let known = lines.current.get(charge);
+      if (!known) {
+        known = send(sources.evidence(charge)).then((e) => explain(sources.wasm, bill, charge, e));
+        known.catch(() => lines.current.delete(charge));
+        lines.current.set(charge, known);
+      }
+      return known;
+    },
+    [sources, bill],
+  );
+
+  /** The bill, then every line that has values behind it; the first difference ends it. */
+  async function verdict(): Promise<Verdict | null> {
+    const whole = await recompute(sources.wasm, bill);
+    if (!whole?.matches) return whole;
+    for (const charge of answer.evidence) {
+      const what = r.charges.find((ch) => ch.id === charge)?.description ?? charge;
+      const found = await line(charge).catch((error) => {
+        throw new Error(
+          `Die Einzelwerte zu „${what}“ konnten nicht geladen werden: ${messageOf(error)}`,
+        );
+      });
+      if (!found) return null;
+      if (!found.matches)
+        return { matches: false, message: `Position „${what}“: ${found.message}` };
+    }
+    const count = answer.evidence.length;
+    if (count === 0) return whole;
+    const added =
+      count === 1
+        ? "Die Einzelwerte hinter 1 Position ergeben die berechnete Menge."
+        : `Die Einzelwerte hinter ${count} Positionen ergeben die berechneten Mengen.`;
+    return { matches: true, message: `${whole.message} ${added}` };
+  }
+
   async function nachrechnen() {
     setCheck({ state: "busy" });
-    setCheck({ state: "done", verdict: await recompute(sources.wasm, bill) });
+    try {
+      setCheck({ state: "done", verdict: await verdict() });
+    } catch (error) {
+      setCheck({ state: "failed", why: messageOf(error) });
+    }
   }
 
   async function download(kind: "pdf" | "xml") {
@@ -53,27 +116,38 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
     }
   }
 
-  const totals: [string, string][] = statement
-    ? [
-        ["Gesamtbetrag", c.gross_total],
-        ["Bereits gezahlt", negate(c.prepaid)],
-      ]
-    : [
-        ["Nettobetrag", c.net_total],
-        ["Umsatzsteuer", c.vat_total],
-        ["Rechnungsbetrag", c.gross_total],
-        ["Bereits gezahlt (Abschläge)", negate(c.prepaid)],
-      ];
+  const totals: [string, string, string][] = [
+    ...(statement
+      ? [["gross", "Gesamtbetrag", c.gross_total] as [string, string, string]]
+      : ([
+          ["net", "Nettobetrag", read(c.net_total)],
+          ["vat", "Umsatzsteuer", read(c.vat_total)],
+          ["gross", credited ? "Gutschriftsbetrag" : "Rechnungsbetrag", read(c.gross_total)],
+        ] as [string, string, string][])),
+    ...(r.payments ?? []).map((p): [string, string, string] => [
+      p.id,
+      instalment(p),
+      negate(p.amount),
+    ]),
+  ];
+  const result = received
+    ? "Wir zahlen Ihnen"
+    : owed
+      ? "Zu zahlen"
+      : Number(c.payable) < 0
+        ? "Ihr Guthaben"
+        : "Ausgeglichen";
 
   return (
     <article className="grid gap-5" aria-labelledby="bill-title">
       <header>
         <h2 id="bill-title" className="text-title1 font-semibold">
-          {title} {number}
+          {answer.title} {number}
         </h2>
         <p className="text-text-2">
-          {statement ? "Datum" : "Rechnungsdatum"} {formatDate(r.issue_date)} · Zeitraum{" "}
-          {formatDate(r.period.start)} bis {lastDay(r.period.end)} · {r.seller.name}
+          {credited ? "Gutschriftsdatum" : statement ? "Datum" : "Rechnungsdatum"}{" "}
+          {formatDate(r.issue_date)} · Zeitraum {formatDate(r.period.start)} bis{" "}
+          {lastDay(r.period.end)} · {r.seller.name}
         </p>
         {statement && (
           <p className="text-text-2">
@@ -82,24 +156,29 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
         )}
         {r.preceding?.map((p) => (
           <p key={formatNumber(p.number)} className="text-text-2">
-            Korrigiert Rechnung {formatNumber(p.number)} vom {formatDate(p.issue_date)}.
+            Korrigiert {credited ? "Gutschrift" : "Rechnung"} {formatNumber(p.number)} vom{" "}
+            {formatDate(p.issue_date)}.
           </p>
         ))}
       </header>
       <Card owed={owed}>
-        <Label>
-          {owed ? "Zu zahlen" : Number(c.payable) < 0 ? "Ihr Guthaben" : "Ausgeglichen"}
-        </Label>
+        <Label>{result}</Label>
         {Number(c.payable) !== 0 && (
           <Figure>
             <Money value={c.payable} unsigned />
           </Figure>
         )}
-        <p>{owed ? `fällig am ${formatDate(r.due_date)}` : "Sie müssen nichts zahlen."}</p>
+        <p>
+          {received
+            ? `Wir überweisen den Betrag auf Ihr Konto mit der IBAN-Endung ${r.self_billing?.payee_iban.slice(-4)}.`
+            : owed
+              ? `fällig am ${formatDate(r.due_date)}`
+              : "Sie müssen nichts zahlen."}
+        </p>
       </Card>
       <div className="flex flex-wrap items-center gap-4">
         <Button onClick={nachrechnen} disabled={check.state === "busy"}>
-          Rechnung nachrechnen
+          {credited ? "Gutschrift" : "Rechnung"} nachrechnen
         </Button>
         <Button variant="link" onClick={() => download("pdf")}>
           PDF
@@ -116,6 +195,7 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
             {answer.message}
           </>
         )}
+        {check.state === "failed" && `Nicht vollständig nachgerechnet. ${check.why}`}
         {check.state === "done" && check.verdict && (
           <span className={check.verdict.matches ? "text-done" : "text-critical"}>
             <strong>{check.verdict.matches ? "✓ " : "✗ "}</strong>
@@ -147,45 +227,29 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
                   <th scope="col" className="py-2 pr-3 font-semibold">
                     Position
                   </th>
-                  <th scope="col" className="py-2 pr-3 font-semibold">
-                    Zeitraum
-                  </th>
                   <th scope="col" className="py-2 text-right font-semibold">
                     Netto
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {total.lines.map((line) => {
-                  const charge = r.charges.find((ch) => ch.id === line.charge);
-                  return (
-                    <tr key={line.charge} className="border-b border-separator align-top">
-                      <th scope="row" className="py-2 pr-3 font-normal">
-                        {charge?.description ?? line.charge}
-                        {line.correction && (
-                          <span className="ml-2 rounded-full bg-info-fill px-2 text-sm text-info">
-                            Korrektur
-                          </span>
-                        )}
-                      </th>
-                      <td className="py-2 pr-3 whitespace-nowrap">
-                        {charge &&
-                          `${formatDate(charge.period.start)} – ${lastDay(charge.period.end)}`}
-                      </td>
-                      <td className="py-2 text-right">
-                        <Money value={line.net} />
-                      </td>
-                    </tr>
-                  );
-                })}
+                {total.lines.map((l) => (
+                  <Line
+                    key={l.charge}
+                    line={l}
+                    net={read(l.net)}
+                    charge={r.charges.find((ch) => ch.id === l.charge)}
+                    load={answer.evidence.includes(l.charge) ? line : null}
+                  />
+                ))}
               </tbody>
               <tfoot>
                 <tr>
-                  <th scope="row" colSpan={2} className="py-2 pr-3 text-left font-semibold">
+                  <th scope="row" className="py-2 pr-3 text-left font-semibold">
                     Summe {title} (netto)
                   </th>
                   <td className="py-2 text-right font-semibold">
-                    <Money value={total.net} />
+                    <Money value={read(total.net)} />
                   </td>
                 </tr>
               </tfoot>
@@ -198,8 +262,8 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
         <table className="w-full border-collapse text-left">
           <caption className="sr-only">Summen</caption>
           <tbody>
-            {totals.map(([label, value]) => (
-              <tr key={label} className="border-b border-separator">
+            {totals.map(([key, label, value]) => (
+              <tr key={key} className="border-b border-separator">
                 <th scope="row" className="py-2 pr-3 font-normal">
                   {label}
                 </th>
@@ -212,7 +276,7 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
           <tfoot>
             <tr className="border-t-2 border-text text-figure">
               <th scope="row" className="py-2 pr-3 text-left">
-                {owed ? "Zu zahlen" : "Ihr Guthaben"}
+                {result}
               </th>
               <td className="py-2 text-right">
                 <Money value={abs(c.payable)} />
@@ -227,5 +291,65 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
         </p>
       )}
     </article>
+  );
+}
+
+/** A line of the bill; one with values behind it opens its Herleitung. */
+function Line({
+  line,
+  net,
+  charge,
+  load,
+}: {
+  line: Bill["computed"]["sections"][number]["lines"][number];
+  net: string;
+  charge: Bill["request"]["charges"][number] | undefined;
+  load: ((charge: string) => Promise<Explained>) | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const what = charge?.description ?? line.charge;
+  const evidence = useCallback(
+    () => load?.(line.charge) ?? Promise.resolve(null),
+    [load, line.charge],
+  );
+  return (
+    <Fragment>
+      <tr className={`align-top ${open ? "" : "border-b border-separator"}`}>
+        <th scope="row" className="py-2 pr-3 font-normal">
+          {what}
+          {line.correction && (
+            <span className="ml-2 rounded-full bg-info-fill px-2 text-sm text-info">Korrektur</span>
+          )}
+          {charge && (
+            <span className="block text-sm whitespace-nowrap text-text-2">
+              {formatDate(charge.period.start)} – {lastDay(charge.period.end)}
+            </span>
+          )}
+          {load && (
+            <Button
+              variant="link"
+              className="block text-sm"
+              aria-expanded={open}
+              aria-controls={panel}
+              aria-label={`Herleitung: ${what}`}
+              onClick={() => setOpen(!open)}
+            >
+              Herleitung
+            </Button>
+          )}
+        </th>
+        <td className="py-2 text-right">
+          <Money value={net} />
+        </td>
+      </tr>
+      {load && (
+        <tr id={panel} hidden={!open} className="border-b border-separator">
+          <td colSpan={2} className="pb-4">
+            {open && <Evidence load={evidence} />}
+          </td>
+        </tr>
+      )}
+    </Fragment>
   );
 }

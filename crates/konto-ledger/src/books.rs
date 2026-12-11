@@ -399,6 +399,7 @@ impl Books {
                 format!("Die Zahlung {} braucht einen positiven Betrag.", payment.id),
             ));
         }
+        payment.check_tax()?;
         let receivable = receivable(&payment.account);
         self.ensure(&receivable, AccountKind::Asset)?;
         let value = amount(payment.amount)?;

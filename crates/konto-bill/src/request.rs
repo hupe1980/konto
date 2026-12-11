@@ -224,6 +224,7 @@ impl BillRequest {
                 .about(payment.id.as_str()));
             }
             text("Zahlung", &payment.description)?;
+            payment.check_tax()?;
             if !paid.insert(&payment.id) {
                 return Err(duplicate("Zahlung", payment.id.as_str()));
             }
@@ -232,12 +233,23 @@ impl BillRequest {
     }
 
     /// A Gutschrift's agreement: complete, and made before the Gutschrift
-    /// [UStG § 14 Abs. 2 Satz 5].
+    /// [UStG § 14 Abs. 2 Satz 5]. It deducts no payment: a payment settles what the holder
+    /// owes, a Gutschrift states what they receive.
     fn check_self_billing(&self) -> Result<(), Refusal> {
         let Some(agreement) = &self.self_billing else {
             return Ok(());
         };
         agreement.validate()?;
+        if let Some(payment) = self.payments.first() {
+            return Err(Refusal::new(
+                RefusalKind::ForeignInput,
+                format!(
+                    "Eine Gutschrift zieht keine Zahlung ab; {} bleibt im Vertragskonto offen.",
+                    payment.id
+                ),
+            )
+            .about(payment.id.as_str()));
+        }
         if agreement.agreed_on > self.issue_date {
             return Err(Refusal::new(
                 RefusalKind::SelfBillingMissing,
