@@ -184,6 +184,7 @@ impl RatedCharge {
                 source: self.source_reference.clone(),
                 evidence,
                 corrects: self.corrects.as_deref().map(ChargeId::new).transpose()?,
+                reversal: false,
             },
             zone: self.service_period.zone.clone(),
         })

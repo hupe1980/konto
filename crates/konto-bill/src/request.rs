@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use konto_core::{AccountId, CreditorId, Period, Refusal, RefusalKind, day, format_eur};
+use konto_core::{AccountId, ChargeId, CreditorId, Period, Refusal, RefusalKind, day, format_eur};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-use crate::charge::{Charge, ChargeAmount, Exemption, PaymentReceived, Section, VatTreatment};
+use crate::charge::{
+    Charge, ChargeAmount, CorrectionKind, Exemption, PaymentReceived, Section, VatTreatment,
+};
 use crate::party::{Buyer, SelfBilling, Seller};
 
 /// At most this many charges on one bill.
@@ -30,6 +32,8 @@ pub struct PrecedingInvoice {
     /// Its issue date (BT-26).
     #[serde(with = "day")]
     pub issue_date: Date,
+    /// Its charges this bill corrects, sorted: what each correction line refers to.
+    pub charges: Vec<ChargeId>,
 }
 
 /// Which charges a document takes: VAT may not be mixed with charges outside its scope on one
@@ -121,6 +125,35 @@ fn euro(currency: &str) -> Result<(), Refusal> {
 }
 
 impl BillRequest {
+    /// What `charge` does to the line it corrects, as this bill carries it: a reversal, the
+    /// new rating of a line reversed here, or a difference. `None` for a regular charge.
+    #[must_use]
+    pub fn correction_kind(&self, charge: &Charge) -> Option<CorrectionKind> {
+        let corrects = charge.corrects.as_ref()?;
+        Some(if charge.reversal {
+            CorrectionKind::Reversal
+        } else if self.reversal_of(corrects).is_some() {
+            CorrectionKind::Rerating
+        } else {
+            CorrectionKind::Difference
+        })
+    }
+
+    /// The reversal of the charge `corrected` on this bill, if it carries one.
+    #[must_use]
+    pub fn reversal_of(&self, corrected: &konto_core::ChargeId) -> Option<&Charge> {
+        self.charges
+            .iter()
+            .find(|c| c.reversal && c.corrects.as_ref() == Some(corrected))
+    }
+
+    /// The earlier bill that carried the charge `charge` corrects, if it was billed before.
+    #[must_use]
+    pub fn corrected_on(&self, charge: &Charge) -> Option<&PrecedingInvoice> {
+        let corrects = charge.corrects.as_ref()?;
+        self.preceding.iter().find(|p| p.charges.contains(corrects))
+    }
+
     /// Check every rule a bill's inputs must meet, limits first and arithmetic last.
     ///
     /// # Errors
@@ -264,10 +297,41 @@ impl BillRequest {
     /// seller identifiable without its VAT ID on a statement, corrections keeping their VAT.
     fn check_document(&self) -> Result<(), Refusal> {
         let mut named = BTreeSet::new();
+        let mut cited = BTreeSet::new();
+        let corrected: BTreeSet<&ChargeId> = self
+            .charges
+            .iter()
+            .filter_map(|c| c.corrects.as_ref())
+            .collect();
         for p in &self.preceding {
             text("Rechnungsnummer", &p.number.series)?;
             if !named.insert(&p.number) {
                 return Err(duplicate("Korrigierte Rechnung", &p.number.to_string()));
+            }
+            if p.charges.is_empty() || !p.charges.is_sorted() {
+                return Err(Refusal::new(
+                    RefusalKind::InvalidId,
+                    format!(
+                        "Die korrigierte Rechnung {} nennt ihre Positionen nicht geordnet.",
+                        p.number
+                    ),
+                )
+                .about(p.number.to_string()));
+            }
+            for id in &p.charges {
+                if !cited.insert(id) {
+                    return Err(duplicate("Korrigierte Position", id.as_str()));
+                }
+                if !corrected.contains(id) {
+                    return Err(Refusal::new(
+                        RefusalKind::CorrectionUnknown,
+                        format!(
+                            "Keine Position dieser Rechnung korrigiert {id} aus Rechnung {}.",
+                            p.number
+                        ),
+                    )
+                    .about(id.as_str()));
+                }
             }
             if p.issue_date > self.issue_date {
                 return Err(Refusal::new(
@@ -379,6 +443,13 @@ impl Charge {
             ("Herkunft", &charge.source),
         ] {
             text(what, value).map_err(|r| r.about(about()))?;
+        }
+        if charge.reversal && charge.corrects.is_none() {
+            return Err(Refusal::new(
+                RefusalKind::InvalidAmount,
+                format!("Die Position {} storniert keine Position.", charge.id),
+            )
+            .about(about()));
         }
         if charge.corrects.as_ref() == Some(&charge.id) {
             return Err(Refusal::new(

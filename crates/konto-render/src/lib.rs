@@ -24,9 +24,11 @@ mod pdf;
 mod qr;
 mod view;
 
-pub use einvoice::{Syntax, invoice, is_xrechnung, xrechnung};
+pub use einvoice::{
+    EinvoiceProfile, MAX_LINE_NOTE, Syntax, einvoice_profile, invoice, is_xrechnung, xrechnung,
+};
 pub use html::{escape, html};
 pub use notice::{Notice, notice};
 pub use pdf::{pdf, pdf_text};
 pub use qr::girocode;
-pub use view::{Due, Line, Party, Row, Section, View, title, view};
+pub use view::{Due, Line, LineLabel, Party, Row, Section, View, label, labels, title, view};

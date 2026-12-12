@@ -43,9 +43,6 @@ use konto_service::outbox::Outgoing;
 /// At most this many orders per pull; the engine asks again after taking them.
 const ORDER_PAGE: u64 = 500;
 
-/// At most this many claims are kept with a decision and shown to the engine.
-const MAX_CLAIMS: usize = 500;
-
 fn db(error: &sqlx::Error) -> Problem {
     eprintln!("kontod: {error}");
     Problem::Internal
@@ -351,52 +348,68 @@ async fn zone_of(
         .map_or_else(|| "Europe/Berlin".to_owned(), |p| p.zone))
 }
 
-/// The claims a decision assessed, as the engine is shown them: each with the bill that
-/// raised it and that bill's charge references of the contract; a claim konto cannot trace
-/// to a sealed bill says so instead of being left out.
+/// The claims a decision assessed, every one of them, as the engine is shown them: each
+/// with the bill that raised it and that bill's charge references of the contract; a claim
+/// konto cannot trace to a sealed bill says so instead of being left out. A case holds at
+/// most [`konto_collect::MAX_CLAIMS`], and each bill is read once.
 async fn snapshot(
     state: &AppState,
     caller: &Caller,
     case: &AccountCase,
 ) -> Result<String, Problem> {
-    let mut out = Vec::with_capacity(case.claims.len().min(MAX_CLAIMS));
-    for claim in case.claims.iter().take(MAX_CLAIMS) {
-        let key = claim.id.as_str();
-        let number = key.split_once('#').map(|(bill, _)| bill);
-        let bill = match number {
-            Some(n) => state
-                .store
-                .bill(caller.creditor.as_str(), n)
-                .await
-                .map_err(|e| db(&e))?
-                .and_then(|body| serde_json::from_str::<konto_bill::Bill>(&body).ok()),
-            None => None,
-        };
-        let sources: Vec<&str> = bill
-            .as_ref()
-            .map(|b| {
-                let mut s: Vec<&str> = b
-                    .request
-                    .charges
-                    .iter()
-                    .filter(|c| c.contract == claim.contract)
-                    .map(|c| c.source.as_str())
-                    .collect();
-                s.sort_unstable();
-                s.dedup();
-                s
-            })
-            .unwrap_or_default();
-        out.push(json!({
-            "claim": key,
-            "bill": bill.as_ref().and(number),
-            "sources": sources,
-            "due": day::format(claim.due),
-            "open": claim.amount.to_string(),
-            "matched": bill.is_some(),
-        }));
+    let mut bills: BTreeMap<&str, Option<konto_bill::Bill>> = BTreeMap::new();
+    for number in case.claims.iter().filter_map(|c| bill_of(c)) {
+        if bills.contains_key(number) {
+            continue;
+        }
+        let read = state
+            .store
+            .bill(caller.creditor.as_str(), number)
+            .await
+            .map_err(|e| db(&e))?
+            .and_then(|body| serde_json::from_str::<konto_bill::Bill>(&body).ok());
+        bills.insert(number, read);
     }
-    serde_json::to_string(&out).map_err(|_| Problem::Internal)
+    serde_json::to_string(&listed(&case.claims, &bills)).map_err(|_| Problem::Internal)
+}
+
+/// The bill a claim arose from: its id is `{bill}#{contract}`.
+fn bill_of(claim: &konto_collect::Claim) -> Option<&str> {
+    claim.id.as_str().split_once('#').map(|(bill, _)| bill)
+}
+
+/// Every claim with what `bills` tells of it.
+fn listed(
+    claims: &[konto_collect::Claim],
+    bills: &BTreeMap<&str, Option<konto_bill::Bill>>,
+) -> Vec<Value> {
+    claims
+        .iter()
+        .map(|claim| {
+            let number = bill_of(claim);
+            let bill = number.and_then(|n| bills.get(n)).and_then(Option::as_ref);
+            let mut sources: Vec<&str> = bill
+                .map(|b| {
+                    b.request
+                        .charges
+                        .iter()
+                        .filter(|c| c.contract == claim.contract)
+                        .map(|c| c.source.as_str())
+                        .collect()
+                })
+                .unwrap_or_default();
+            sources.sort_unstable();
+            sources.dedup();
+            json!({
+                "claim": claim.id.as_str(),
+                "bill": bill.and(number),
+                "sources": sources,
+                "due": day::format(claim.due),
+                "open": claim.amount.to_string(),
+                "matched": bill.is_some(),
+            })
+        })
+        .collect()
 }
 
 fn site(b: &BindingRow) -> Site {
@@ -843,17 +856,19 @@ pub(crate) async fn claims(
         .await
         .map_err(|e| db(&e))?
         .ok_or_else(unknown)?;
-    let claims: Value = s
+    let claims: Vec<Value> = s
         .claims
         .as_deref()
         .and_then(|c| serde_json::from_str(c).ok())
-        .unwrap_or_else(|| json!([]));
+        .unwrap_or_default();
+    // The whole set: `total` lets the engine see it has every claim, not a page of them.
     Ok(Json(json!({
         "client_reference": order.client_reference,
         "account": s.account,
         "contract": s.contract,
         "evidence": format!("sha256:{}", s.evidence),
         "decided_on": s.decided_on,
+        "total": claims.len(),
         "claims": claims,
     })))
 }
@@ -901,4 +916,32 @@ pub(crate) async fn report(
         .await
         .map_err(|err| db(&err))?;
     Ok(if changed { "applied" } else { "ignored" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use konto_collect::{Claim, ClaimState};
+    use konto_core::{AccountId, ClaimId, ContractRef, CreditorId};
+    use rust_decimal::Decimal;
+
+    /// An engine matching a suspension to its claims must get every one, not the first 500.
+    #[test]
+    fn every_claim_the_decision_assessed_is_listed() {
+        let claims: Vec<Claim> = (0..501)
+            .map(|n| Claim {
+                id: ClaimId::new(format!("R-2027-{n:06}#mako:vertrag/V-77")).unwrap(),
+                account: AccountId::new("VK-1").unwrap(),
+                creditor: CreditorId::new("sw").unwrap(),
+                contract: ContractRef::new("mako:vertrag/V-77").unwrap(),
+                amount: Decimal::ONE,
+                due: day::parse("2027-02-01").unwrap(),
+                state: ClaimState::Open,
+            })
+            .collect();
+        let listed = listed(&claims, &BTreeMap::new());
+        assert_eq!(listed.len(), 501);
+        assert_eq!(listed[500]["claim"], "R-2027-000500#mako:vertrag/V-77");
+        assert_eq!(listed[500]["matched"], false, "an untraced claim says so");
+    }
 }

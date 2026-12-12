@@ -5,9 +5,9 @@
 //! cut time is „Erzeugt am“, so the same month renders the same file every time.
 //!
 //! konto composes every text itself. A reference or contract account goes into a field only
-//! when it is printable ASCII, takes the field's characters and does not start with `=`, `+`,
-//! `-` or `@`: an id may hold anything, and a tax adviser opens these files in spreadsheets
-//! too, where such a field would be a formula.
+//! when the batch takes it there ([`Batch::check`]) and it does not start with `=`, `+`, `-`
+//! or `@`: an id may hold anything, and a tax adviser opens these files in spreadsheets too,
+//! where such a field would be a formula.
 
 use ::datev::{
     Amount, Batch, Booking, Client, Date as DatevDate, Error as DatevError, ErrorKind, Header,
@@ -204,12 +204,18 @@ pub fn render(
                 .iter()
                 .filter(|d| d.debit != d.credit && in_month(d.date))
             {
-                let document = safe(&d.reference, 36, true).unwrap_or(&fallback);
-                let word = kind_word(&d.kind);
-                let text = match d.account.as_deref().and_then(|a| safe(a, 40, false)) {
-                    Some(account) => format!("{word} {account}"),
-                    None => format!("{word}, Übergabe {}", handover.number),
+                let document = if fits(&batch, BELEGFELD_1, &d.reference) {
+                    d.reference.as_str()
+                } else {
+                    &fallback
                 };
+                let word = kind_word(&d.kind);
+                let text = d
+                    .account
+                    .as_deref()
+                    .map(|account| format!("{word} {account}"))
+                    .filter(|text| fits(&batch, BUCHUNGSTEXT, text))
+                    .unwrap_or_else(|| format!("{word}, Übergabe {}", handover.number));
                 let booking = booking(&d.debit, &d.credit, d.amount, d.date)?
                     .with_document(document)
                     .with_text(&text);
@@ -220,20 +226,16 @@ pub fn render(
     Ok(Some(batch.to_bytes()))
 }
 
-/// `text` if it may stand in a DATEV field as it is: printable ASCII of at most `max`
-/// characters, not starting with a spreadsheet's formula characters, and for Belegfeld 1
-/// only the characters DATEV takes there.
-fn safe(text: &str, max: usize, document: bool) -> Option<&str> {
-    let allowed = |c: char| {
-        if document {
-            c.is_ascii_alphanumeric() || "_$&%*+-/".contains(c)
-        } else {
-            c.is_ascii_graphic() || c == ' '
-        }
-    };
-    let formula = text.starts_with(['=', '+', '-', '@']);
-    (!text.trim().is_empty() && text.len() <= max && !formula && text.chars().all(allowed))
-        .then_some(text)
+/// DATEV's field numbers of Belegfeld 1 and Buchungstext.
+const BELEGFELD_1: u8 = 11;
+const BUCHUNGSTEXT: u8 = 14;
+
+/// Whether `text` may stand in `field` as it is: the batch takes it there, and a spreadsheet
+/// would not read it as a formula.
+fn fits(batch: &Batch, field: u8, text: &str) -> bool {
+    !text.trim().is_empty()
+        && !text.starts_with(['=', '+', '-', '@'])
+        && batch.check(field, text).is_ok()
 }
 
 /// One document of a kind, as a line's text begins.

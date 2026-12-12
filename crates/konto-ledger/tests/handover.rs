@@ -73,6 +73,7 @@ fn bill(
             source: "s".into(),
             evidence: Digest::of(b"e"),
             corrects: None,
+            reversal: false,
         })
         .collect();
     let keys: BTreeSet<&str> = lines.iter().map(|l| l.0).collect();
@@ -840,11 +841,13 @@ fn hostile_ids_never_break_or_poison_a_batch() {
         documents,
         ["UE-1", "UE-1", "UE-1", "UE-1", "UE-1", "UE-1", "ok/1"]
     );
+    // Windows-1252 takes the umlaut; the emoji is not in it, so the text falls back.
+    let texts: Vec<_> = batch.bookings().iter().map(|b| b.text().unwrap()).collect();
+    assert_eq!(texts[4], "Zahlungseingang VKü-1");
     assert!(
-        batch.bookings()[4]
-            .text()
-            .unwrap()
-            .starts_with("Zahlungseingang, Übergabe 1")
+        texts[5].starts_with("Zahlungseingang, Übergabe 1"),
+        "{}",
+        texts[5]
     );
 }
 

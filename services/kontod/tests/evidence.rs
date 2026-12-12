@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 
 use axum::Router;
 use axum::http::StatusCode;
-use common::community::{self, CORRECTED, FAULT, MEMBERS, PLANT};
+use common::community::{self, CORRECTED, CORRECTED_RESIDUAL, Company, FAULT, MEMBERS, PLANT};
 use common::*;
-use konto_bill::{Bill, Evidence, Explanation, Verdict, explain_line, recompute};
+use konto_bill::{Bill, CorrectionKind, Evidence, Explanation, Verdict, explain_line, recompute};
 use konto_core::{ChargeId, jcs};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -34,19 +34,15 @@ async fn put(app: &Router, token: &str, charge: &str, document: &Value) -> (Stat
 
 struct Read {
     bill: Bill,
+    answer: Value,
     lines: BTreeMap<String, Explanation>,
 }
 
-/// A bill as its reader sees it: recomputed, and every line with evidence explained.
-async fn read(app: &Router, number: &str) -> Read {
-    let answer = as_(
-        app,
-        TOKEN_PORTAL,
-        "GET",
-        &format!("/v1/bills/{number}"),
-        None,
-    )
-    .await;
+/// A bill as its reader sees it at the company that issued it: recomputed, and every line
+/// with evidence explained.
+async fn read(app: &Router, account: &str, number: &str) -> Read {
+    let portal = Company::of(account).portal();
+    let answer = as_(app, portal, "GET", &format!("/v1/bills/{number}"), None).await;
     let bill: Bill = serde_json::from_value(answer["bill"].clone()).unwrap();
     assert_eq!(recompute(&bill), Verdict::Matches, "{number}");
     let mut lines = BTreeMap::new();
@@ -54,11 +50,15 @@ async fn read(app: &Router, number: &str) -> Read {
         let id = charge.as_str().unwrap();
         let at = format!("/v1/bills/{number}/evidence/{}", id.replace('/', "%2F"));
         let evidence: Evidence =
-            serde_json::from_value(as_(app, TOKEN_PORTAL, "GET", &at, None).await).unwrap();
+            serde_json::from_value(as_(app, portal, "GET", &at, None).await).unwrap();
         let explanation = explain_line(&bill, &ChargeId::new(id).unwrap(), &evidence).unwrap();
         lines.insert(id.to_owned(), explanation);
     }
-    Read { bill, lines }
+    Read {
+        bill,
+        answer,
+        lines,
+    }
 }
 
 fn decimals(v: &Value) -> Vec<Decimal> {
@@ -99,7 +99,7 @@ async fn the_month_holds_on(url: &str) {
         } else {
             "2026-11"
         };
-        bills.insert((*account, month), read(&app, number).await);
+        bills.insert((*account, month), read(&app, account, number).await);
     }
     let inputs = community::inputs();
 
@@ -120,11 +120,13 @@ async fn the_month_holds_on(url: &str) {
             for (s, v) in sold.iter_mut().zip(&expected) {
                 *s += v;
             }
-            // What the community gave and what the grid gave is what was used.
+            // What the community gave and what the supplier gave is what was used.
             let used = decimals(&month["members"][n]["consumption_first"]);
+            let residual = &bills[&(member.residual, key)];
+            let grid = &residual.lines[&format!("reststrom/{}/{key}", member.residual)];
             let both: Vec<Decimal> = expected
                 .iter()
-                .zip(values(line("reststrom")))
+                .zip(values(grid))
                 .map(|(a, b)| a + b)
                 .collect();
             assert_eq!(both, used, "{} {key}", member.name);
@@ -184,11 +186,71 @@ async fn the_month_holds_on(url: &str) {
         (Decimal::new(-75, 2), Decimal::new(75, 2))
     );
     assert_eq!(november.bill.request.preceding.len(), 1);
-    // The November bill deducts its instalment with the tax in it.
+
+    the_new_price_is_billed_once(&bills, &inputs);
+    // The supplier's November bill deducts its instalment with the tax in it.
+    let november = &bills[&(CORRECTED_RESIDUAL, "2026-11")];
     assert_eq!(
         november.bill.request.payments[0].tax,
         Some(Decimal::new(718, 2))
     );
+}
+
+/// The supplier's raised October price: each member's October line reversed with its own
+/// trace and rated anew in full, on one bill.
+fn the_new_price_is_billed_once(bills: &BTreeMap<(&str, &str), Read>, inputs: &Value) {
+    let prices: serde_json::Map<String, Value> = inputs["prices"].as_object().unwrap().clone();
+    let (first, now): (Decimal, Decimal) = (
+        inputs["prices_first"]["reststrom"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+        prices["reststrom"].as_str().unwrap().parse().unwrap(),
+    );
+    for (n, member) in MEMBERS.iter().enumerate() {
+        let read = &bills[&(member.residual, "2026-11")];
+        let at = |suffix: &str| format!("reststrom/{}/2026-10{suffix}", member.residual);
+        let october = &bills[&(member.residual, "2026-10")].lines[&at("")];
+        let reversal = &read.lines[&at("/storno")];
+        let rerating = &read.lines[&at("/neu")];
+        assert_eq!(
+            reversal.kind,
+            Some(CorrectionKind::Reversal),
+            "{}",
+            member.name
+        );
+        assert_eq!(reversal.quantity, -october.quantity);
+        assert_eq!(rerating.kind, Some(CorrectionKind::Rerating));
+        let used = decimals(&inputs["months"][0]["members"][n]["consumption"]);
+        let taken = taken(&inputs["months"][0], n, "consumption");
+        let residual: Decimal = used.iter().zip(&taken).map(|(u, t)| u - t).sum();
+        assert_eq!(rerating.quantity, residual, "{}", member.name);
+        // The faulty quarter hours fell in the sun: the community covered them whole, so the
+        // residual quantities stand and only the price is new.
+        assert_eq!(rerating.changed, 0, "{}", member.name);
+        assert!(rerating.message.contains("keine Menge hat sich geändert"));
+        let p = rerating.prices.unwrap();
+        assert_eq!((p.before, p.now), (first, now));
+
+        // The pair nets the new rating less the old one, to the cent of each line.
+        let net = |id: &str| {
+            read.bill
+                .computed
+                .sections
+                .iter()
+                .flat_map(|s| &s.lines)
+                .find(|l| l.charge.as_str() == id)
+                .unwrap()
+                .net
+        };
+        assert_eq!(net(&at("/storno")), -(october.quantity * first).round_dp(2));
+        assert_eq!(net(&at("/neu")), (residual * now).round_dp(2));
+        let labels = &read.answer["labels"];
+        assert_eq!(labels[at("/storno")]["tag"], "Storno");
+        assert_eq!(labels[at("/neu")]["tag"], "Neu berechnet");
+        assert_eq!(read.bill.request.preceding[0].charges.len(), 1);
+    }
 }
 
 #[tokio::test]

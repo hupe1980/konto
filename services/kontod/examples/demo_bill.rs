@@ -100,6 +100,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "evidence": [LINE],
         "matches": verdict == Verdict::Matches,
         "message": verdict.message_de(),
+        "einvoice": kontod::routes::einvoice(&bill),
+        "labels": konto_render::labels(&bill),
         "bill": bill,
     });
     std::fs::create_dir_all(directory.join("evidence"))?;

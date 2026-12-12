@@ -3,9 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { type Problem, send } from "./api.ts";
 
 export type Loaded<T> =
-  | { state: "loading" }
-  | { state: "done"; data: T }
-  | { state: "failed"; error: Problem | Error };
+  { state: "loading" } | { state: "done"; data: T } | { state: "failed"; error: Problem | Error };
 
 /** `url`'s answer; `null` loads nothing. `reload` asks again, `set` replaces it. */
 export function useLoad<T>(url: string | null) {

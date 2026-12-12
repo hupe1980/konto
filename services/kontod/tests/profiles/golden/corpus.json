@@ -19,7 +19,7 @@
       "sections": [{ "key": "energy", "title": "Strom", "ordinal": 1 }],
       "documents": [
         { "number": { "series": "R-2026", "sequence": 7 }, "period": ["2026-07-01", "2026-08-01"], "issue_date": "2026-08-03", "due_date": "2026-08-17", "scope": "taxed", "charges": ["sha256:93afa10fc7f2ebb060bd168635bc4d49061a872e3f778894c45c6e634b242742"], "digest": "sha256:33da039a9f0755d3ab32fb2b3ba6b88c863e4a4ed7739e61cb4aed0537e9e5dc" },
-        { "number": { "series": "R-2026", "sequence": 8 }, "period": ["2026-08-01", "2026-09-01"], "issue_date": "2026-09-02", "due_date": "2026-09-16", "scope": "taxed", "charges": ["sha256:7b0fdfa9dcb3268a21b4942ac92598acd546839a49ef51c1144cd5958b819ed4"], "preceding": [{ "number": { "series": "R-2026", "sequence": 7 }, "issue_date": "2026-08-03" }], "digest": "sha256:2c6f35291868796e3c4e853a8a5d996bf216717e7bd9d8a2d801326dc6bfa049" }
+        { "number": { "series": "R-2026", "sequence": 8 }, "period": ["2026-08-01", "2026-09-01"], "issue_date": "2026-09-02", "due_date": "2026-09-16", "scope": "taxed", "charges": ["sha256:7b0fdfa9dcb3268a21b4942ac92598acd546839a49ef51c1144cd5958b819ed4"], "preceding": [{ "number": { "series": "R-2026", "sequence": 7 }, "issue_date": "2026-08-03", "charges": ["sha256:93afa10fc7f2ebb060bd168635bc4d49061a872e3f778894c45c6e634b242742"] }], "digest": "sha256:2c6f35291868796e3c4e853a8a5d996bf216717e7bd9d8a2d801326dc6bfa049" }
       ]
     },
     {

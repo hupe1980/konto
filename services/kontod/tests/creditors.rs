@@ -23,7 +23,9 @@ async fn group(url: &str) -> Router {
     let mut fibre = request()["seller"].clone();
     fibre["name"] = json!("Musterstadt Glasfaser GmbH");
     fibre["iban"] = json!(B_IBAN);
-    let creditors = json!({ A: request()["seller"], B: fibre }).to_string();
+    let creditors =
+        json!({ A: request()["seller"], B: fibre, common::NORD: common::nord_seller() })
+            .to_string();
     let group = format!("{A},{B}");
     let (app, _, _) = service_with(
         url,

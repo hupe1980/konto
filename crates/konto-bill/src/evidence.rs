@@ -20,7 +20,7 @@ use serde_json::Value;
 use time::Date;
 
 use crate::bill::{Bill, turned};
-use crate::charge::{Charge, ChargeAmount};
+use crate::charge::{Charge, ChargeAmount, CorrectionKind};
 use crate::verify::{Verdict, recompute};
 
 /// At most this many intervals: a leap year of quarter hours.
@@ -88,12 +88,27 @@ pub struct Explanation {
     pub factors: Vec<FactorHead>,
     /// Whether the charge corrects an earlier one: then only what changed is listed.
     pub correction: bool,
+    /// What the correction does: adds a difference, cancels the line, or rates it anew.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<CorrectionKind>,
+    /// The unit price before and now, for a correction at another price.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prices: Option<Prices>,
     /// How many intervals changed; every one for a first charge.
     pub changed: usize,
     /// The days in order; for a correction the days with a change.
     pub days: Vec<DayTrace>,
     /// The result in German.
     pub message: String,
+}
+
+/// A unit price before a correction and with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Prices {
+    /// The corrected line's.
+    pub before: Decimal,
+    /// The correction's.
+    pub now: Decimal,
 }
 
 /// A factor's name and unit.
@@ -154,19 +169,22 @@ pub struct Corrected {
     pub document: Value,
 }
 
+/// `3 Viertelstunden`, `1 halben Stunde`.
+fn count(step_minutes: u32, n: usize) -> String {
+    let what = match (step_minutes, n) {
+        (15, 1) => "Viertelstunde",
+        (15, _) => "Viertelstunden",
+        (30, 1) => "halben Stunde",
+        (30, _) => "halben Stunden",
+        (_, 1) => "Stunde",
+        (_, _) => "Stunden",
+    };
+    format!("{} {what}", format_decimal_de(Decimal::from(n)))
+}
+
 /// The message of a trace that is complete, with how it was measured.
 fn message(quantity: Decimal, unit: &str, checked: &Checked, changed: Option<usize>) -> String {
-    let count = |n: usize| {
-        let what = match (checked.step_minutes, n) {
-            (15, 1) => "Viertelstunde",
-            (15, _) => "Viertelstunden",
-            (30, 1) => "halben Stunde",
-            (30, _) => "halben Stunden",
-            (_, 1) => "Stunde",
-            (_, _) => "Stunden",
-        };
-        format!("{} {what}", format_decimal_de(Decimal::from(n)))
-    };
+    let count = |n: usize| count(checked.step_minutes, n);
     let total = format!("{} {}", format_decimal_de(quantity), unit_label(unit));
     match changed {
         None => format!(
@@ -400,8 +418,8 @@ fn trace(
 ) -> Result<Explanation, Refusal> {
     let now = check(charge, document)?;
     let (quantity, unit) = metered(charge)?;
-    let before = match (&charge.corrects, corrected) {
-        (None, _) => None,
+    let (old, before) = match (&charge.corrects, corrected) {
+        (None, _) => (None, None),
         (Some(id), Some((old, document))) if &old.id == id => {
             if old.period != charge.period {
                 return Err(invalid(
@@ -418,7 +436,7 @@ fn trace(
                     ),
                 ));
             }
-            Some(was.values)
+            (Some(old), Some(was.values))
         }
         (Some(id), _) => {
             return Err(Refusal::new(
@@ -432,24 +450,7 @@ fn trace(
         }
     };
 
-    let mut total = sum(&now.values)?;
-    if let Some(before) = &before {
-        total = total
-            .checked_sub(sum(before)?)
-            .ok_or_else(Refusal::overflow)?;
-    }
-    if total != quantity {
-        let code = unit_label(unit);
-        return Err(invalid(
-            charge,
-            format!(
-                "die Intervalle ergeben {} {code}, abgerechnet sind {} {code}.",
-                format_decimal_de(total),
-                format_decimal_de(quantity)
-            ),
-        ));
-    }
-
+    let kind = classify(charge, old, quantity, unit, &now.values, before.as_deref())?;
     let mut days = days(charge.period, &now, before.as_deref())?;
     let quantity = if self_billed {
         turned(quantity)
@@ -466,19 +467,131 @@ fn trace(
         }
     }
     let changed = days.iter().map(|d| d.intervals.len()).sum();
+    let prices = old.and_then(|old| repriced(old, charge));
+    let message = match kind {
+        Some(kind @ (CorrectionKind::Reversal | CorrectionKind::Rerating)) => {
+            corrected_message(kind, quantity, unit, prices, now.step_minutes, changed)
+        }
+        _ => message(quantity, unit, &now, before.is_some().then_some(changed)),
+    };
     Ok(Explanation {
         charge: charge.id.clone(),
         quantity,
         unit: unit.to_owned(),
         intervals: now.values.len(),
         step_minutes: now.step_minutes,
-        message: message(quantity, unit, &now, before.is_some().then_some(changed)),
+        message,
         rule: now.rule,
         factors: now.factors.into_iter().map(|(head, _)| head).collect(),
         correction: before.is_some(),
+        kind,
+        prices,
         changed,
         days,
     })
+}
+
+/// How `charge` corrects `old`, once its quantity is what its kind demands of the traces.
+fn classify(
+    charge: &Charge,
+    old: Option<&Charge>,
+    quantity: Decimal,
+    unit: &str,
+    now: &[Decimal],
+    before: Option<&[Decimal]>,
+) -> Result<Option<CorrectionKind>, Refusal> {
+    let total = sum(now)?;
+    let was = before.map(sum).transpose()?;
+    let difference = match was {
+        Some(was) => total.checked_sub(was).ok_or_else(Refusal::overflow)?,
+        None => total,
+    };
+    let kind = old.map(|old| {
+        if charge.reversal {
+            CorrectionKind::Reversal
+        } else if charge.reprices(old) || (difference != quantity && total == quantity) {
+            CorrectionKind::Rerating
+        } else {
+            CorrectionKind::Difference
+        }
+    });
+    // A reversal cancels the old quantity with the old trace; a new rating holds the whole
+    // quantity; a difference what changed.
+    let expected = match kind {
+        Some(CorrectionKind::Reversal) => {
+            if before != Some(now) {
+                return Err(invalid(
+                    charge,
+                    "eine Stornierung hat den Nachweis der stornierten Position.",
+                ));
+            }
+            -total
+        }
+        Some(CorrectionKind::Rerating) => total,
+        _ => difference,
+    };
+    if expected != quantity {
+        let code = unit_label(unit);
+        return Err(invalid(
+            charge,
+            format!(
+                "die Intervalle ergeben {} {code}, abgerechnet sind {} {code}.",
+                format_decimal_de(expected),
+                format_decimal_de(quantity)
+            ),
+        ));
+    }
+    Ok(kind)
+}
+
+/// The unit price before and now, when `charge` bills `old`'s quantity at another one.
+fn repriced(old: &Charge, charge: &Charge) -> Option<Prices> {
+    match (&old.amount, &charge.amount) {
+        (
+            ChargeAmount::Metered {
+                unit_price: before, ..
+            },
+            ChargeAmount::Metered {
+                unit_price: now, ..
+            },
+        ) if before != now => Some(Prices {
+            before: *before,
+            now: *now,
+        }),
+        _ => None,
+    }
+}
+
+/// The message of a reversal or a new rating.
+fn corrected_message(
+    kind: CorrectionKind,
+    quantity: Decimal,
+    unit: &str,
+    prices: Option<Prices>,
+    step_minutes: u32,
+    changed: usize,
+) -> String {
+    let (amount, code) = (format_decimal_de(quantity), unit_label(unit));
+    if kind == CorrectionKind::Reversal {
+        return format!(
+            "{amount} {code}: hebt die bisherige Berechnung auf; Nachweis wie bisher, Zeitraum lückenlos, Summe stimmt."
+        );
+    }
+    let price = prices.map_or_else(String::new, |p| {
+        format!(
+            " zu {} statt bisher {} €/{code}",
+            format_decimal_de(p.now),
+            format_decimal_de(p.before)
+        )
+    });
+    let what = if changed == 0 {
+        "keine Menge hat sich geändert".to_owned()
+    } else {
+        format!("Änderung in {}", count(step_minutes, changed))
+    };
+    format!(
+        "{amount} {code} neu berechnet{price}, {what}: Nachweise unverändert, Zeitraum lückenlos, Summe stimmt."
+    )
 }
 
 /// Follow the line of `charge` on a sealed `bill` through its evidence.

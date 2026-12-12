@@ -104,6 +104,16 @@ fn a_statement_reads_as_one() {
 #[test]
 fn a_bill_names_the_bills_it_corrects() {
     let mut r = household();
+    // A second correction, of a line on November's bill.
+    let mut november = r
+        .charges
+        .iter()
+        .find(|c| c.is_correction())
+        .unwrap()
+        .clone();
+    november.id = konto_core::ChargeId::new("strom-2026-11-korrektur").unwrap();
+    november.corrects = Some(konto_core::ChargeId::new("strom-2026-11-arbeit").unwrap());
+    r.charges.push(november);
     r.preceding = vec![
         PrecedingInvoice {
             number: konto_bill::InvoiceNumber {
@@ -111,6 +121,7 @@ fn a_bill_names_the_bills_it_corrects() {
                 sequence: 12,
             },
             issue_date: day::parse("2026-12-31").unwrap(),
+            charges: vec![konto_core::ChargeId::new("strom-2026-12-arbeit").unwrap()],
         },
         PrecedingInvoice {
             number: konto_bill::InvoiceNumber {
@@ -118,6 +129,7 @@ fn a_bill_names_the_bills_it_corrects() {
                 sequence: 11,
             },
             issue_date: day::parse("2026-11-30").unwrap(),
+            charges: vec![konto_core::ChargeId::new("strom-2026-11-arbeit").unwrap()],
         },
     ];
     let bill = sealed(&r, 13);

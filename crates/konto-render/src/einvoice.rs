@@ -14,6 +14,8 @@
 //! not given. A correction between two German parties is BT-3 `384` (XRechnung BR-DE-17;
 //! Peppol BIS 3.1 allows it only then) and names the bills it corrects in BG-3.
 
+use core::fmt::Write as _;
+
 use en16931::billing_adapter::from_billing;
 use en16931::invoice::{
     Contact, Party, PaymentInstructions, Period, PostalAddress, PrecedingInvoice,
@@ -136,6 +138,48 @@ pub fn is_xrechnung(bill: &Bill) -> bool {
         && (b.electronic_address.is_some() || b.leitweg_id.is_some())
 }
 
+/// The e-invoice a sealed bill is: the profile its XML follows, for every reader to name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct EinvoiceProfile {
+    /// `XRechnung 3.0` or `EN 16931`.
+    pub profile: &'static str,
+    /// What the XML declares in BT-24.
+    pub specification: &'static str,
+    /// The syntaxes it is written in.
+    pub syntaxes: [&'static str; 2],
+    /// Whether the PDF carries it (ZUGFeRD): always.
+    pub embedded_in_pdf: bool,
+}
+
+impl EinvoiceProfile {
+    /// „E-Rechnung nach XRechnung 3.0 (EN 16931), als XML in CII und UBL; in der PDF
+    /// eingebettet (ZUGFeRD).“
+    #[must_use]
+    pub fn sentence(&self) -> String {
+        let profile = if self.profile == profiles::EN16931.id {
+            "EN 16931".to_owned()
+        } else {
+            format!("{} (EN 16931)", self.profile)
+        };
+        format!(
+            "E-Rechnung nach {profile}, als XML in CII und UBL; in der PDF eingebettet (ZUGFeRD)."
+        )
+    }
+}
+
+/// The e-invoice profile of a bill: XRechnung for a buyer with an electronic address or
+/// Leitweg-ID, else the core EN 16931.
+#[must_use]
+pub fn einvoice_profile(bill: &Bill) -> EinvoiceProfile {
+    let p = profile(bill);
+    EinvoiceProfile {
+        profile: p.id,
+        specification: p.specification_id,
+        syntaxes: ["cii", "ubl"],
+        embedded_in_pdf: true,
+    }
+}
+
 /// The profile the bill's e-invoice follows.
 fn profile(bill: &Bill) -> &'static Profile {
     if is_xrechnung(bill) {
@@ -226,6 +270,7 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
     }
     let header = builder.build();
     let mut invoice = from_billing(&doc, header).map_err(refuse)?;
+    identify_lines(bill, &mut invoice)?;
     // BG-3: the earlier bills whose charges this one corrects. CII carries one reference, so
     // its writer keeps the first; UBL and the documents a person reads carry all.
     for p in &r.preceding {
@@ -242,6 +287,77 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
         invoice.buyer.vat_identifier = None;
     }
     Ok(invoice)
+}
+
+/// The longest line note (BT-127) konto writes; a longer heading is cut, never refused.
+pub const MAX_LINE_NOTE: usize = 512;
+
+/// Make every line identify its service without the PDF: its period (BG-26), the contract
+/// it was rated under (BT-128), the producer's product (BT-155) and a note (BT-127) with the
+/// section's heading and, for a correction, what it does and the bill it corrects. The
+/// lines are in the bill's order, which is the order of `computed`.
+fn identify_lines(bill: &Bill, invoice: &mut Invoice) -> Result<(), Refusal> {
+    let r = &bill.request;
+    let order = bill.computed.sections.iter().flat_map(|s| &s.lines);
+    for (line, computed) in invoice.lines.iter_mut().zip(order) {
+        let charge = r
+            .charges
+            .iter()
+            .find(|c| c.id == computed.charge)
+            .ok_or_else(|| refuse(format!("Position {} fehlt", computed.charge)))?;
+        let last = charge
+            .period
+            .end()
+            .previous_day()
+            .ok_or_else(Refusal::overflow)?;
+        // A line period must lie within the invoice period (PEPPOL-EN16931-R110, R111), so a
+        // correction of an earlier month names its period in the note instead.
+        let inside = r.period.contains(&charge.period);
+        if inside {
+            line.period = Some(Period {
+                start: Some(date(charge.period.start())?),
+                end: Some(date(last)?),
+            });
+        }
+        line.object_identifier = Some(Identifier::new(charge.contract.as_str()));
+        line.item.seller_identifier = Some(charge.product.clone());
+        let heading = r
+            .sections
+            .iter()
+            .find(|s| s.key == charge.section)
+            .map_or(charge.section.as_str(), |s| s.title.as_str());
+        let mut note = heading.to_owned();
+        if let Some(kind) = r.correction_kind(charge) {
+            note.push_str(": ");
+            note.push_str(crate::view::correction_tag(kind));
+            if let Some(p) = r.corrected_on(charge) {
+                let _ = write!(
+                    note,
+                    " zu Rechnung {} vom {}",
+                    p.number,
+                    konto_core::format_date_de(p.issue_date)
+                );
+            }
+        }
+        if !inside {
+            let _ = write!(
+                note,
+                "; Leistungszeitraum {} bis {}",
+                konto_core::format_date_de(charge.period.start()),
+                konto_core::format_date_de(last)
+            );
+        }
+        line.note = Some(cut(&note, MAX_LINE_NOTE));
+    }
+    Ok(())
+}
+
+/// `text` cut to at most `max` characters.
+fn cut(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => text[..at].to_owned(),
+        None => text.to_owned(),
+    }
 }
 
 /// The sealed bill's e-invoice as XML: XRechnung 3.0, or EN 16931 for a consumer by post.

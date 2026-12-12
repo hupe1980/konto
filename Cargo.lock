@@ -1242,9 +1242,9 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "datev"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da3e5ea79ea3ea414827fd4cb73b81d566a4e0031204d5552a58bd058e6f0794"
+checksum = "6f9a307c7ed4699f61185fc90f5772f403bd981d987f9871d5b209e955c734e7"
 
 [[package]]
 name = "der"
@@ -2867,7 +2867,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "clap",
  "datev",
@@ -2883,7 +2883,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2896,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2909,7 +2909,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2922,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "konto-events"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "cloudevents-kit",
  "schemars 1.2.3",
@@ -2933,7 +2933,7 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "datev",
  "doubleentry",
@@ -2949,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2969,7 +2969,7 @@ dependencies = [
 
 [[package]]
 name = "konto-service"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2990,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "konto-wasm"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "konto-bill",
  "konto-core",
@@ -3000,7 +3000,7 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "axum",

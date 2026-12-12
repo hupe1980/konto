@@ -203,8 +203,9 @@ reads it.
 - **The same bytes every time.** „Erzeugt am“ is the cut, on a German clock; a batch fetched
   twice, or from a restored backup, is the same file.
 - **Safe to open.** konto writes every text itself, German word first. A reference goes into
-  a field only when it is plain ASCII, fits, and cannot start a spreadsheet formula
-  (`= + - @`); otherwise the field holds `UE-7` or the word alone.
+  a field only when the field's character set holds it (umlauts in the Buchungstext, plain
+  ASCII in Belegfeld 1), it fits, and it cannot start a spreadsheet formula (`= + - @`);
+  otherwise the field holds `UE-7` or the word with the Übergabe's number.
 - **No personal data.** Contract account numbers and document numbers, never a name, an
   address or an IBAN.
 

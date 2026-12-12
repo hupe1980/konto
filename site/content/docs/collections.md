@@ -141,7 +141,7 @@ suspended.
 ## The claims behind an order
 
 The engine may show why a site is suspended. `GET /v1/orders/claims?client_reference=…`
-with its producer token answers the claims the reviewer decided on, as they stood at the
-decision: each claim with its bill, the charges' `source` references, due date, open amount
+with its producer token answers every claim the reviewer decided on, as it stood at the
+decision, and their number as `total`: each claim with its bill, the charges' `source` references, due date, open amount
 and `matched` (false for a claim konto could not tie to a bill). The reviewer and the
 reason stay in konto; an order of another engine or creditor answers 404.

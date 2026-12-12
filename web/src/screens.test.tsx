@@ -133,10 +133,26 @@ describe("the bill", () => {
   it("names the bills a correction corrects", () => {
     const corrected = answer("Stadtwerke", "Korrektur Dezember");
     corrected.bill.request.preceding = [
-      { number: { series: "R-2026", sequence: 12 }, issue_date: "2026-12-31" },
+      { number: { series: "R-2026", sequence: 12 }, issue_date: "2026-12-31", charges: ["c0"] },
     ];
     const { container } = render(<BillView answer={corrected} sources={SOURCES} />);
     expect(container.textContent).toContain("Korrigiert Rechnung R-2026-000012 vom 31.12.2026.");
+  });
+
+  it("reads a late price as the line reversed and rated anew, and names the e-invoice", () => {
+    const repriced = answer("Stadtwerke", "Reststrom Oktober");
+    repriced.labels = {
+      c1: { tag: "Neu berechnet", note: "0,318 €/kWh statt bisher 0,312 €/kWh" },
+    };
+    repriced.einvoice = {
+      profile: "XRechnung 3.0",
+      text: "E-Rechnung nach XRechnung 3.0 (EN 16931), als XML in CII und UBL; in der PDF eingebettet (ZUGFeRD).",
+    };
+    render(<BillView answer={repriced} sources={SOURCES} />);
+    const row = screen.getByRole("rowheader", { name: /Reststrom Oktober/ });
+    expect(row.textContent).toContain("Neu berechnet");
+    expect(row.textContent).toContain("0,318 €/kWh statt bisher 0,312 €/kWh");
+    expect(screen.getByText(/E-Rechnung nach XRechnung 3\.0/)).toBeTruthy();
   });
 
   it("lists each instalment with the tax in it", () => {

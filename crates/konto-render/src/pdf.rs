@@ -304,7 +304,7 @@ mod tests {
             let limit = width - Abs::cm(2.0) + Abs::pt(0.5);
             assert!(right_edge(&page.frame, Point::zero()) <= limit);
         }
-        assert!(pdf(&bill, None).is_ok());
+        pdf(&bill, None).unwrap();
     }
 
     #[test]

@@ -16,7 +16,7 @@
   "runtimePlatform": "Rust {{ config.extra.msrv }}",
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
-  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, sub-ledger, general ledger, DATEV, EXTF, SAP, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
+  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, EN 16931, invoice correction, Storno, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, sub-ledger, general ledger, DATEV, EXTF, SAP, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
 }, {
   "@context": "https://schema.org",
   "@type": "FAQPage",
@@ -25,6 +25,7 @@
     {"@type": "Question", "name": "How does konto differ from a billing engine?", "acceptedAnswer": {"@type": "Answer", "text": "A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff."}},
     {"@type": "Question", "name": "Can a customer check a konto bill?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them."}},
     {"@type": "Question", "name": "Which e-invoice formats does konto write?", "acceptedAnswer": {"@type": "Answer", "text": "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."}},
+    {"@type": "Question", "name": "How does konto correct a bill when a price changes afterwards?", "acceptedAnswer": {"@type": "Answer", "text": "The engine sends the old line's reversal and the line rated anew at the new price in one delivery. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price without its reversal, so nothing is billed twice."}},
     {"@type": "Question", "name": "Does konto replace the general ledger?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."}},
     {"@type": "Question", "name": "Is konto ready for production?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0."}}
   ]
@@ -91,7 +92,7 @@
     </article>
     <article>
       <h3>Legal e-invoices</h3>
-      <p>Seller and buyer per § 14 UStG, XRechnung 3.0 in CII or UBL validated before it is written, and one PDF that is archivable, accessible and carries the e-invoice.</p>
+      <p>Seller and buyer per § 14 UStG, XRechnung 3.0 in CII or UBL validated before it is written, every line naming its period, contract and product, and one PDF that is archivable, accessible and carries the e-invoice.</p>
       <a href="{{ get_url(path='@/docs/invoice.md') | safe }}">Invoices and documents</a>
     </article>
     <article>
@@ -152,6 +153,7 @@ let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, e-invoice inside</co
     <div><dt>How does konto differ from a billing engine?</dt><dd>A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff.</dd></div>
     <div><dt>Can a customer check a konto bill?</dt><dd>Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them.</dd></div>
     <div><dt>Which e-invoice formats does konto write?</dt><dd>XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing).</dd></div>
+    <div><dt>How does konto correct a bill when a price changes afterwards?</dt><dd>The engine sends the old line's reversal and the line rated anew at the new price in one delivery. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price without its reversal, so nothing is billed twice.</dd></div>
     <div><dt>Does konto replace the general ledger?</dt><dd>No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close.</dd></div>
     <div><dt>Is konto ready for production?</dt><dd>No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0.</dd></div>
   </dl>

@@ -44,6 +44,13 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   same delivery (else `correction_unknown`), with the same VAT category and rate (else
   `correction_vat_changed`). It goes on the next bill, whatever its service period, and
   that bill names the earlier bill which carried the corrected charge.
+- **A new price is a reversal and a new rating.** A correction at the corrected line's
+  price carries the difference. A late change of a dated price instead sends two
+  corrections of the line in one delivery: its exact negation, which konto recognises as
+  the reversal („Storno“), and the whole quantity at the new price („Neu berechnet“). A
+  correction at another price without the reversal beside it, or a second reversal of a
+  line, is refused (`correction_unbalanced`), so nothing is billed twice. konto decides
+  what a reversal is; a producer's `reversal` field is ignored.
 - **Checked before it is stored.** Quantity times unit price must give the net amount. A
   line in category `E`, `AE` or `O` needs its `tax_exemption` (text, VATEX code or both),
   which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown

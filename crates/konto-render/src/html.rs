@@ -56,6 +56,7 @@ tfoot th, tfoot td { font-weight: 600; border-bottom: none; }
 main, td, th, address { overflow-wrap: anywhere; }
 .total th, .total td { font-size: 1.1rem; border-top: 2px solid var(--ink); }
 .tag { font-size: .75rem; border: 1px solid var(--line); border-radius: .25rem; padding: 0 .3rem; margin-left: .4rem; }
+.note { display: block; font-size: .85rem; color: var(--muted); }
 footer { margin-top: 2.5rem; color: var(--muted); font-size: .85rem; }
 code { word-break: break-all; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -136,10 +137,14 @@ fn sections_html(v: &View) -> String {
             r#"<table class="lines"><caption class="visually-hidden">Positionen {title}</caption><thead><tr><th scope="col">Position</th><th scope="col">Zeitraum</th><th scope="col" class="num">Menge</th><th scope="col" class="num">Preis</th><th scope="col" class="num">Netto</th></tr></thead><tbody>"#
         );
         for line in &section.lines {
-            let tag = if line.correction {
-                r#"<span class="tag">Korrektur</span>"#
-            } else {
-                ""
+            let tag = line
+                .tag
+                .as_deref()
+                .map(|t| format!(r#"<span class="tag">{}</span>"#, escape(t)))
+                .unwrap_or_default();
+            let tag = match &line.note {
+                Some(note) => format!(r#"{tag}<span class="note">{}</span>"#, escape(note)),
+                None => tag,
             };
             let _ = write!(
                 out,
@@ -220,8 +225,12 @@ pub fn html(bill: &Bill, change: Option<&Variance>) -> String {
     out.push_str(&totals_html(&v));
     let _ = write!(
         out,
-        "<footer><p><strong>Nachrechnen:</strong> Dieser Beleg lässt sich aus seinen Positionen auf den Cent nachrechnen. Prüfsumme <code>{}</code> (SHA-256).</p><p>{}</p><p>{}</p></footer></main></body></html>",
+        "<footer><p><strong>Nachrechnen:</strong> Dieser Beleg lässt sich aus seinen Positionen auf den Cent nachrechnen. Prüfsumme <code>{}</code> (SHA-256).</p>{}<p>{}</p><p>{}</p></footer></main></body></html>",
         escape(&v.digest),
+        v.einvoice
+            .as_deref()
+            .map(|e| format!("<p>{}</p>", escape(e)))
+            .unwrap_or_default(),
         escape(&v.contact),
         escape(&v.legal)
     );

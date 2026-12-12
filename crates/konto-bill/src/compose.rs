@@ -150,7 +150,8 @@ fn line(charge: &Charge) -> Result<Line, Refusal> {
     Ok(line.with_vat(vat(charge)?))
 }
 
-/// The bill order: sections by `(ordinal, key)`, lines by `(correction, start, product, id)`.
+/// The bill order: sections by `(ordinal, key)`, lines by `(correction, start, product, id)`,
+/// a reversal before the new rating it makes room for.
 pub(crate) fn ordered(request: &BillRequest) -> Vec<(SectionKey, Vec<&Charge>)> {
     let mut sections: Vec<_> = request.sections.iter().collect();
     sections.sort_by(|a, b| (a.ordinal, &a.key).cmp(&(b.ordinal, &b.key)));
@@ -163,12 +164,20 @@ pub(crate) fn ordered(request: &BillRequest) -> Vec<(SectionKey, Vec<&Charge>)> 
                 .filter(|c| c.section == section.key)
                 .collect();
             charges.sort_by(|a, b| {
-                (a.is_correction(), a.period.start(), &a.product, &a.id).cmp(&(
-                    b.is_correction(),
-                    b.period.start(),
-                    &b.product,
-                    &b.id,
-                ))
+                (
+                    a.is_correction(),
+                    a.period.start(),
+                    &a.product,
+                    !a.reversal,
+                    &a.id,
+                )
+                    .cmp(&(
+                        b.is_correction(),
+                        b.period.start(),
+                        &b.product,
+                        !b.reversal,
+                        &b.id,
+                    ))
             });
             (section.key.clone(), charges)
         })

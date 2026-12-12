@@ -27,9 +27,10 @@ build your own service on the crates.
   quarter hours; „Was hat sich geändert?“ splits every change into effects that add up to
   the cent.
 - **Legal documents.** Seller and buyer per § 14 UStG; XRechnung 3.0 (EN 16931 for
-  households by post) in CII or UBL, validated before it is written; a correction names the
-  bill it corrects, and fees outside the scope of VAT get their own statement; one PDF that is
-  PDF/A-3b, PDF/UA-1 and ZUGFeRD, with a GiroCode for transfers.
+  households by post) in CII or UBL, validated before it is written, every line naming its
+  period, contract and product; a correction names the bill it corrects, a new price comes as
+  „Storno“ and „Neu berechnet“, and fees outside the scope of VAT get their own statement;
+  one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD, with a GiroCode for transfers.
 - **Exact money, both ways.** Decimals, never floats; VAT derived once per group; payments
   allocated in the order of § 366 BGB; review, then confirm for every booking. A
   generator's feed-in is billed as a Gutschrift, and credit is paid out in reviewed runs as

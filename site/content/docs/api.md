@@ -19,12 +19,12 @@ it, and this page, equal to the router.
 |---|---|---|
 | `GET /health` | none | liveness |
 | `GET /openapi.json` | none | the OpenAPI document |
-| `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT |
+| `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT; a new price comes as reversal and new rating in one delivery |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | deliver the [evidence](@/docs/evidence.md) of a charge: accepted only under the digest the charge carries, when its intervals add up |
 | `POST /v1/events` | a configured sender (signature) | the umbrella's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |
 | `POST /v1/bills/preview` | producer, clerk | preview an explicit bill request |
-| `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict, its title and the charges that have evidence |
+| `GET /v1/bills/{number}` | clerk, portal, customer | a sealed bill with konto's verdict, its title, the charges that have evidence, the e-invoice it carries and how each correction line reads |
 | `GET /v1/bills/{number}/evidence/{charge}` | clerk, portal, customer | what the check of one line down to its intervals needs |
 | `GET /v1/bills/{number}/document` | clerk, portal, customer | the sealed bill as the umbrella's `bill@1` document |
 | `POST /v1/accounts/{account}/erasure` | clerk | erase the account's personal data that no law requires konto to keep; answers the `erasure@1` document and emits it to the operator and the engines |

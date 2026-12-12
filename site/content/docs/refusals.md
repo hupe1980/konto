@@ -74,6 +74,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `creditor_required` | 422 | A session with accounts at several creditors names none on an account or bill route. | Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie. |
 | `correction_unknown` | 422 | A correction names a charge konto never received for this account. | Die Korrektur muss eine gelieferte Position desselben Vertragskontos nennen. |
 | `correction_vat_changed` | 422 | A correction has another VAT category or rate than the charge it corrects. | Die Korrektur mit Steuerkategorie und Steuersatz der korrigierten Position liefern. |
+| `correction_unbalanced` | 422 | A correction would bill a line twice: a second reversal of it, or another price without its reversal in the same delivery. | Einen neuen Preis als Storno der Position und Neuberechnung in einer Lieferung senden; jede Position nur einmal stornieren. |
 | `event_signature` | 401 | An event without a valid webhook signature of a configured sender. | Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen. |
 | `event_invalid` | 422 | An event whose envelope or data the profile does not allow. | Das Ereignis nach dem Profil im dataschema korrigieren. |
 | `event_conflict` | 409 | An event id seen before from the same sender and source, with other content. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |

@@ -11,9 +11,7 @@ import { Failure, Loading } from "./ui.tsx";
 export type Explained = (Verdict & { explanation?: Explanation }) | null;
 
 type State =
-  | { state: "busy" }
-  | { state: "done"; line: Explained }
-  | { state: "failed"; why: string };
+  { state: "busy" } | { state: "done"; line: Explained } | { state: "failed"; why: string };
 
 export function Evidence({ load }: { load: () => Promise<Explained> }) {
   const [state, setState] = useState<State>({ state: "busy" });

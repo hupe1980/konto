@@ -5,7 +5,14 @@ import { messageOf, request, send } from "./api.ts";
 import { Evidence, type Explained } from "./Evidence.tsx";
 import { abs, formatDate, formatMoney, lastDay, negate, prose } from "./format.ts";
 import { explain, recompute, type Verdict } from "./recompute.ts";
-import { type Bill, type BillAnswer, billNumber, formatNumber, outOfScope } from "./types.ts";
+import {
+  type Bill,
+  type BillAnswer,
+  billNumber,
+  formatNumber,
+  type LineLabel,
+  outOfScope,
+} from "./types.ts";
 import { Button, Card, Figure, Label, Money } from "./ui.tsx";
 
 /** Where the bill's documents and the recompute module come from. */
@@ -187,6 +194,7 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
           E-Rechnung (XML)
         </Button>
       </div>
+      {answer.einvoice && <p className="-mt-3 text-sm text-text-2">{answer.einvoice.text}</p>}
       <p role="status" aria-live="polite" className="min-h-6">
         {check.state === "busy" && "Wird nachgerechnet …"}
         {check.state === "done" && check.verdict === null && (
@@ -239,6 +247,7 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
                     line={l}
                     net={read(l.net)}
                     charge={r.charges.find((ch) => ch.id === l.charge)}
+                    label={answer.labels?.[l.charge]}
                     load={answer.evidence.includes(l.charge) ? line : null}
                   />
                 ))}
@@ -299,9 +308,11 @@ function Line({
   line,
   net,
   charge,
+  label,
   load,
 }: {
   line: Bill["computed"]["sections"][number]["lines"][number];
+  label: LineLabel | undefined;
   net: string;
   charge: Bill["request"]["charges"][number] | undefined;
   load: ((charge: string) => Promise<Explained>) | null;
@@ -309,6 +320,7 @@ function Line({
   const [open, setOpen] = useState(false);
   const panel = useId();
   const what = charge?.description ?? line.charge;
+  const tag = label?.tag ?? (line.correction ? "Korrektur" : undefined);
   const evidence = useCallback(
     () => load?.(line.charge) ?? Promise.resolve(null),
     [load, line.charge],
@@ -318,9 +330,10 @@ function Line({
       <tr className={`align-top ${open ? "" : "border-b border-separator"}`}>
         <th scope="row" className="py-2 pr-3 font-normal">
           {what}
-          {line.correction && (
-            <span className="ml-2 rounded-full bg-info-fill px-2 text-sm text-info">Korrektur</span>
+          {tag && (
+            <span className="ml-2 rounded-full bg-info-fill px-2 text-sm text-info">{tag}</span>
           )}
+          {label?.note && <span className="block text-sm text-text-2">{label.note}</span>}
           {charge && (
             <span className="block text-sm whitespace-nowrap text-text-2">
               {formatDate(charge.period.start)} – {lastDay(charge.period.end)}

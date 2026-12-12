@@ -4,7 +4,9 @@
 //! cannot say different things. Values are unescaped text; each renderer makes them safe
 //! for its own syntax.
 
-use konto_bill::{Bill, BillStatus, ChargeAmount, PaymentReceived, Variance};
+use konto_bill::{
+    Bill, BillRequest, BillStatus, Charge, ChargeAmount, CorrectionKind, PaymentReceived, Variance,
+};
 use konto_core::{format_date_de, format_decimal_de, format_eur, unit_label};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -56,8 +58,11 @@ pub struct Due {
 pub struct Line {
     /// What was billed.
     pub description: String,
-    /// Whether it corrects an earlier bill.
-    pub correction: bool,
+    /// For a correction what it does: „Korrektur“, „Storno“ or „Neu berechnet“.
+    pub tag: Option<String>,
+    /// For a correction what the reader needs beside it: the earlier price, the bill it
+    /// corrects.
+    pub note: Option<String>,
     /// `01.01.2027 – 31.01.2027`.
     pub period: String,
     /// `312,4 kWh`, empty for a fixed amount.
@@ -129,10 +134,94 @@ pub struct View {
     pub total: Row,
     /// The digest, hex.
     pub digest: String,
+    /// The e-invoice the bill is, named: „E-Rechnung nach XRechnung 3.0 …“; none for a
+    /// preview.
+    pub einvoice: Option<String>,
     /// Who answers questions.
     pub contact: String,
     /// Seller name, tax identifiers and IBAN.
     pub legal: String,
+}
+
+/// How a correction line reads: its tag and what the reader needs beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LineLabel {
+    /// „Korrektur“, „Storno“ or „Neu berechnet“.
+    pub tag: &'static str,
+    /// „0,318 €/kWh statt bisher 0,312 €/kWh; zu Rechnung E-2026-000004 vom 05.11.2026“.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// The tag of a correction kind.
+#[must_use]
+pub const fn correction_tag(kind: CorrectionKind) -> &'static str {
+    match kind {
+        CorrectionKind::Difference => "Korrektur",
+        CorrectionKind::Reversal => "Storno",
+        CorrectionKind::Rerating => "Neu berechnet",
+    }
+}
+
+/// The label of `charge` on the bill of `request`; `None` for a regular line.
+#[must_use]
+pub fn label(request: &BillRequest, charge: &Charge) -> Option<LineLabel> {
+    let kind = request.correction_kind(charge)?;
+    let mut note = Vec::new();
+    match kind {
+        CorrectionKind::Reversal => note.push("hebt die bisherige Berechnung auf".to_owned()),
+        CorrectionKind::Rerating => {
+            let before = charge
+                .corrects
+                .as_ref()
+                .and_then(|c| request.reversal_of(c));
+            if let (
+                Some(ChargeAmount::Metered {
+                    unit, unit_price, ..
+                }),
+                ChargeAmount::Metered {
+                    unit: now_unit,
+                    unit_price: now,
+                    ..
+                },
+            ) = (before.map(|b| &b.amount), &charge.amount)
+                && (unit_price != now || unit != now_unit)
+            {
+                note.push(format!(
+                    "{} statt bisher {}",
+                    price(*now, now_unit),
+                    price(*unit_price, unit)
+                ));
+            }
+        }
+        CorrectionKind::Difference => {}
+    }
+    if let Some(p) = request.corrected_on(charge) {
+        note.push(format!(
+            "zu Rechnung {} vom {}",
+            p.number,
+            format_date_de(p.issue_date)
+        ));
+    }
+    Some(LineLabel {
+        tag: correction_tag(kind),
+        note: (!note.is_empty()).then(|| note.join("; ")),
+    })
+}
+
+/// `0,318 €/kWh`.
+fn price(value: Decimal, unit: &str) -> String {
+    format!("{}\u{a0}€/{}", format_decimal_de(value), unit_label(unit))
+}
+
+/// Every correction line's label by charge, for a reader that draws the bill itself.
+#[must_use]
+pub fn labels(bill: &Bill) -> std::collections::BTreeMap<String, LineLabel> {
+    let r = &bill.request;
+    r.charges
+        .iter()
+        .filter_map(|c| label(r, c).map(|l| (c.id.to_string(), l)))
+        .collect()
 }
 
 fn party(name: &str, lines: &[String], post_code: &str, city: &str) -> Party {
@@ -240,17 +329,14 @@ fn sections(bill: &Bill) -> Vec<Section> {
                     unit_price,
                 } => (
                     format!("{} {}", format_decimal_de(*quantity), unit_label(code)),
-                    format!(
-                        "{}\u{a0}€/{}",
-                        format_decimal_de(*unit_price),
-                        unit_label(code)
-                    ),
+                    price(*unit_price, code),
                 ),
                 ChargeAmount::Fixed { .. } => (String::new(), String::new()),
             };
             lines.push(Line {
                 description: charge.description.clone(),
-                correction: line.correction,
+                tag: label(r, charge).map(|l| l.tag.to_owned()),
+                note: label(r, charge).and_then(|l| l.note),
                 period: format!(
                     "{} – {}",
                     format_date_de(charge.period.start()),
@@ -469,6 +555,8 @@ pub fn view(bill: &Bill, change: Option<&Variance>) -> View {
         totals,
         total,
         digest: bill.digest.to_string(),
+        einvoice: matches!(bill.status, BillStatus::Sealed { .. })
+            .then(|| crate::einvoice::einvoice_profile(bill).sentence()),
         contact: format!(
             "Fragen: {}, {} · {}",
             s.contact.name, s.contact.phone, s.contact.email

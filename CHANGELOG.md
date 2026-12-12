@@ -3,6 +3,37 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.10.0
+
+Every e-invoice line says what it bills, and a late price is corrected so that nothing is
+billed twice.
+
+- **Lines:** each EN 16931 line carries its service period (BG-26) when it lies within the
+  bill's period, the contract (BT-128), the producer's product (BT-155), and a note
+  (BT-127) with the section, the correction's kind, the bill it corrects and, outside the
+  bill's period, the service period.
+- **The e-invoice is named:** HTML, PDF and `GET /v1/bills/{number}` (`einvoice`) say
+  which profile the bill carries, in which syntaxes, and whether it is in the PDF.
+- **Reversal and new rating:** a late change of a dated price arrives as the corrected
+  line's exact negation and the whole quantity at the new price, in one delivery. konto
+  recognises the reversal itself, shows the pair as „Storno“ and „Neu berechnet“ with the
+  price before and now, and explains both to the quarter hour. A correction at another
+  price without its reversal, or a second reversal of a line, is refused
+  (`correction_unbalanced`). `GET /v1/bills/{number}` answers each correction line's tag
+  and note (`labels`).
+- **Two companies in the demo:** the energy community's residual supply is billed by a
+  second company, which reverses and re-rates October in November. `just community` names
+  which company bills what, and the prices October was first billed at.
+- **Fixed:** a suspension kept only the first 500 of the claims its decision assessed, so
+  an engine could not tell a complete set from a cut one. `GET /v1/orders/claims` now
+  answers every claim, up to a case's 10,000, and their `total`.
+- **DATEV:** a Buchungstext keeps what the batch's character set can hold, umlauts
+  included (datev 0.2).
+- **Breaking:** a sealed bill's `preceding` names the corrected charges, and a charge
+  carries `reversal`; both are in the bill's own digest. The view's line has `tag` and
+  `note` instead of `correction`. The schema baseline gained `charges.reverses`: a 0.9
+  database is recreated. The `bill@1` document and its digests are unchanged.
+
 ## 0.9.0
 
 konto hands its books to the general ledger: SAP or any ERP as a numbered Übergabe, DATEV

@@ -61,6 +61,7 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
             source: "s".into(),
             evidence: Digest::of(b"e"),
             corrects: None,
+            reversal: false,
         })
         .collect();
     let sections = keys

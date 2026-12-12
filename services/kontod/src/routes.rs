@@ -221,7 +221,19 @@ pub(crate) async fn bill_read(
     Ok(Json(json!({
         "bill": bill, "title": title, "digest": digest, "evidence": evidence,
         "verdict": verdict, "matches": matches, "message": message,
+        "einvoice": einvoice(&bill), "labels": konto_render::labels(&bill),
     })))
+}
+
+/// The e-invoice a sealed bill is, with the sentence its documents print.
+#[must_use]
+pub fn einvoice(bill: &Bill) -> Value {
+    let profile = konto_render::einvoice_profile(bill);
+    json!({
+        "profile": profile.profile, "specification": profile.specification,
+        "syntaxes": profile.syntaxes, "embedded_in_pdf": profile.embedded_in_pdf,
+        "text": profile.sentence(),
+    })
 }
 
 /// `GET /v1/bills/{number}/document`: the sealed bill as the umbrella's `bill@1`.
@@ -665,8 +677,8 @@ pub(crate) async fn store_charges(
     account: Option<&AccountId>,
     delivered: &[RatedCharge],
 ) -> Result<(usize, usize), Problem> {
-    let mut rows = Vec::with_capacity(delivered.len());
     let mut charges = Vec::with_capacity(delivered.len());
+    let mut zones = Vec::with_capacity(delivered.len());
     for rated in delivered {
         let resolved = match engine {
             Some(engine) => feed_in_account(state, (creditor, engine), account, rated).await?,
@@ -675,15 +687,23 @@ pub(crate) async fn store_charges(
         let Rated { charge, zone } =
             rated.to_charge(resolved.as_ref().or(account), creditor.clone())?;
         charge.validate()?;
+        charges.push(charge);
+        zones.push(zone);
+    }
+    check_corrections(state, creditor, &mut charges).await?;
+    let mut rows = Vec::with_capacity(charges.len());
+    for (charge, zone) in charges.iter().zip(zones) {
         rows.push(ChargeRow {
             reference: charge.id.to_string(),
             account: charge.account.to_string(),
-            body: serde_json::to_string(&charge).map_err(|_| Problem::Internal)?,
+            body: serde_json::to_string(charge).map_err(|_| Problem::Internal)?,
             zone,
+            reverses: charge
+                .reversal
+                .then(|| charge.corrects.as_ref().map(ToString::to_string))
+                .flatten(),
         });
-        charges.push(charge);
     }
-    check_corrections(state, creditor, &charges).await?;
     match state.store.put_charges(creditor.as_str(), &rows).await {
         Ok(counts) => Ok(counts),
         Err(ChargeError::Changed(reference)) => Err(Problem::Refused(
@@ -693,8 +713,19 @@ pub(crate) async fn store_charges(
             )
             .about(reference),
         )),
+        Err(ChargeError::Reversed(reversed, reference)) => Err(already_reversed(&reference, &reversed)),
         Err(ChargeError::Database(e)) => Err(db(&e)),
     }
+}
+
+fn already_reversed(reference: &str, reversed: &str) -> Problem {
+    Problem::Refused(
+        Refusal::new(
+            RefusalKind::CorrectionUnbalanced,
+            format!("Die Position {reference} storniert {reversed}, die bereits storniert ist."),
+        )
+        .about(reference.to_owned()),
+    )
 }
 
 /// The generator account a charge of a feed-in site books to: the one account of the
@@ -749,17 +780,38 @@ async fn feed_in_account(
 }
 
 /// A correction names a charge konto received for the same creditor and account, in the
-/// store or in the same delivery, and keeps its VAT category and rate.
+/// store or in the same delivery, and keeps its VAT category and rate. Each is classified
+/// against the charge it corrects: one that negates it exactly is its reversal, and a charge
+/// is reversed once; one at another unit or price is billable only beside the reversal of
+/// its charge in the same delivery, so a quantity is never billed at both prices. A charge
+/// already stored is a replay and judged by the store alone.
 async fn check_corrections(
     state: &AppState,
     creditor: &konto_core::CreditorId,
-    charges: &[Charge],
+    charges: &mut [Charge],
 ) -> Result<(), Problem> {
-    for charge in charges {
+    let mut corrected = Vec::with_capacity(charges.len());
+    // A charge stored before keeps what was decided then, so its replay is identical.
+    let mut decided = Vec::with_capacity(charges.len());
+    for charge in charges.iter() {
         let Some(corrects) = &charge.corrects else {
+            corrected.push(None);
+            decided.push(None);
             continue;
         };
-        let corrected = match charges.iter().find(|c| &c.id == corrects) {
+        let stored = state
+            .store
+            .charge(creditor.as_str(), charge.id.as_str())
+            .await
+            .map_err(|e| db(&e))?;
+        if let Some((_, body, _)) = stored {
+            let before: Charge = serde_json::from_str(&body).map_err(|_| Problem::Internal)?;
+            corrected.push(None);
+            decided.push(Some(before.reversal));
+            continue;
+        }
+        decided.push(None);
+        let old = match charges.iter().find(|c| &c.id == corrects) {
             Some(c) => Some(c.clone()),
             None => match state
                 .store
@@ -773,7 +825,7 @@ async fn check_corrections(
                 None => None,
             },
         };
-        let Some(corrected) = corrected.filter(|c| c.account == charge.account) else {
+        let Some(old) = old.filter(|c| c.account == charge.account) else {
             return Err(Problem::Refused(
                 Refusal::new(
                     RefusalKind::CorrectionUnknown,
@@ -785,12 +837,50 @@ async fn check_corrections(
                 .about(charge.id.as_str()),
             ));
         };
-        if corrected.vat != charge.vat {
+        if old.vat != charge.vat {
             return Err(Problem::Refused(
                 Refusal::new(
                     RefusalKind::CorrectionVatChanged,
                     format!(
                         "Die Korrektur {} hat eine andere Umsatzsteuer als die Position {corrects}.",
+                        charge.id
+                    ),
+                )
+                .about(charge.id.as_str()),
+            ));
+        }
+        corrected.push(Some(old));
+    }
+    // What the producer said about a reversal counts for nothing: the amounts decide.
+    for ((charge, old), decided) in charges.iter_mut().zip(&corrected).zip(&decided) {
+        charge.reversal =
+            decided.unwrap_or_else(|| old.as_ref().is_some_and(|old| charge.negates(old)));
+    }
+    for (charge, old) in charges.iter().zip(&corrected) {
+        let (Some(old), Some(corrects)) = (old, &charge.corrects) else {
+            continue;
+        };
+        let reversals = charges
+            .iter()
+            .filter(|c| c.reversal && c.corrects.as_ref() == Some(corrects));
+        if charge.reversal {
+            if reversals.count() > 1 {
+                return Err(already_reversed(charge.id.as_str(), corrects.as_str()));
+            }
+            let stored = state
+                .store
+                .reversal_of(creditor.as_str(), corrects.as_str())
+                .await
+                .map_err(|e| db(&e))?;
+            if stored.is_some() {
+                return Err(already_reversed(charge.id.as_str(), corrects.as_str()));
+            }
+        } else if charge.reprices(old) && reversals.count() == 0 {
+            return Err(Problem::Refused(
+                Refusal::new(
+                    RefusalKind::CorrectionUnbalanced,
+                    format!(
+                        "Die Position {} korrigiert {corrects} zu einem anderen Preis; die Stornierung von {corrects} muss in derselben Lieferung kommen.",
                         charge.id
                     ),
                 )
@@ -1121,8 +1211,8 @@ async fn buyer_of(
 }
 
 /// The earlier bills that the period's corrections correct, each once, in the order first
-/// named, with their issue dates (EN 16931 BG-3). A correction whose charge is still open
-/// is billed with it and names no bill.
+/// named, with their issue dates and the corrected charges of each (EN 16931 BG-3). A
+/// correction whose charge is still open is billed with it and names no bill.
 async fn preceding(
     state: &AppState,
     creditor: &str,
@@ -1151,13 +1241,18 @@ async fn preceding(
             .ok_or(Problem::Internal)?;
         let bill: Bill = serde_json::from_str(&body).map_err(|_| Problem::Internal)?;
         let number = bill.number().cloned().ok_or(Problem::Internal)?;
-        if out.iter().any(|p| p.number == number) {
-            continue;
+        match out.iter_mut().find(|p| p.number == number) {
+            Some(p) => {
+                if let Err(at) = p.charges.binary_search(corrects) {
+                    p.charges.insert(at, corrects.clone());
+                }
+            }
+            None => out.push(PrecedingInvoice {
+                number,
+                issue_date: bill.request.issue_date,
+                charges: vec![corrects.clone()],
+            }),
         }
-        out.push(PrecedingInvoice {
-            number,
-            issue_date: bill.request.issue_date,
-        });
     }
     Ok(out)
 }

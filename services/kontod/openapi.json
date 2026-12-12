@@ -1106,7 +1106,7 @@
         "summary": "A sealed bill with its recompute verdict (Nachrechnen)",
         "responses": {
           "200": {
-            "description": "{bill, title, digest, evidence, verdict, matches, message}: title is the German name of the document, digest the bill@1 digest (sha256 over RFC 8785), evidence the charges whose evidence can be read"
+            "description": "{bill, title, digest, evidence, verdict, matches, message, einvoice, labels}: title is the German name of the document, digest the bill@1 digest (sha256 over RFC 8785), evidence the charges whose evidence can be read, einvoice the e-invoice the bill carries {profile, specification, syntaxes, embedded_in_pdf, text}, labels each correction line's {tag, note} by charge (Korrektur, Storno, Neu berechnet)"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -3032,7 +3032,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{client_reference, account, contract, evidence, decided_on, claims: [{claim, bill?, sources, due, open, matched}]}"
+            "description": "{client_reference, account, contract, evidence, decided_on, total, claims: [{claim, bill?, sources, due, open, matched}]}: every claim the decision assessed (at most 10,000 per case); total is their number"
           },
           "401": {
             "description": "Missing or unknown token (no body)"

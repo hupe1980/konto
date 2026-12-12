@@ -68,6 +68,7 @@ pub fn charge(
         source: "test".into(),
         evidence: Digest::of(id.as_bytes()),
         corrects: None,
+        reversal: false,
     }
 }
 

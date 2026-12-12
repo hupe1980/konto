@@ -80,6 +80,19 @@ named `R-2027-000001-xrechnung.xml` or `R-2027-000001-en16931.xml`.
 | Exemption (BT-120, BT-121) | for an exempt or reverse-charge line: its reason, its VATEX code, or both |
 | Buyer reference (BT-10) | the Leitweg-ID of a public buyer, otherwise the contract account |
 | Payment means | 59 SEPA direct debit with mandate and creditor identifier, or 58 credit transfer |
+| Line period (BG-26) | the line's service period, when it lies within the bill's period |
+| Line object identifier (BT-128) | the contract the line was rated under |
+| Seller's item identifier (BT-155) | the producer's product |
+| Line note (BT-127) | the section, the correction's kind and the bill it corrects, and the service period of a line outside the bill's period; at most 512 characters |
+
+Each line therefore says what it bills without the PDF beside it: „Strom aus dem Netz: Neu berechnet zu
+Rechnung N-2026-000001 vom 05.11.2026; Leistungszeitraum 01.10.2026 bis 31.10.2026“. A line
+period must lie within the invoice period (`PEPPOL-EN16931-R110`, `R111`), so a correction
+of an earlier month carries its period in the note.
+
+Every bill names the e-invoice it carries, in the HTML, the PDF and `GET
+/v1/bills/{number}` (`einvoice`): „E-Rechnung nach XRechnung 3.0 (EN 16931), als XML in CII
+und UBL; in der PDF eingebettet (ZUGFeRD).“
 
 Between businesses in Germany an invoice must be an electronic invoice in a structured
 format [UStG § 14 Abs. 2 Satz 2 Nr. 1]; XRechnung is one.

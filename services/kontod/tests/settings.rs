@@ -181,7 +181,8 @@ async fn a_mandate_needs_a_sepa_iban_the_agreement_and_a_creditor_id() {
     let dir = tempfile::tempdir().unwrap();
     let mut no_id = request()["seller"].clone();
     no_id.as_object_mut().unwrap().remove("creditor_id");
-    let creditors = json!({ A: no_id, "andere-gmbh": request()["seller"] }).to_string();
+    let creditors =
+        json!({ A: no_id, "andere-gmbh": request()["seller"], common::NORD: common::nord_seller() }).to_string();
     let (app, _, _) = service_with(
         &sqlite(&dir),
         &[

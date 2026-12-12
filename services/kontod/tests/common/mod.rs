@@ -32,6 +32,28 @@ pub const TOKEN_SUBSCRIBER: &str = "token-of-subscriber";
 pub const TOKEN_ACCOUNTING: &str = "token-of-accounting";
 pub const TOKEN_ACCOUNTING_B: &str = "token-of-accounting-b";
 pub const ACCOUNT: &str = "VK-1000123";
+/// A second company: the residual supplier beside an energy community.
+pub const NORD: &str = "musterwerke-nord";
+/// Its clerks, its engine and its portal.
+pub const TOKEN_NORD: &str = "token-of-nora";
+pub const TOKEN_NORD_SECOND: &str = "token-of-nils";
+pub const TOKEN_NORD_P: &str = "token-of-mako-nord";
+pub const TOKEN_NORD_PORTAL: &str = "token-of-portal-nord";
+
+/// The residual supplier as seller.
+pub fn nord_seller() -> Value {
+    json!({
+        "name": "Musterwerke Nord GmbH",
+        "address": { "lines": ["Hafenstraße 7"], "post_code": "12347", "city": "Musterstadt", "country": "DE" },
+        "tax_number": "123/456/24680",
+        "vat_id": "DE246801352",
+        "contact": { "name": "Kundenservice", "phone": "+49 30 7654321", "email": "service@musterwerke-nord.example" },
+        "electronic_address": "rechnung@musterwerke-nord.example",
+        "iban": "DE87200500001234567890",
+        "creditor_id": "DE18ZZZ00000246801",
+        "register": "HRB 24680, Amtsgericht Musterstadt"
+    })
+}
 
 /// mako's and telco's webhook keys, and where their events come from.
 pub const MAKO_KEY: &[u8] = b"the webhook key of mako, 32 b";
@@ -431,6 +453,10 @@ pub async fn state_on(
         { "sha256": Digest::of(TOKEN_ACCOUNTING_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "accounting:fi", "role": "accounting" },
         { "sha256": Digest::of(TOKEN_C.as_bytes()).to_string(), "creditor": A, "actor": "courier:mail", "role": "courier" },
         { "sha256": Digest::of(TOKEN_PORTAL.as_bytes()).to_string(), "creditor": A, "actor": "portal:web", "role": "portal" },
+        { "sha256": Digest::of(TOKEN_NORD.as_bytes()).to_string(), "creditor": NORD, "actor": "clerk:nora" },
+        { "sha256": Digest::of(TOKEN_NORD_SECOND.as_bytes()).to_string(), "creditor": NORD, "actor": "clerk:nils" },
+        { "sha256": Digest::of(TOKEN_NORD_P.as_bytes()).to_string(), "creditor": NORD, "actor": "engine:mako", "role": "producer", "engine": "mako" },
+        { "sha256": Digest::of(TOKEN_NORD_PORTAL.as_bytes()).to_string(), "creditor": NORD, "actor": "portal:web", "role": "portal" },
     ]);
     let vars = BTreeMap::from([
         ("KONTO_DATABASE_URL".to_owned(), url.to_owned()),
@@ -439,7 +465,8 @@ pub async fn state_on(
         ("KONTO_YEARS".to_owned(), "2026-2028".to_owned()),
         (
             "KONTO_CREDITORS".to_owned(),
-            json!({ A: request()["seller"], "andere-gmbh": request()["seller"] }).to_string(),
+            json!({ A: request()["seller"], "andere-gmbh": request()["seller"], NORD: nord_seller() })
+                .to_string(),
         ),
         ("KONTO_SENDERS".to_owned(), senders().to_string()),
     ]);

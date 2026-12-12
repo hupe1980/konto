@@ -5,7 +5,7 @@
 //! community print                        # readings, shares and prices, as JSON
 //! ```
 //!
-//! `seed` sends what a contract engine and two clerks send, with the test suite's tokens, and
+//! `seed` sends what two companies' contract engines and clerks send, with the test suite's tokens, and
 //! moves a simulated clock to the day each month is billed. On a kontod that has the bills it
 //! does nothing. `print` is what an independent program recomputes the bills from.
 
@@ -15,7 +15,7 @@ mod common;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use common::community::{self, CORRECTED, Month, PLANT, Who};
+use common::community::{self, CORRECTED, CORRECTED_RESIDUAL, Month, PLANT, Who};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -91,9 +91,10 @@ async fn seed(url: &str) -> Result<(), String> {
     // In a container the browser reaches kontod under another address than this program.
     let page = std::env::var("KONTO_DEMO_URL").unwrap_or_else(|_| url.to_owned());
     println!(
-        "\nEnergiegemeinschaft Lindenhof, Oktober und November 2026:\n  Mitglied:             {page}/portal/#token={token}&account={CORRECTED}\n  Anlage (Gutschrift):  {page}/portal/#token={token}&account={PLANT}\n  Hauptbuch:            curl -H 'Authorization: Bearer {accounting}' {page}/v1/ledger/months/2026-11{datev}",
+        "\nEnergiegemeinschaft Lindenhof, Oktober und November 2026:\n  Mitglied:             {page}/portal/#token={token}&account={CORRECTED}\n  Anlage (Gutschrift):  {page}/portal/#token={token}&account={PLANT}\n  Reststrom (Musterwerke Nord, Oktober neu berechnet):\n                        {page}/portal/#token={nord}&account={CORRECTED_RESIDUAL}\n  Hauptbuch:            curl -H 'Authorization: Bearer {accounting}' {page}/v1/ledger/months/2026-11{datev}",
         datev = handover.map_or_else(String::new, |n| format!("\n  DATEV-Stapel November: curl -OJ -H 'Authorization: Bearer {accounting}' {page}/v1/ledger/handovers/{n}/datev/2026-11", accounting = common::TOKEN_ACCOUNTING)),
         token = common::TOKEN_PORTAL,
+        nord = common::TOKEN_NORD_PORTAL,
         accounting = common::TOKEN_ACCOUNTING,
     );
     Ok(())

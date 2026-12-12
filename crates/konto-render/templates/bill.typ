@@ -89,7 +89,7 @@
         text(size: 8pt, fill: muted)[*Netto*],
       ),
       ..s.lines.map(l => (
-        [#l.description #if l.correction { box(stroke: 0.5pt + rule, inset: (x: 2pt, y: 1pt), radius: 2pt, text(size: 7pt)[Korrektur]) }],
+        [#l.description #if l.tag != none { box(stroke: 0.5pt + rule, inset: (x: 2pt, y: 1pt), radius: 2pt, text(size: 7pt, l.tag)) } #if l.note != none { linebreak(); text(size: 7.5pt, fill: muted, l.note) }],
         l.period,
         l.quantity,
         l.price,
@@ -119,6 +119,6 @@
 
   v(0.3cm)
   block(breakable: false, text(size: 8pt, fill: muted)[
-    *Nachrechnen:* Dieser Beleg lässt sich aus seinen Positionen auf den Cent nachrechnen; die elektronische Fassung (EN 16931) ist in diese Datei eingebettet. Prüfsumme (SHA-256): #text(font: "DejaVu Sans Mono", size: 7pt, d.digest)
+    *Nachrechnen:* Dieser Beleg lässt sich aus seinen Positionen auf den Cent nachrechnen. Prüfsumme (SHA-256): #text(font: "DejaVu Sans Mono", size: 7pt, d.digest) #if d.einvoice != none { linebreak(); d.einvoice }
   ])
 }

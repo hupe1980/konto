@@ -41,11 +41,13 @@ mod verify;
 
 pub use assemble::assemble;
 pub use bill::{Bill, BillStatus, InvoiceNumber, SEAL, confirm_seal, preview, review_seal, seal};
-pub use charge::{Charge, ChargeAmount, Exemption, Fact, PaymentReceived, Section, VatTreatment};
+pub use charge::{
+    Charge, ChargeAmount, CorrectionKind, Exemption, Fact, PaymentReceived, Section, VatTreatment,
+};
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
 pub use evidence::{
     Corrected, DayTrace, Evidence, Explanation, Factor, FactorHead, Interval, MAX_FACTORS,
-    MAX_INTERVALS, MAX_RULE, Trace, explain, explain_line,
+    MAX_INTERVALS, MAX_RULE, Prices, Trace, explain, explain_line,
 };
 pub use konto_core::TextBlock;
 pub use party::{Address, Buyer, Contact, SelfBilling, Seller};

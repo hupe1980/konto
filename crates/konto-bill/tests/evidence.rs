@@ -4,8 +4,8 @@ mod common;
 
 use common::*;
 use konto_bill::{
-    Bill, Charge, Corrected, Evidence, Explanation, InvoiceNumber, MAX_INTERVALS, PrecedingInvoice,
-    explain, explain_line, seal,
+    Bill, Charge, Corrected, CorrectionKind, Evidence, Explanation, InvoiceNumber, MAX_INTERVALS,
+    PrecedingInvoice, explain, explain_line, seal,
 };
 use konto_core::{ChargeId, Period, RefusalKind, jcs, local};
 use proptest::prelude::*;
@@ -149,6 +149,94 @@ fn a_correction_lists_only_what_changed() {
     );
 }
 
+/// October rated again at 0,318 €/kWh instead of 0,28, with `values`.
+fn rerated(first: &Charge, values: &[i64]) -> (Charge, Value) {
+    let (mut new, document) = rated("c3", first.period, values);
+    new.corrects = Some(first.id.clone());
+    let total: i64 = values.iter().sum();
+    new.amount = metered(Decimal::new(total, 3), d("0.318"));
+    (new, document)
+}
+
+#[test]
+fn a_reversal_cancels_with_the_trace_it_cancels() {
+    let (first, first_document) = october();
+    let mut reversal = first.clone();
+    reversal.id = ChargeId::new("c2").unwrap();
+    reversal.corrects = Some(first.id.clone());
+    reversal.reversal = true;
+    reversal.amount = metered(d("-142.095"), d("0.28"));
+
+    let e = explain(&reversal, &first_document, Some((&first, &first_document))).unwrap();
+    assert_eq!(
+        (e.kind, e.changed, e.quantity),
+        (Some(CorrectionKind::Reversal), 0, d("-142.095"))
+    );
+    assert_eq!(
+        e.message,
+        "−142,095 kWh: hebt die bisherige Berechnung auf; Nachweis wie bisher, Zeitraum lückenlos, Summe stimmt."
+    );
+
+    // A reversal with another trace would cancel what was never billed.
+    let mut values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
+    values[0] += 1;
+    let (_, other) = rated("c2", first.period, &values);
+    let reversal = bound(reversal, &other);
+    let refusal = explain(&reversal, &other, Some((&first, &first_document))).unwrap_err();
+    assert_eq!(refusal.kind, RefusalKind::EvidenceInvalid);
+    assert!(
+        refusal.message.contains("Stornierung"),
+        "{}",
+        refusal.message
+    );
+}
+
+#[test]
+fn a_new_price_alone_changes_no_quarter_hour() {
+    let (first, first_document) = october();
+    let values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
+    let (new, document) = rerated(&first, &values);
+    let e = explain(&new, &document, Some((&first, &first_document))).unwrap();
+    assert_eq!(
+        (e.kind, e.changed, e.quantity),
+        (Some(CorrectionKind::Rerating), 0, d("142.095"))
+    );
+    let prices = e.prices.unwrap();
+    assert_eq!((prices.before, prices.now), (d("0.28"), d("0.318")));
+    assert_eq!(
+        e.message,
+        "142,095 kWh neu berechnet zu 0,318 statt bisher 0,28 €/kWh, keine Menge hat sich geändert: Nachweise unverändert, Zeitraum lückenlos, Summe stimmt."
+    );
+}
+
+#[test]
+fn a_new_rating_with_new_quantities_shows_them() {
+    let (first, first_document) = october();
+    let mut values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
+    let at = 11 * 96 + 48;
+    for v in &mut values[at..at + 3] {
+        *v += 250;
+    }
+    let (new, document) = rerated(&first, &values);
+    let e = explain(&new, &document, Some((&first, &first_document))).unwrap();
+    assert_eq!(
+        (e.kind, e.changed, e.quantity),
+        (Some(CorrectionKind::Rerating), 3, d("142.845"))
+    );
+    assert_eq!(e.days[0].label, "Mo, 12.10.2026");
+    assert!(
+        e.message.contains("Änderung in 3 Viertelstunden"),
+        "{}",
+        e.message
+    );
+
+    // Billing the difference at the new price is not a new rating: it bills the rest twice.
+    let mut half = new.clone();
+    half.amount = metered(d("0.750"), d("0.318"));
+    let refusal = explain(&half, &document, Some((&first, &first_document))).unwrap_err();
+    assert_eq!(refusal.kind, RefusalKind::EvidenceInvalid);
+}
+
 fn sealed(sequence: u64, charge: &Charge, corrects: Option<&Bill>) -> Bill {
     let mut r = request(
         period("2026-10-01", "2026-11-01"),
@@ -161,6 +249,7 @@ fn sealed(sequence: u64, charge: &Charge, corrects: Option<&Bill>) -> Bill {
         .map(|b| PrecedingInvoice {
             number: b.number().unwrap().clone(),
             issue_date: b.request.issue_date,
+            charges: charge.corrects.iter().cloned().collect(),
         })
         .collect();
     let number = |sequence| InvoiceNumber {

@@ -1,4 +1,5 @@
-# An energy community's October and November on PostgreSQL: `just demo`, then open the links
+# An energy community's October and November on PostgreSQL, billed by the community and by a
+# residual supplier: `just demo`, then open the links
 # the seeder prints. For this machine only: the tokens and keys are in this file and the
 # clock can be set by anyone who reaches the port.
 name: konto-demo
@@ -40,14 +41,18 @@ services:
       KONTO_SIGNIN_ORIGIN: http://localhost:${KONTO_DEMO_PORT:-8080}
       KONTO_SIGNIN_NAME: Stadtwerke Musterstadt
       # token-of-anna and token-of-dora are clerks, token-of-mako delivers, token-of-portal
-      # reads, token-of-accounting hands the books to the general ledger.
+      # reads, token-of-accounting hands the books to the general ledger. The residual
+      # supplier has token-of-nora, token-of-mako-nord and token-of-portal-nord.
       KONTO_TOKENS: |
         [
           {"sha256": "9dc9d809de53dc1ada2d6790621f98d931f3b2435a322850407c7b8d46a7235e", "creditor": "stadtwerke-musterstadt", "actor": "clerk:anna"},
           {"sha256": "600c054de1261bcfc006605a6fa24d0022eecfd493fb94eb5167a47f1a4e40bf", "creditor": "stadtwerke-musterstadt", "actor": "clerk:dora"},
           {"sha256": "79c197e31df3bda98e20d783b450f8bfdba5b4e6e121f8b1fba6187db17b6df6", "creditor": "stadtwerke-musterstadt", "actor": "engine:mako", "role": "producer", "engine": "mako"},
           {"sha256": "f0015baf36f5438389fce8018ec3c810876b8e4c77ce039e18b3b8cb14e3b1e5", "creditor": "stadtwerke-musterstadt", "actor": "portal:web", "role": "portal"},
-          {"sha256": "bb541efeba1f58b88487342443422f14d56f54011cb93e3bae0b2d3b1da0d57c", "creditor": "stadtwerke-musterstadt", "actor": "accounting:fi", "role": "accounting"}
+          {"sha256": "bb541efeba1f58b88487342443422f14d56f54011cb93e3bae0b2d3b1da0d57c", "creditor": "stadtwerke-musterstadt", "actor": "accounting:fi", "role": "accounting"},
+          {"sha256": "d0316ce3f201322d44bdd499bf1c13a3577b48da7b32296be4e3c0df2cf01f84", "creditor": "musterwerke-nord", "actor": "clerk:nora"},
+          {"sha256": "192b39c4f2caa8dcabd9a002423b8dd9191aaabfd5fa75bde146394fee2fc82b", "creditor": "musterwerke-nord", "actor": "engine:mako", "role": "producer", "engine": "mako"},
+          {"sha256": "701b510bbe11c2f20e83a7747911dc1e8304b5c12ff010d1ae79672de3e3ce3a", "creditor": "musterwerke-nord", "actor": "portal:web", "role": "portal"}
         ]
       # Where the bookings land in the general ledger: SKR 03 numbers, as an example. The
       # target accounts must not compute tax; konto books the VAT itself.
@@ -86,6 +91,28 @@ services:
             "iban": "DE89370400440532013000",
             "creditor_id": "DE98ZZZ09999999999",
             "register": "HRB 12345, Amtsgericht Musterstadt"
+          },
+          "musterwerke-nord": {
+            "name": "Musterwerke Nord GmbH",
+            "address": {
+              "lines": [
+                "Hafenstraße 7"
+              ],
+              "post_code": "12347",
+              "city": "Musterstadt",
+              "country": "DE"
+            },
+            "tax_number": "123/456/24680",
+            "vat_id": "DE246801352",
+            "contact": {
+              "name": "Kundenservice",
+              "phone": "+49 30 7654321",
+              "email": "service@musterwerke-nord.example"
+            },
+            "electronic_address": "rechnung@musterwerke-nord.example",
+            "iban": "DE87200500001234567890",
+            "creditor_id": "DE18ZZZ00000246801",
+            "register": "HRB 24680, Amtsgericht Musterstadt"
           }
         }
 

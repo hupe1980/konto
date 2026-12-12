@@ -570,6 +570,7 @@ async fn the_engine_reads_the_claims_behind_its_order_on(url: &str) {
     assert!(claims["evidence"].as_str().unwrap().starts_with("sha256:"));
     let list = claims["claims"].as_array().unwrap();
     assert_ne!(list.len(), 0);
+    assert_eq!(claims["total"], list.len(), "the whole set, not a page");
     for claim in list {
         assert_eq!(claim["matched"], true, "{claim}");
         assert!(claim["bill"].as_str().is_some_and(|b| !b.is_empty()));

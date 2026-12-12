@@ -31,7 +31,10 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
         "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, context TEXT NOT NULL, PRIMARY KEY (creditor, number))",
         "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
-        "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, PRIMARY KEY (creditor, reference))",
+        // A charge is reversed at most once: a reversal names it in `reverses`, unique per
+        // creditor, so two deliveries that race cannot both cancel it.
+        "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, reverses TEXT, PRIMARY KEY (creditor, reference))",
+        "CREATE UNIQUE INDEX charges_reversal ON charges (creditor, reverses)",
         // The producer's evidence for a charge, as its RFC 8785 text: the digest is the stored
         // bytes' own, so another document cannot take its place.
         "CREATE TABLE evidence (creditor TEXT NOT NULL, charge TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, charge))",
@@ -208,6 +211,8 @@ pub struct ChargeRow {
     pub body: String,
     /// The IANA zone of its service period.
     pub zone: String,
+    /// The charge it reverses, if it is a reversal.
+    pub reverses: Option<String>,
 }
 
 /// A received charge with the bill that took it.
@@ -271,6 +276,8 @@ fn delivery(r: &sqlx::any::AnyRow) -> Delivery {
 pub enum ChargeError {
     /// A reference is already stored with another body.
     Changed(String),
+    /// A charge is already reversed: by the stored reversal named second.
+    Reversed(String, String),
     /// The database failed.
     Database(sqlx::Error),
 }
@@ -673,15 +680,21 @@ impl Store {
                 }
                 Some(_) => return Err(ChargeError::Changed(c.reference.clone())),
                 None => {
-                    sqlx::query("INSERT INTO charges (creditor, reference, account, body, zone) VALUES ($1, $2, $3, $4, $5)")
+                    sqlx::query("INSERT INTO charges (creditor, reference, account, body, zone, reverses) VALUES ($1, $2, $3, $4, $5, $6)")
                         .bind(creditor)
                         .bind(&c.reference)
                         .bind(&c.account)
                         .bind(&c.body)
                         .bind(&c.zone)
+                        .bind(&c.reverses)
                         .execute(&mut *tx)
                         .await
-                        .map_err(db)?;
+                        .map_err(|e| match (&e, &c.reverses) {
+                            (sqlx::Error::Database(d), Some(reversed)) if d.is_unique_violation() => {
+                                ChargeError::Reversed(reversed.clone(), c.reference.clone())
+                            }
+                            _ => db(e),
+                        })?;
                     received += 1;
                 }
             }
@@ -739,6 +752,25 @@ impl Store {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
+    }
+
+    /// The stored reversal of a charge, if one was delivered.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn reversal_of(
+        &self,
+        creditor: &str,
+        reference: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let row =
+            sqlx::query("SELECT reference FROM charges WHERE creditor = $1 AND reverses = $2")
+                .bind(creditor)
+                .bind(reference)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|r| r.get(0)))
     }
 
     /// A charge by its producer's reference, with its bill and zone.

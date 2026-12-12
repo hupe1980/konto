@@ -66,7 +66,7 @@ export type Bill = {
     /** The agreement under which the company bills itself: the bill is a Gutschrift. */
     self_billing?: { payee_iban: string };
     /** The earlier bills whose charges this one corrects. */
-    preceding?: { number: InvoiceNumber; issue_date: string }[];
+    preceding?: { number: InvoiceNumber; issue_date: string; charges: string[] }[];
   };
   computed: {
     sections: {
@@ -94,7 +94,14 @@ export type BillAnswer = {
   evidence: string[];
   matches: boolean;
   message: string;
+  /** The e-invoice the bill carries, as one sentence: „E-Rechnung nach XRechnung 3.0 …“. */
+  einvoice?: { profile: string; text: string };
+  /** How each correction line reads, by charge: „Storno“, „Neu berechnet“, „Korrektur“. */
+  labels?: Record<string, LineLabel>;
 };
+
+/** A correction line's tag and what the reader needs beside it. */
+export type LineLabel = { tag: string; note?: string };
 
 /** One interval of a trace: its time on a German clock and its exact quantities. */
 export type Interval = { time: string; value: string; was?: string; factors: string[] };
@@ -112,6 +119,10 @@ export type Explanation = {
   factors: { label: string; unit: string }[];
   /** A correction lists only what changed. */
   correction: boolean;
+  /** How the line corrects: by the difference, as a reversal or as a new rating. */
+  kind?: "difference" | "reversal" | "rerating";
+  /** The price per unit before and now, when a new rating changed it. */
+  prices?: { before: string; now: string };
   changed: number;
   days: Day[];
   message: string;

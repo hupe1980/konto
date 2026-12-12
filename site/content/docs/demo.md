@@ -8,9 +8,12 @@ topic = "Start here"
 +++
 
 The demo is an energy community: a solar plant, a family, a bakery and a tenant who share
-its power by the quarter hour. October is billed, a meter turns out to have read three
-quarter hours too high, and November's bills correct them. Every line can be followed to
-its [quarter hours](@/docs/evidence.md).
+its power by the quarter hour. A second company, the residual supplier, bills what the
+community did not cover. October is billed; then a meter turns out to have read three
+quarter hours too high, and the supplier's October price is raised afterwards. November's
+bills correct both: the community by the difference, the supplier by reversing its October
+line and rating it anew. Every line can be followed to its
+[quarter hours](@/docs/evidence.md).
 
 ## Run it
 
@@ -21,20 +24,25 @@ just demo        # builds the image, starts PostgreSQL and kontod, seals both mo
 just demo-down   # removes it with its data
 ```
 
-It prints two links:
+It prints the links:
 
 ```text
 Energiegemeinschaft Lindenhof, Oktober und November 2026:
   Mitglied:             http://localhost:8080/portal/#token=token-of-portal&account=VK-4000101
   Anlage (Gutschrift):  http://localhost:8080/portal/#token=token-of-portal&account=VK-4000100
+  Reststrom (Musterwerke Nord, Oktober neu berechnet):
+                        http://localhost:8080/portal/#token=token-of-portal-nord&account=VN-7000101
 ```
 
 Open the member's bill, press **Rechnung nachrechnen**, then **Herleitung** under
-„Korrektur Oktober“. `KONTO_DEMO_PORT=8090 just demo` takes another port.
+„Korrektur Oktober“. On the supplier's November bill October stands twice: „Storno“ and
+„Neu berechnet“, with the price before and now. `KONTO_DEMO_PORT=8090 just demo` takes
+another port.
 
-The demo listens on this machine only. Its tokens are in
-`deploy/demo/compose.yaml`: `token-of-anna` and `token-of-dora` are clerks, `token-of-mako`
-delivers charges, `token-of-portal` reads.
+The demo listens on this machine only. Its tokens are in `deploy/demo/compose.yaml`:
+`token-of-anna` and `token-of-dora` are clerks, `token-of-mako` delivers charges,
+`token-of-portal` reads; the supplier's are `token-of-nora`, `token-of-mako-nord` and
+`token-of-portal-nord`.
 
 ## The clock
 
@@ -73,7 +81,7 @@ docker run --read-only --cap-drop ALL -p 8080:8080 \
   -e KONTO_REVIEW_KEY_FILE=/run/secrets/review-key \
   -e KONTO_TOKENS_FILE=/run/secrets/tokens \
   -e KONTO_CREDITORS_FILE=/run/secrets/creditors \
-  -v "$PWD/secrets:/run/secrets:ro" ghcr.io/hupe1980/konto-kontod:v0.9.0
+  -v "$PWD/secrets:/run/secrets:ro" ghcr.io/hupe1980/konto-kontod:v0.10.0
 ```
 
 - It runs as `nonroot`, writes nothing to its file system and holds no shell.
@@ -81,6 +89,6 @@ docker run --read-only --cap-drop ALL -p 8080:8080 \
   inside the container. Set `KONTO_OPS_BIND=0.0.0.0:9090` to let your probes and metrics
   reach that listener, on a private network.
 - Base images are pinned by digest. A release carries its SBOM and provenance:
-  `gh attestation verify oci://ghcr.io/hupe1980/konto-kontod:v0.9.0 --owner hupe1980`.
+  `gh attestation verify oci://ghcr.io/hupe1980/konto-kontod:v0.10.0 --owner hupe1980`.
 
 [Run kontod](@/docs/kontod.md) lists every variable.

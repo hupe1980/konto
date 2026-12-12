@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version      = "0.9.0"
+version      = "0.10.0"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
@@ -24,13 +24,13 @@ rust-version = "1.96"
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.9.0" }
-konto-bill = { path = "crates/konto-bill", version = "0.9.0" }
-konto-collect = { path = "crates/konto-collect", version = "0.9.0" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.9.0" }
-konto-render = { path = "crates/konto-render", version = "0.9.0" }
-konto-events = { path = "crates/konto-events", version = "0.9.0" }
-konto-service = { path = "crates/konto-service", version = "0.9.0" }
+konto-core = { path = "crates/konto-core", version = "0.10.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.10.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.10.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.10.0" }
+konto-render = { path = "crates/konto-render", version = "0.10.0" }
+konto-events = { path = "crates/konto-events", version = "0.10.0" }
+konto-service = { path = "crates/konto-service", version = "0.10.0" }
 clap          = { version = "4.6", features = ["derive"] }
 
 billing    = { version = "0.20", default-features = false, features = ["serde"] }
@@ -46,7 +46,7 @@ qrcodegen       = "1.8"
 # SEPA identifiers: the creditor's IBAN and creditor identifier are checked at start.
 sepa       = { version = "0.10", default-features = false }
 # DATEV booking batches: an Übergabe rendered for the tax adviser.
-datev      = { version = "0.1", default-features = false }
+datev      = { version = "0.2", default-features = false }
 # The ledger. Its façade can draw a memo salt from getrandom; konto writes no memos.
 doubleentry = { version = "0.11", default-features = false }
 hmac       = "0.13"

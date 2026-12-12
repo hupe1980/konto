@@ -76,9 +76,18 @@ the law gives it [SoZV § 2 Abs. 2]. The zone of the charge must be `Europe/Berl
 
 ## A correction
 
-A correction's charge carries the difference, and its evidence the corrected trace in full.
-konto compares it with the corrected charge's and lists only the intervals that changed,
-before and now; the differences must add up to the correction's quantity.
+A correction's evidence is the corrected trace in full. konto compares it with the trace of
+the line it corrects and lists only the intervals that changed, before and now. What the
+quantity must add up to depends on the kind of correction:
+
+| Kind | Quantity | Shown as |
+|---|---|---|
+| difference, at the same price | the changed intervals' differences | Korrektur |
+| reversal of the earlier line | minus its quantity, with its very trace | Storno |
+| new rating, at a new price | the whole trace | Neu berechnet, with the price before and now |
+
+A late change of a dated price is a reversal and a new rating, delivered together; see
+[the charge inbox](@/docs/charge-inbox.md).
 
 ## What the customer sees
 
@@ -123,14 +132,20 @@ for line in answer["evidence"]:
     assert digest(found["document"]) == charge["evidence"], f"{line}: another document"
     quantity = total(found["document"])
     if "corrected" in found:
-        quantity -= total(found["corrected"]["document"])
+        old = next(c for c in found["corrected"]["bill"]["request"]["charges"]
+                   if c["id"] == charge["corrects"])
+        if charge.get("reversal"):  # cancels the old line, with its trace
+            quantity = -total(found["corrected"]["document"])
+        elif old["amount"]["unit_price"] == charge["amount"]["unit_price"]:  # the difference
+            quantity -= total(found["corrected"]["document"])
+        # else a new rating: the whole trace at the new price
     assert quantity == Decimal(charge["amount"]["quantity"]), f"{line}: {quantity}"
     print(line, quantity, charge["amount"]["unit"])
 ```
 
 To go further and recompute the sharing itself, take the [demo's community](@/docs/demo.md):
-`just community` prints its meter readings, shares and prices, from which every bill of the
-demo follows to the cent.
+`just community` prints its meter readings, shares, prices and which company bills what,
+from which every bill of the demo follows to the cent.
 
 On the command line, save an answer of `GET /v1/bills/{number}/evidence/{charge}` and run
 `konto check rechnung.json --evidence nachweis.json`. In Rust it is

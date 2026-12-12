@@ -43,6 +43,23 @@ pub struct Charge {
     /// The charge this one corrects, if it is a correction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corrects: Option<ChargeId>,
+    /// Whether this correction reverses the charge it corrects: its exact negation, so a later
+    /// line of the same charge is its new rating. Decided by whoever checked it against the
+    /// corrected charge ([`Charge::negates`]), never taken from a producer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reversal: bool,
+}
+
+/// What a correction does to the line it corrects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CorrectionKind {
+    /// It adds the difference at the line's price.
+    Difference,
+    /// It cancels the line: its exact negation.
+    Reversal,
+    /// The line rated anew, in full, beside its reversal.
+    Rerating,
 }
 
 /// A charge's net amount. A refund is a negative quantity or a negative net.
@@ -202,6 +219,53 @@ impl Charge {
     #[must_use]
     pub fn is_correction(&self) -> bool {
         self.corrects.is_some()
+    }
+
+    /// Whether this charge is the exact negation of `old`: same period, and the negated
+    /// quantity at the same unit and price, or the negated net of a fixed amount. Such a
+    /// correction cancels `old`; any other correction of `old` billed with it is `old` rated
+    /// anew.
+    #[must_use]
+    pub fn negates(&self, old: &Self) -> bool {
+        self.period == old.period
+            && match (&self.amount, &old.amount) {
+                (
+                    ChargeAmount::Metered {
+                        quantity,
+                        unit,
+                        unit_price,
+                    },
+                    ChargeAmount::Metered {
+                        quantity: q,
+                        unit: u,
+                        unit_price: p,
+                    },
+                ) => unit == u && unit_price == p && *quantity == -*q && !q.is_zero(),
+                (ChargeAmount::Fixed { net }, ChargeAmount::Fixed { net: n }) => {
+                    *net == -*n && !n.is_zero()
+                }
+                _ => false,
+            }
+    }
+
+    /// Whether this correction rates `old` at another unit or price, or as another kind of
+    /// amount: only a reversal of `old` in the same delivery makes it billable.
+    #[must_use]
+    pub fn reprices(&self, old: &Self) -> bool {
+        match (&self.amount, &old.amount) {
+            (
+                ChargeAmount::Metered {
+                    unit, unit_price, ..
+                },
+                ChargeAmount::Metered {
+                    unit: u,
+                    unit_price: p,
+                    ..
+                },
+            ) => unit != u || unit_price != p,
+            (ChargeAmount::Fixed { .. }, ChargeAmount::Fixed { .. }) => false,
+            _ => true,
+        }
     }
 
     /// Its revision: the digest of its canonical encoding (`konto/charge/v1`).

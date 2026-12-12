@@ -142,7 +142,7 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
     let mut charges: Vec<_> = request.charges.iter().collect();
     charges.sort_by(|a, b| a.id.cmp(&b.id));
     c.len(charges.len());
-    for charge in charges {
+    for charge in &charges {
         charge.encode(c);
     }
     let mut payments: Vec<_> = request.payments.iter().collect();
@@ -154,10 +154,22 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
     c.len(request.preceding.len());
     for p in &request.preceding {
         c.text(&p.number.to_string()).date(p.issue_date);
+        c.len(p.charges.len());
+        for id in &p.charges {
+            c.text(id.as_str());
+        }
     }
-    // Appended only when present, so every bill without it keeps its digest.
+    // Appended only when present, each under its own label, so every bill without them
+    // keeps its digest.
     if let Some(agreement) = &request.self_billing {
         agreement.encode(c);
+    }
+    let reversals: Vec<_> = charges.iter().filter(|c| c.reversal).collect();
+    if !reversals.is_empty() {
+        c.text("reversals").len(reversals.len());
+        for charge in reversals {
+            c.text(charge.id.as_str());
+        }
     }
 }
 

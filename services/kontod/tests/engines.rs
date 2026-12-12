@@ -183,16 +183,14 @@ async fn a_correction_names_the_bill_it_corrects_on(url: &str) {
     let read = ok(&app, "GET", "/v1/bills/R-2027-000001", None).await;
     assert_eq!(
         read["bill"]["request"]["preceding"],
-        json!([{ "number": { "series": "R-2026", "sequence": 1 }, "issue_date": "2027-01-04" }])
+        json!([{
+            "number": { "series": "R-2026", "sequence": 1 }, "issue_date": "2027-01-04",
+            "charges": ["strom-2026-12-arbeit"],
+        }])
     );
-    let (_, _, _) = call(
-        &app,
-        "GET",
-        "/v1/bills/R-2027-000001/xrechnung?syntax=ubl",
-        Some(TOKEN_A),
-        None,
-    )
-    .await;
+    let label = json!({ "tag": "Korrektur", "note": "zu Rechnung R-2026-000001 vom 04.01.2027" });
+    assert_eq!(read["labels"]["strom-2026-12-korrektur"], label);
+    assert_eq!(read["einvoice"]["profile"], "XRechnung 3.0");
     let (status, html) = raw(&app, "/v1/bills/R-2027-000001/html").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Korrigiert Rechnung R-2026-000001 vom 04.01.2027."));
@@ -206,6 +204,12 @@ async fn a_correction_names_the_bill_it_corrects_on(url: &str) {
         cii.contains("InvoiceReferencedDocument") && cii.contains("R-2026-000001"),
         "BG-3 in CII"
     );
+    for xml in [&ubl, &cii] {
+        assert!(
+            xml.contains("Strom: Korrektur zu Rechnung R-2026-000001 vom 04.01.2027"),
+            "BT-127 names the corrected bill"
+        );
+    }
 
     // What a correction may not do.
     let base = january_charges()

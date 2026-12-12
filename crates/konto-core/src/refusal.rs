@@ -108,6 +108,9 @@ pub enum RefusalKind {
     CorrectionUnknown,
     /// A correction has another VAT category or rate than the charge it corrects.
     CorrectionVatChanged,
+    /// A correction would bill a line twice: a second reversal of it, or another price
+    /// without its reversal in the same delivery.
+    CorrectionUnbalanced,
     /// An event without a valid webhook signature of a configured sender.
     EventSignature,
     /// An event whose envelope or data the profile does not allow.
@@ -162,7 +165,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 74] = [
+    pub const ALL: [Self; 75] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -212,6 +215,7 @@ impl RefusalKind {
         Self::CreditorRequired,
         Self::CorrectionUnknown,
         Self::CorrectionVatChanged,
+        Self::CorrectionUnbalanced,
         Self::EventSignature,
         Self::EventInvalid,
         Self::EventConflict,
@@ -292,6 +296,7 @@ impl RefusalKind {
             Self::CreditorRequired => "creditor_required",
             Self::CorrectionUnknown => "correction_unknown",
             Self::CorrectionVatChanged => "correction_vat_changed",
+            Self::CorrectionUnbalanced => "correction_unbalanced",
             Self::EventSignature => "event_signature",
             Self::EventInvalid => "event_invalid",
             Self::EventConflict => "event_conflict",
@@ -419,6 +424,9 @@ impl RefusalKind {
             }
             Self::CorrectionVatChanged => {
                 "Die Korrektur mit Steuerkategorie und Steuersatz der korrigierten Position liefern."
+            }
+            Self::CorrectionUnbalanced => {
+                "Einen neuen Preis als Storno der Position und Neuberechnung in einer Lieferung senden; jede Position nur einmal stornieren."
             }
             Self::EventSignature => {
                 "Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen."
