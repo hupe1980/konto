@@ -17,6 +17,7 @@ import { type BrowserContext, chromium, type Page } from "playwright";
 const [base = "http://localhost:8080", invitation, second] = process.argv.slice(2);
 assert.ok(invitation && second, "pass the sandbox's invitation and the second company's code");
 const TOKEN = "token-of-portal";
+const SUPPLIER = "token-of-portal-nord";
 const CLERK = "token-of-anna";
 const portal = `${base}/portal/`;
 
@@ -66,8 +67,7 @@ try {
   await page.goto(`${portal}#token=${TOKEN}&account=VK-4000101`);
   await page.getByRole("heading", { level: 2, name: "Ihr Konto VK-4000101" }).waitFor();
   await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
-  await page.getByText(/Die Einzelwerte hinter 3 Positionen ergeben/).waitFor();
-  await page.getByText(/Abschlag November 2026, gezahlt am 15\.11\.2026, darin 7,18/).waitFor();
+  await page.getByText(/Die Einzelwerte hinter 2 Positionen ergeben/).waitFor();
   // A correction shows its three quarter hours, before and now.
   await page.getByRole("button", { name: /^Herleitung: Korrektur .*Gemeinschaft/ }).click();
   const changed = page.getByRole("table", { name: /Mo, 12\.10\.2026/ });
@@ -128,6 +128,27 @@ try {
     .getByText(/Position „.*Solarstrom aus der Gemeinschaft“: .*nicht der Nachweis/)
     .waitFor();
   await page.unrouteAll();
+
+  // The residual supplier billed October again at its raised price: reversal and new rating.
+  await page.goto("about:blank");
+  await page.goto(`${portal}#token=${SUPPLIER}&account=VN-7000101`);
+  await page.getByRole("heading", { level: 2, name: "Rechnung N-2026-000004" }).waitFor();
+  await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
+  await page.getByText(/Die Einzelwerte hinter 3 Positionen ergeben/).waitFor();
+  await page.getByText(/Abschlag November 2026, gezahlt am 15\.11\.2026, darin 7,18/).waitFor();
+  const supplier = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  assert.match(supplier, /Storno hebt die bisherige Berechnung auf/);
+  assert.match(supplier, /Neu berechnet 0,318 €\/kWh statt bisher 0,312 €\/kWh/);
+  assert.match(supplier, /E-Rechnung nach EN 16931/);
+  const rerated = page.getByRole("button", { name: /^Herleitung: Oktober: Strom aus dem Netz/ });
+  await rerated.last().click();
+  const panel = page.locator(`#${await rerated.last().getAttribute("aria-controls")}`);
+  await panel.getByText("Nachgerechnet in Ihrem Browser.").waitFor();
+  assert.match(
+    await panel.innerText(),
+    /^✓ 321,405423 kWh neu berechnet zu 0,318 statt bisher 0,312\s€\/kWh, keine Menge hat sich geändert/,
+  );
+  await accessible(page, "a reversal and its new rating");
 
   // The plant sees its Gutschrift from its own side.
   await page.setViewportSize({ width: 1280, height: 720 });

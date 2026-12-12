@@ -40,6 +40,8 @@ services:
       KONTO_YEARS: 2026-2030
       KONTO_SIGNIN_ORIGIN: http://localhost:${KONTO_DEMO_PORT:-8080}
       KONTO_SIGNIN_NAME: Stadtwerke Musterstadt
+      # The residual supplier's customers do not sign in here; they read with its portal token.
+      KONTO_SIGNIN_CREDITORS: stadtwerke-musterstadt
       # token-of-anna and token-of-dora are clerks, token-of-mako delivers, token-of-portal
       # reads, token-of-accounting hands the books to the general ledger. The residual
       # supplier has token-of-nora, token-of-mako-nord and token-of-portal-nord.
