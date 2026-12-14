@@ -84,6 +84,7 @@ fn new_ended_correction_and_unit_change() {
         d("19"),
     );
     fix.corrects = Some(konto_core::ChargeId::new("old").unwrap());
+    fix.position = Some(1);
     let mut kwh_as_mwh = power("a2", p, d("0.1"), d("300"));
     if let konto_bill::ChargeAmount::Metered { unit, .. } = &mut kwh_as_mwh.amount {
         *unit = "MWH".into();

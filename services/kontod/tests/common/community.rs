@@ -300,8 +300,8 @@ enum Kind<'a> {
     First,
     /// The difference to the values first billed, at the same price.
     Difference(&'a [i64]),
-    /// The earlier line, cancelled with its own evidence.
-    Reversal(&'a Line),
+    /// The earlier line, brought to zero: its whole trace after it is every quarter hour at zero.
+    Reversal,
     /// The whole quantity again, beside the reversal of the earlier line.
     Rerating,
 }
@@ -317,7 +317,14 @@ impl Rated<'_> {
         let sum = |v: &[i64]| v.iter().sum::<i64>();
         let price: Decimal = self.price.parse().unwrap();
         let evidence = match kind {
-            Kind::Reversal(first) => first.evidence.clone().unwrap(),
+            Kind::Reversal => json!({
+                "profile": "community-month.rating-evidence@1",
+                "contract": self.contract,
+                "trace": {
+                    "from": local::utc_text(month.from()), "step_minutes": 15, "unit": "KWH",
+                    "values": texts(&vec![0; values.len()]),
+                },
+            }),
             _ => json!({
                 "profile": "community-month.rating-evidence@1",
                 "contract": self.contract,
@@ -334,7 +341,7 @@ impl Rated<'_> {
         let quantity = match kind {
             Kind::First | Kind::Rerating => sum(values),
             Kind::Difference(before) => sum(values) - sum(before),
-            Kind::Reversal(_) => -sum(values),
+            Kind::Reversal => -sum(values),
         };
         let quantity = Decimal::new(quantity, 6).normalize();
         let net = (quantity * price).normalize();
@@ -345,7 +352,7 @@ impl Rated<'_> {
                 "/korrektur",
                 format!("Korrektur {}: {}", month.name, self.description),
             ),
-            Kind::Reversal(_) => ("/storno", format!("{}: {}", month.name, self.description)),
+            Kind::Reversal => ("/storno", format!("{}: {}", month.name, self.description)),
             Kind::Rerating => ("/neu", format!("{}: {}", month.name, self.description)),
         };
         let mut charge = json!({
@@ -452,8 +459,7 @@ fn lines(month: &Month, faulty: bool, correcting: bool) -> Vec<Line> {
             }
             if first_price != price("reststrom") {
                 let rated = residual(&first_used, &old, first_price);
-                let first = rated.line(&minus(&first_used, &old), &Kind::First);
-                out.push(rated.line(&minus(&first_used, &old), &Kind::Reversal(&first)));
+                out.push(rated.line(&minus(&first_used, &old), &Kind::Reversal));
                 out.push(
                     residual(&used, &allocated, price("reststrom"))
                         .line(&minus(&used, &allocated), &Kind::Rerating),

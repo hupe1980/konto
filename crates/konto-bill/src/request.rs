@@ -125,26 +125,32 @@ fn euro(currency: &str) -> Result<(), Refusal> {
 }
 
 impl BillRequest {
-    /// What `charge` does to the line it corrects, as this bill carries it: a reversal, the
-    /// new rating of a line reversed here, or a difference. `None` for a regular charge.
+    /// What `charge` does to the line it corrects, as this bill carries it: its Storno, the
+    /// first correction after a Storno on this bill (the line rated anew), or a difference.
+    /// `None` for a regular charge.
     #[must_use]
     pub fn correction_kind(&self, charge: &Charge) -> Option<CorrectionKind> {
-        let corrects = charge.corrects.as_ref()?;
+        charge.corrects.as_ref()?;
         Some(if charge.reversal {
             CorrectionKind::Reversal
-        } else if self.reversal_of(corrects).is_some() {
+        } else if self.storno_before(charge).is_some() {
             CorrectionKind::Rerating
         } else {
             CorrectionKind::Difference
         })
     }
 
-    /// The reversal of the charge `corrected` on this bill, if it carries one.
+    /// The Storno right before the correction `charge` on this bill, if it carries one.
     #[must_use]
-    pub fn reversal_of(&self, corrected: &konto_core::ChargeId) -> Option<&Charge> {
-        self.charges
-            .iter()
-            .find(|c| c.reversal && c.corrects.as_ref() == Some(corrected))
+    pub fn storno_before(&self, charge: &Charge) -> Option<&Charge> {
+        self.previous_of(charge).filter(|c| c.reversal)
+    }
+
+    /// What the correction `charge` follows on this bill, if it carries it: the line it
+    /// corrects for the first correction, else the correction at the position before.
+    #[must_use]
+    pub fn previous_of(&self, charge: &Charge) -> Option<&Charge> {
+        previous_in(&self.charges, charge)
     }
 
     /// The earlier bill that carried the charge `charge` corrects, if it was billed before.
@@ -293,6 +299,29 @@ impl BillRequest {
         Ok(())
     }
 
+    /// Every correction has its place in its line, and no two of one line share it.
+    fn check_positions(&self) -> Result<(), Refusal> {
+        let mut positions = BTreeSet::new();
+        for c in &self.charges {
+            if c.corrects.is_some() && c.position.is_none() {
+                return Err(Refusal::new(
+                    RefusalKind::InvalidAmount,
+                    format!("Die Korrektur {} hat keine Stelle in ihrer Position.", c.id),
+                )
+                .about(c.id.as_str()));
+            }
+            if let (Some(line), Some(position)) = (&c.corrects, c.position)
+                && !positions.insert((line, position))
+            {
+                return Err(duplicate(
+                    "Korrekturstelle",
+                    &format!("{line} Nr. {position}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The rules of the document as a whole: the earlier bills it names, one VAT scope, a
     /// seller identifiable without its VAT ID on a statement, corrections keeping their VAT.
     fn check_document(&self) -> Result<(), Refusal> {
@@ -303,6 +332,7 @@ impl BillRequest {
             .iter()
             .filter_map(|c| c.corrects.as_ref())
             .collect();
+        self.check_positions()?;
         for p in &self.preceding {
             text("Rechnungsnummer", &p.number.series)?;
             if !named.insert(&p.number) {
@@ -444,10 +474,15 @@ impl Charge {
         ] {
             text(what, value).map_err(|r| r.about(about()))?;
         }
-        if charge.reversal && charge.corrects.is_none() {
+        if (charge.position.is_some() || charge.reversal) && charge.corrects.is_none()
+            || charge.position == Some(0)
+        {
             return Err(Refusal::new(
                 RefusalKind::InvalidAmount,
-                format!("Die Position {} storniert keine Position.", charge.id),
+                format!(
+                    "Die Position {} hat eine Korrekturstelle oder ein Storno, korrigiert aber nichts.",
+                    charge.id
+                ),
             )
             .about(about()));
         }
@@ -521,4 +556,16 @@ fn duplicate(what: &str, id: &str) -> Refusal {
         format!("{what} {id} ist doppelt übergeben."),
     )
     .about(id)
+}
+
+/// What the correction `charge` follows among `charges`: the line it corrects for its first
+/// position, else the correction of the same line at the position before.
+pub(crate) fn previous_in<'a>(charges: &'a [Charge], charge: &Charge) -> Option<&'a Charge> {
+    let line = charge.corrects.as_ref()?;
+    match charge.position? {
+        1 => charges.iter().find(|c| &c.id == line),
+        p => charges
+            .iter()
+            .find(|c| c.corrects.as_ref() == Some(line) && c.position == Some(p - 1)),
+    }
 }

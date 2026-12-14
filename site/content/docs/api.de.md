@@ -19,7 +19,7 @@ ihn und diese Seite gleich mit dem Router.
 |---|---|---|
 | `GET /health` | none | Lebendprüfung |
 | `GET /openapi.json` | none | das OpenAPI-Dokument |
-| `POST /v1/charges` | producer, clerk | `rated-charge@1`-Dokumente für ein Konto liefern; eine Korrektur muss eine gelieferte Position des Kontos mit derselben Umsatzsteuer nennen; ein neuer Preis kommt als Storno und Neuberechnung in einer Lieferung |
+| `POST /v1/charges` | producer, clerk | `rated-charge@1`-Dokumente für ein Konto liefern; eine Korrektur nennt die ursprüngliche Position des Kontos mit derselben Umsatzsteuer und bekommt die nächste Stelle dieser Position; sie führt die Position nie über null; ein neuer Preis kommt als Storno und Neuberechnung in einer Lieferung |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | den [Nachweis](@/docs/evidence.de.md) einer Position liefern: angenommen nur unter dem Digest, den die Position trägt, und wenn sich ihre Intervalle aufsummieren |
 | `POST /v1/events` | a configured sender (signature) | die [Events](@/docs/events.de.md) des Verbunds: ein CloudEvent oder ein Batch, signiert |
 | `POST /v1/sections` | producer, clerk | Rechnungsabschnitte liefern |

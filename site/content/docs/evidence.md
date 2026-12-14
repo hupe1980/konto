@@ -64,7 +64,7 @@ Deliver the charge first. konto then refuses, and stores nothing:
 |---|---|
 | `evidence_foreign` | it is not the document the charge was rated from |
 | `evidence_invalid` | a gap, a wrong start, another unit, a malformed value, or a sum that is not the billed quantity |
-| `evidence_missing` | a correction whose corrected charge has no evidence yet |
+| `evidence_missing` | a correction whose position before it has no evidence yet |
 
 The same document again is a replay. A charge without evidence is billed as before.
 
@@ -76,17 +76,18 @@ the law gives it [SoZV § 2 Abs. 2]. The zone of the charge must be `Europe/Berl
 
 ## A correction
 
-A correction's evidence is the corrected trace in full. konto compares it with the trace of
-the line it corrects and lists only the intervals that changed, before and now. What the
-quantity must add up to depends on the kind of correction:
+A correction's evidence is the line's whole trace after it, never the difference. konto
+compares it with the trace of the position before it (the line itself for the first
+correction) and lists only the intervals that changed, before and now. The quantity is
+always the new trace's sum minus the one before; deliver the evidence in the line's order.
 
-| Kind | Quantity | Shown as |
+| Kind | Trace after it | Shown as |
 |---|---|---|
-| difference, at the same price | the changed intervals' differences | Korrektur |
-| reversal of the earlier line | minus its quantity, with its very trace | Storno |
-| new rating, at a new price | the whole trace | Neu berechnet, with the price before and now |
+| difference | the revised readings | Korrektur |
+| Storno, the line brought to zero | every interval at zero | Storno |
+| new rating after a Storno, at a new price | the whole trace | Neu berechnet, with the price before and now |
 
-A late change of a dated price is a reversal and a new rating, delivered together; see
+A late change of a dated price is a Storno and a new rating, delivered together; see
 [the charge inbox](@/docs/charge-inbox.md).
 
 ## What the customer sees
@@ -95,7 +96,7 @@ On a line with evidence the [Kundenportal](@/docs/portal.md) offers **Herleitung
 the days as a calendar with each day's quantity, and the chosen day's intervals with their
 factors. The values come from kontod, but the browser believes none of them: it checks the
 digest against the sealed bill, the period, and the sum, with the code kontod used. A
-correction is checked against the sealed bill it corrects. **Rechnung nachrechnen** checks
+correction is checked against the position before it, from the sealed bill that carried it. **Rechnung nachrechnen** checks
 every such line too and names the first that differs; values that cannot be loaded are
 reported as unchecked.
 
@@ -131,14 +132,14 @@ for line in answer["evidence"]:
     found = get(f"/v1/bills/{number}/evidence/{urllib.parse.quote(line, safe='')}")
     assert digest(found["document"]) == charge["evidence"], f"{line}: another document"
     quantity = total(found["document"])
-    if "corrected" in found:
-        old = next(c for c in found["corrected"]["bill"]["request"]["charges"]
-                   if c["id"] == charge["corrects"])
-        if charge.get("reversal"):  # cancels the old line, with its trace
-            quantity = -total(found["corrected"]["document"])
-        elif old["amount"]["unit_price"] == charge["amount"]["unit_price"]:  # the difference
-            quantity -= total(found["corrected"]["document"])
-        # else a new rating: the whole trace at the new price
+    if "previous" in found:  # a correction: what changed since the position before it
+        before = found["previous"]
+        line_id, position = charge["corrects"], charge["position"]
+        old = next(c for c in before["bill"]["request"]["charges"]
+                   if (position == 1 and c["id"] == line_id)
+                   or (c.get("corrects") == line_id and c.get("position") == position - 1))
+        assert digest(before["document"]) == old["evidence"], f"{line}: another document before"
+        quantity -= total(before["document"])
     assert quantity == Decimal(charge["amount"]["quantity"]), f"{line}: {quantity}"
     print(line, quantity, charge["amount"]["unit"])
 ```

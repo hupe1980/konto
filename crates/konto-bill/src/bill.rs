@@ -164,11 +164,14 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
     if let Some(agreement) = &request.self_billing {
         agreement.encode(c);
     }
-    let reversals: Vec<_> = charges.iter().filter(|c| c.reversal).collect();
-    if !reversals.is_empty() {
-        c.text("reversals").len(reversals.len());
-        for charge in reversals {
-            c.text(charge.id.as_str());
+    // konto's word on each correction: its place in its line and whether it is the Storno.
+    let corrections: Vec<_> = charges.iter().filter(|c| c.is_correction()).collect();
+    if !corrections.is_empty() {
+        c.text("corrections").len(corrections.len());
+        for charge in corrections {
+            c.text(charge.id.as_str())
+                .u32(charge.position.unwrap_or_default())
+                .tag(u8::from(charge.reversal));
         }
     }
 }

@@ -127,6 +127,7 @@ fn assembly_takes_one_scope() {
 fn a_correction_billed_with_its_charge_keeps_its_vat() {
     let mut fix = energy("fix");
     fix.corrects = Some(ChargeId::new("a").unwrap());
+    fix.position = Some(1);
     fix.vat = VatTreatment::Standard { rate: d("7") };
     let r = request(
         period("2027-01-01", "2027-02-01"),
@@ -145,6 +146,7 @@ fn a_correction_billed_with_its_charge_keeps_its_vat() {
 fn preceding_bills_are_sealed_and_checked() {
     let mut fix = energy("a");
     fix.corrects = Some(konto_core::ChargeId::new("x").unwrap());
+    fix.position = Some(1);
     let mut r = request(
         period("2027-01-01", "2027-02-01"),
         vec![section("strom", 1, "Strom")],
@@ -214,12 +216,14 @@ proptest! {
 }
 
 #[test]
-fn the_corrected_charges_and_the_reversal_are_sealed() {
+fn the_corrected_charges_their_positions_and_the_storno_are_sealed() {
     let x = konto_core::ChargeId::new("x").unwrap();
     let mut a = energy("a");
     a.corrects = Some(x.clone());
+    a.position = Some(1);
     let mut b = energy("b");
     b.corrects = Some(konto_core::ChargeId::new("y").unwrap());
+    b.position = Some(1);
     let mut r = request(
         period("2027-01-01", "2027-02-01"),
         vec![section("strom", 1, "Strom")],
@@ -257,31 +261,13 @@ fn the_corrected_charges_and_the_reversal_are_sealed() {
     assert_ne!(
         preview(&reversed).unwrap().digest,
         one,
-        "the reversal is sealed"
+        "the Storno is sealed"
     );
-}
-
-#[test]
-fn a_reversal_is_the_exact_negation_and_a_new_price_reprices() {
-    let p = period("2026-10-01", "2026-11-01");
-    let line = |amount| charge("c", "strom", "arbeit", p, amount, d("19"));
-    let old = line(metered(d("100.5"), d("0.312")));
-    assert!(line(metered(d("-100.5"), d("0.312"))).negates(&old));
-    for not in [
-        metered(d("-100.4"), d("0.312")),
-        metered(d("-100.5"), d("0.318")),
-        metered(d("100.5"), d("0.312")),
-    ] {
-        assert!(!line(not).negates(&old));
-    }
-    let mut elsewhere = line(metered(d("-100.5"), d("0.312")));
-    elsewhere.period = period("2026-10-01", "2026-10-15");
-    assert!(!elsewhere.negates(&old), "another period cancels nothing");
-    assert!(line(fixed(d("-9.90"))).negates(&line(fixed(d("9.90")))));
-    assert!(!line(fixed(d("-9.80"))).negates(&line(fixed(d("9.90")))));
-
-    assert!(line(metered(d("100.5"), d("0.318"))).reprices(&old));
-    assert!(!line(metered(d("-0.25"), d("0.312"))).reprices(&old));
-    assert!(!line(fixed(d("1"))).reprices(&line(fixed(d("2")))));
-    assert!(line(fixed(d("1"))).reprices(&old));
+    let mut moved = r.clone();
+    moved.charges[0].position = Some(2);
+    assert_ne!(
+        preview(&moved).unwrap().digest,
+        one,
+        "the position is sealed"
+    );
 }

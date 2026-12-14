@@ -106,13 +106,16 @@ pub enum RefusalKind {
     DirectDebitUnavailable,
     /// A session with accounts at several creditors names none on an account or bill route.
     CreditorRequired,
-    /// A correction names a charge konto never received for this account.
+    /// A correction names a charge konto never received for this account, or a correction
+    /// instead of the original line.
     CorrectionUnknown,
     /// A correction has another VAT category or rate than the charge it corrects.
     CorrectionVatChanged,
-    /// A correction would bill a line twice: a second reversal of it, or another price
-    /// without its reversal in the same delivery.
+    /// A correction would bill a line twice: it turns the line into its opposite, or bills
+    /// it at another price while the line still stands at its own.
     CorrectionUnbalanced,
+    /// Another delivery corrected the same line at the same moment; nothing was stored.
+    CorrectionConflict,
     /// An event without a valid webhook signature of a configured sender.
     EventSignature,
     /// An event whose envelope or data the profile does not allow.
@@ -167,7 +170,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 76] = [
+    pub const ALL: [Self; 77] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -219,6 +222,7 @@ impl RefusalKind {
         Self::CorrectionUnknown,
         Self::CorrectionVatChanged,
         Self::CorrectionUnbalanced,
+        Self::CorrectionConflict,
         Self::EventSignature,
         Self::EventInvalid,
         Self::EventConflict,
@@ -301,6 +305,7 @@ impl RefusalKind {
             Self::CorrectionUnknown => "correction_unknown",
             Self::CorrectionVatChanged => "correction_vat_changed",
             Self::CorrectionUnbalanced => "correction_unbalanced",
+            Self::CorrectionConflict => "correction_conflict",
             Self::EventSignature => "event_signature",
             Self::EventInvalid => "event_invalid",
             Self::EventConflict => "event_conflict",
@@ -427,14 +432,15 @@ impl RefusalKind {
                 "Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie."
             }
             Self::CorrectionUnknown => {
-                "Die Korrektur muss eine gelieferte Position desselben Vertragskontos nennen."
+                "Die Korrektur muss die ursprüngliche, gelieferte Position desselben Vertragskontos nennen."
             }
             Self::CorrectionVatChanged => {
                 "Die Korrektur mit Steuerkategorie und Steuersatz der korrigierten Position liefern."
             }
             Self::CorrectionUnbalanced => {
-                "Einen neuen Preis als Storno der Position und Neuberechnung in einer Lieferung senden; jede Position nur einmal stornieren."
+                "Höchstens bis null korrigieren; einen neuen Preis als Storno und Neuberechnung in einer Lieferung senden."
             }
+            Self::CorrectionConflict => "Die Lieferung unverändert erneut senden.",
             Self::EventSignature => {
                 "Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen."
             }

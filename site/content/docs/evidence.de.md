@@ -65,7 +65,7 @@ Liefern Sie zuerst die Position. konto lehnt dann ab und speichert nichts:
 |---|---|
 | `evidence_foreign` | es ist nicht das Dokument, aus dem die Position bewertet wurde |
 | `evidence_invalid` | eine Lücke, ein falscher Beginn, eine andere Einheit, ein fehlerhafter Wert oder eine Summe, die nicht die abgerechnete Menge ist |
-| `evidence_missing` | eine Korrektur, deren korrigierte Position noch keinen Nachweis hat |
+| `evidence_missing` | eine Korrektur, deren vorige Stelle noch keinen Nachweis hat |
 
 Dasselbe Dokument noch einmal ist ein Replay. Eine Position ohne Nachweis wird wie bisher
 abgerechnet.
@@ -79,18 +79,20 @@ den Namen, die das Gesetz ihr gibt [SoZV § 2 Abs. 2]. Die Zeitzone der Position
 
 ## Eine Korrektur {#a-correction}
 
-Der Nachweis einer Korrektur ist die vollständige korrigierte Messreihe. konto vergleicht sie
-mit der Messreihe der korrigierten Zeile und listet nur die geänderten Intervalle auf, vorher
-und jetzt. Worauf sich die Menge summieren muss, hängt von der Art der Korrektur ab:
+Der Nachweis einer Korrektur ist die ganze Messreihe der Position nach ihr, nie die
+Differenz. konto vergleicht sie mit der Messreihe der Stelle davor (der Position selbst bei
+der ersten Korrektur) und listet nur die geänderten Intervalle auf, vorher und jetzt. Die
+Menge ist immer die Summe der neuen Messreihe minus die davor; liefern Sie die Nachweise in
+der Reihenfolge der Position.
 
-| Art | Menge | Angezeigt als |
+| Art | Messreihe nach ihr | Angezeigt als |
 |---|---|---|
-| Differenz zum gleichen Preis | die Differenzen der geänderten Intervalle | Korrektur |
-| Storno der früheren Zeile | minus ihre Menge, mit genau ihrer Messreihe | Storno |
-| neue Bewertung zu neuem Preis | die ganze Messreihe | Neu berechnet, mit dem Preis vorher und jetzt |
+| Differenz | die korrigierten Werte | Korrektur |
+| Storno, die Position auf null | jedes Intervall auf null | Storno |
+| Neuberechnung nach einem Storno, zu neuem Preis | die ganze Messreihe | Neu berechnet, mit dem Preis vorher und jetzt |
 
-Eine späte Änderung eines datierten Preises ist ein Storno und eine neue Bewertung,
-gemeinsam geliefert; siehe [den Positionseingang](@/docs/charge-inbox.de.md).
+Eine späte Änderung eines datierten Preises ist ein Storno und eine Neuberechnung, gemeinsam
+geliefert; siehe [den Positionseingang](@/docs/charge-inbox.de.md).
 
 ## Was der Kunde sieht {#what-the-customer-sees}
 
@@ -98,8 +100,8 @@ Auf einer Zeile mit Nachweis bietet das [Kundenportal](@/docs/portal.de.md) **He
 die Regel, die Tage als Kalender mit der Menge jedes Tages und die Intervalle des gewählten
 Tages mit ihren Faktoren. Die Werte kommen von kontod, aber der Browser glaubt keinem
 davon: Er prüft den Digest gegen die versiegelte Rechnung, den Zeitraum und die Summe, mit
-dem Code, den kontod verwendet hat. Eine Korrektur wird gegen die versiegelte Rechnung
-geprüft, die sie korrigiert. **Rechnung nachrechnen** prüft jede solche Zeile ebenfalls und
+dem Code, den kontod verwendet hat. Eine Korrektur wird gegen die Stelle davor geprüft,
+aus der versiegelten Rechnung, die sie trug. **Rechnung nachrechnen** prüft jede solche Zeile ebenfalls und
 nennt die erste, die abweicht; Werte, die sich nicht laden lassen, werden als ungeprüft
 gemeldet.
 
@@ -135,14 +137,14 @@ for line in answer["evidence"]:
     found = get(f"/v1/bills/{number}/evidence/{urllib.parse.quote(line, safe='')}")
     assert digest(found["document"]) == charge["evidence"], f"{line}: another document"
     quantity = total(found["document"])
-    if "corrected" in found:
-        old = next(c for c in found["corrected"]["bill"]["request"]["charges"]
-                   if c["id"] == charge["corrects"])
-        if charge.get("reversal"):  # cancels the old line, with its trace
-            quantity = -total(found["corrected"]["document"])
-        elif old["amount"]["unit_price"] == charge["amount"]["unit_price"]:  # the difference
-            quantity -= total(found["corrected"]["document"])
-        # else a new rating: the whole trace at the new price
+    if "previous" in found:  # eine Korrektur: was sich seit der Stelle davor geändert hat
+        before = found["previous"]
+        line_id, position = charge["corrects"], charge["position"]
+        old = next(c for c in before["bill"]["request"]["charges"]
+                   if (position == 1 and c["id"] == line_id)
+                   or (c.get("corrects") == line_id and c.get("position") == position - 1))
+        assert digest(before["document"]) == old["evidence"], f"{line}: ein anderes Dokument davor"
+        quantity -= total(before["document"])
     assert quantity == Decimal(charge["amount"]["quantity"]), f"{line}: {quantity}"
     print(line, quantity, charge["amount"]["unit"])
 ```

@@ -183,6 +183,7 @@ impl RatedCharge {
                 vat: self.vat(reference)?,
                 source: self.source_reference.clone(),
                 evidence,
+                position: None,
                 corrects: self.corrects.as_deref().map(ChargeId::new).transpose()?,
                 reversal: false,
             },

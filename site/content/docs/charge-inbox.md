@@ -40,18 +40,27 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   creditor and belongs to the engine that delivered it. Sending the same document again
   from the same engine is a replay; other content under the same reference, or the same
   reference from another engine, is refused (`409 duplicate_id`).
-- **A correction names a charge konto has.** A correction is a new charge that names the
-  one it corrects in `corrects`: a charge of the same account delivered before or in the
-  same delivery (else `correction_unknown`), with the same VAT category and rate (else
-  `correction_vat_changed`). It goes on the next bill, whatever its service period, and
-  that bill names the earlier bill which carried the corrected charge.
-- **A new price is a reversal and a new rating.** A correction at the corrected line's
-  price carries the difference. A late change of a dated price instead sends two
-  corrections of the line in one delivery: its exact negation, which konto recognises as
-  the reversal („Storno“), and the whole quantity at the new price („Neu berechnet“). A
-  correction at another price without the reversal beside it, or a second reversal of a
-  line, is refused (`correction_unbalanced`), so nothing is billed twice. konto decides
-  what a reversal is; a producer's `reversal` field is ignored.
+- **A correction names the line.** A correction is a new charge that names the original
+  line in `corrects`, never another correction: a charge of the same account delivered
+  before or in the same delivery (else `correction_unknown`), with the same VAT category
+  and rate (else `correction_vat_changed`). It moves the line by what changed since the
+  reading before. It goes on the next bill, whatever its service period, and that bill
+  names the earlier bill which carried the line.
+- **konto keeps the line's history.** Each correction takes the next position of its line.
+  The one that brings the line to zero is its Storno („Storno“); the first one after a
+  Storno on the same bill is the line rated anew („Neu berechnet“); every other one is a
+  difference („Korrektur“). konto decides this from the amounts. Readings of 10, 20, 10
+  and 0 kWh arrive as the line and three corrections, +10, −10 and −10, and read as
+  „Korrektur“, „Korrektur“, „Storno“. A producer's `reversal` field is ignored.
+- **A line never bills twice.** No correction takes a line past zero, and a line stands at
+  one price: a correction at another unit or price, or one without quantity, needs the line
+  at zero first. A new price is therefore the Storno of the line as it stands and its new
+  rating, the Storno first, in one delivery. Anything else is refused
+  (`correction_unbalanced`), and nothing of the delivery is stored. A line takes at most 100
+  corrections (`too_large`).
+- **Races leave one.** Two deliveries correcting one line at the same moment cannot both
+  land: the later is refused (`409 correction_conflict`). Send it again unchanged; konto
+  decides it against the line as it now stands.
 - **Checked before it is stored.** Quantity times unit price must give the net amount. A
   line in category `E`, `AE` or `O` needs its `tax_exemption` (text, VATEX code or both),
   which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown

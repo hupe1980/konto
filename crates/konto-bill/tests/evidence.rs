@@ -4,8 +4,8 @@ mod common;
 
 use common::*;
 use konto_bill::{
-    Bill, Charge, Corrected, CorrectionKind, Evidence, Explanation, InvoiceNumber, MAX_INTERVALS,
-    PrecedingInvoice, explain, explain_line, seal,
+    Bill, Charge, CorrectionKind, Evidence, Explanation, InvoiceNumber, MAX_INTERVALS,
+    PrecedingInvoice, Previous, explain, explain_line, seal,
 };
 use konto_core::{ChargeId, Period, RefusalKind, jcs, local};
 use proptest::prelude::*;
@@ -112,6 +112,7 @@ fn a_correction_lists_only_what_changed() {
     }
     let (mut new, document) = rated("c2", first.period, &values);
     new.corrects = Some(first.id.clone());
+    new.position = Some(1);
     new.amount = metered(d("-0.003"), d("0.28"));
 
     let e = explain(&new, &document, Some((&first, &first_document))).unwrap();
@@ -149,92 +150,79 @@ fn a_correction_lists_only_what_changed() {
     );
 }
 
-/// October rated again at 0,318 €/kWh instead of 0,28, with `values`.
+/// October's Storno: the line's whole trace after it, every quarter hour at zero.
+fn storno(first: &Charge) -> (Charge, Value) {
+    let (mut storno, document) = rated("c2", first.period, &vec![0; 2_980]);
+    storno.corrects = Some(first.id.clone());
+    storno.position = Some(1);
+    storno.reversal = true;
+    storno.amount = metered(d("-142.095"), d("0.28"));
+    (storno, document)
+}
+
+/// October rated again at 0,318 €/kWh instead of 0,28, with `values`, after its Storno.
 fn rerated(first: &Charge, values: &[i64]) -> (Charge, Value) {
     let (mut new, document) = rated("c3", first.period, values);
     new.corrects = Some(first.id.clone());
+    new.position = Some(2);
     let total: i64 = values.iter().sum();
     new.amount = metered(Decimal::new(total, 3), d("0.318"));
     (new, document)
 }
 
 #[test]
-fn a_reversal_cancels_with_the_trace_it_cancels() {
+fn a_storno_brings_every_quarter_hour_to_zero() {
     let (first, first_document) = october();
-    let mut reversal = first.clone();
-    reversal.id = ChargeId::new("c2").unwrap();
-    reversal.corrects = Some(first.id.clone());
-    reversal.reversal = true;
-    reversal.amount = metered(d("-142.095"), d("0.28"));
-
-    let e = explain(&reversal, &first_document, Some((&first, &first_document))).unwrap();
+    let (reversal, zeros) = storno(&first);
+    let e = explain(&reversal, &zeros, Some((&first, &first_document))).unwrap();
     assert_eq!(
-        (e.kind, e.changed, e.quantity),
-        (Some(CorrectionKind::Reversal), 0, d("-142.095"))
+        (e.kind, e.quantity),
+        (Some(CorrectionKind::Reversal), d("-142.095"))
     );
     assert_eq!(
         e.message,
-        "−142,095 kWh: hebt die bisherige Berechnung auf; Nachweis wie bisher, Zeitraum lückenlos, Summe stimmt."
+        "−142,095 kWh: hebt die bisherige Berechnung auf; jedes Intervall steht auf null, Summe stimmt."
     );
 
-    // A reversal with another trace would cancel what was never billed.
-    let mut values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
-    values[0] += 1;
+    // A Storno whose trace is not at zero cancels what was never billed.
+    let refusal = explain(&reversal, &first_document, Some((&first, &first_document))).unwrap_err();
+    assert_eq!(refusal.kind, RefusalKind::EvidenceForeign);
+    let mut values: Vec<i64> = vec![0; 2_980];
+    values[0] = 1;
     let (_, other) = rated("c2", first.period, &values);
     let reversal = bound(reversal, &other);
     let refusal = explain(&reversal, &other, Some((&first, &first_document))).unwrap_err();
     assert_eq!(refusal.kind, RefusalKind::EvidenceInvalid);
-    assert!(
-        refusal.message.contains("Stornierung"),
-        "{}",
-        refusal.message
-    );
+    assert!(refusal.message.contains("ergeben"), "{}", refusal.message);
 }
 
 #[test]
-fn a_new_price_alone_changes_no_quarter_hour() {
-    let (first, first_document) = october();
+fn a_new_price_after_the_storno_is_the_new_rating() {
+    let (first, _) = october();
+    let (reversal, zeros) = storno(&first);
     let values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
     let (new, document) = rerated(&first, &values);
-    let e = explain(&new, &document, Some((&first, &first_document))).unwrap();
+    let e = explain(&new, &document, Some((&reversal, &zeros))).unwrap();
     assert_eq!(
-        (e.kind, e.changed, e.quantity),
-        (Some(CorrectionKind::Rerating), 0, d("142.095"))
+        (e.kind, e.quantity),
+        (Some(CorrectionKind::Rerating), d("142.095"))
     );
     let prices = e.prices.unwrap();
     assert_eq!((prices.before, prices.now), (d("0.28"), d("0.318")));
     assert_eq!(
         e.message,
-        "142,095 kWh neu berechnet zu 0,318 statt bisher 0,28 €/kWh, keine Menge hat sich geändert: Nachweise unverändert, Zeitraum lückenlos, Summe stimmt."
-    );
-}
-
-#[test]
-fn a_new_rating_with_new_quantities_shows_them() {
-    let (first, first_document) = october();
-    let mut values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
-    let at = 11 * 96 + 48;
-    for v in &mut values[at..at + 3] {
-        *v += 250;
-    }
-    let (new, document) = rerated(&first, &values);
-    let e = explain(&new, &document, Some((&first, &first_document))).unwrap();
-    assert_eq!(
-        (e.kind, e.changed, e.quantity),
-        (Some(CorrectionKind::Rerating), 3, d("142.845"))
-    );
-    assert_eq!(e.days[0].label, "Mo, 12.10.2026");
-    assert!(
-        e.message.contains("Änderung in 3 Viertelstunden"),
-        "{}",
-        e.message
+        "142,095 kWh neu berechnet zu 0,318 statt bisher 0,28 €/kWh: Zeitraum lückenlos, Summe stimmt."
     );
 
-    // Billing the difference at the new price is not a new rating: it bills the rest twice.
+    // Billing only the difference at the new price bills the rest twice.
     let mut half = new.clone();
     half.amount = metered(d("0.750"), d("0.318"));
-    let refusal = explain(&half, &document, Some((&first, &first_document))).unwrap_err();
+    let refusal = explain(&half, &document, Some((&reversal, &zeros))).unwrap_err();
     assert_eq!(refusal.kind, RefusalKind::EvidenceInvalid);
+    // A new rating is explained against the Storno, not against the line.
+    let (_, first_document) = october();
+    let refusal = explain(&new, &document, Some((&first, &first_document))).unwrap_err();
+    assert_eq!(refusal.kind, RefusalKind::EvidenceMissing);
 }
 
 fn sealed(sequence: u64, charge: &Charge, corrects: Option<&Bill>) -> Bill {
@@ -263,20 +251,17 @@ fn sealed(sequence: u64, charge: &Charge, corrects: Option<&Bill>) -> Bill {
 #[test]
 fn a_line_is_taken_from_the_sealed_bills_and_from_no_other() {
     let (first, first_document) = october();
-    let values = vec![0; 2_980];
-    let (mut new, document) = rated("c2", first.period, &values);
-    new.corrects = Some(first.id.clone());
-    new.amount = metered(d("-142.095"), d("0.28"));
+    let (reversal, zeros) = storno(&first);
     let old = sealed(1, &first, None);
-    let bill = sealed(2, &new, Some(&old));
+    let bill = sealed(2, &reversal, Some(&old));
     let evidence = Evidence {
-        document,
-        corrected: Some(Corrected {
+        document: zeros.clone(),
+        previous: Some(Previous {
             bill: old.clone(),
-            document: first_document,
+            document: first_document.clone(),
         }),
     };
-    let e = explain_line(&bill, &new.id, &evidence).unwrap();
+    let e = explain_line(&bill, &reversal.id, &evidence).unwrap();
     assert_eq!(e.quantity, d("-142.095"));
 
     let refused = |bill: &Bill, id: &ChargeId, evidence: &Evidence| {
@@ -289,20 +274,48 @@ fn a_line_is_taken_from_the_sealed_bills_and_from_no_other() {
     );
     // The bill does not say it corrects the other one.
     assert_eq!(
-        refused(&sealed(2, &new, None), &new.id, &evidence),
+        refused(&sealed(2, &reversal, None), &reversal.id, &evidence),
         RefusalKind::EvidenceForeign
     );
     let mut altered = evidence.clone();
-    altered.corrected.as_mut().unwrap().bill.request.charges[0].description = "anders".into();
+    altered.previous.as_mut().unwrap().bill.request.charges[0].description = "anders".into();
     assert_eq!(
-        refused(&bill, &new.id, &altered),
+        refused(&bill, &reversal.id, &altered),
         RefusalKind::EvidenceForeign
     );
     let mut alone = evidence;
-    alone.corrected = None;
+    alone.previous = None;
     assert_eq!(
-        refused(&bill, &new.id, &alone),
+        refused(&bill, &reversal.id, &alone),
         RefusalKind::EvidenceMissing
+    );
+
+    // The new rating on a third bill follows the Storno on the second.
+    let values: Vec<i64> = (0..2_980).map(|i| i % 97).collect();
+    let (new, document) = rerated(&first, &values);
+    let third = sealed(3, &new, Some(&old));
+    let after_storno = Evidence {
+        document,
+        previous: Some(Previous {
+            bill: bill.clone(),
+            document: zeros,
+        }),
+    };
+    assert_eq!(
+        explain_line(&third, &new.id, &after_storno)
+            .unwrap()
+            .quantity,
+        d("142.095")
+    );
+    // Against the line's own bill it would skip the Storno.
+    let mut skipped = after_storno;
+    skipped.previous = Some(Previous {
+        bill: old,
+        document: first_document,
+    });
+    assert_eq!(
+        refused(&third, &new.id, &skipped),
+        RefusalKind::EvidenceForeign
     );
 }
 
@@ -470,13 +483,14 @@ fn the_long_sunday() -> Value {
     values[13] -= 60;
     let (mut second, second_document) = line("solar-10-korrektur", &values, -60);
     second.corrects = Some(first.id.clone());
+    second.position = Some(1);
     let old = sealed(1, &first, None);
     let new = sealed(2, &second, Some(&old));
     json!({
         "first": { "bill": old, "charge": first.id, "evidence": { "document": first_document } },
         "correction": {
             "bill": new, "charge": second.id,
-            "evidence": { "document": second_document, "corrected": { "bill": old, "document": first_document } },
+            "evidence": { "document": second_document, "previous": { "bill": old, "document": first_document } },
         },
     })
 }

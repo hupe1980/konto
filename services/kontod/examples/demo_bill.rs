@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let verdict = recompute(&bill);
     let evidence = Evidence {
         document,
-        corrected: None,
+        previous: None,
     };
     let line = konto_core::ChargeId::new(LINE)?;
     konto_bill::explain_line(&bill, &line, &evidence)?;

@@ -3,7 +3,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use konto_bill::{Bill, Charge, Corrected, Evidence, explain};
+use konto_bill::{Bill, Charge, Evidence, Previous, explain};
 use konto_core::{ChargeId, Refusal, RefusalKind, jcs};
 use serde_json::{Value, json};
 
@@ -53,6 +53,32 @@ async fn document_of(
         .transpose()
 }
 
+/// The reference of what the correction `charge` follows: its line for the first position,
+/// else the stored correction of the line at the position before.
+async fn previous_of(
+    state: &AppState,
+    creditor: &str,
+    charge: &Charge,
+) -> Result<Option<ChargeId>, Problem> {
+    let (Some(line), Some(position)) = (&charge.corrects, charge.position) else {
+        return Ok(None);
+    };
+    if position == 1 {
+        return Ok(Some(line.clone()));
+    }
+    let stored = state
+        .store
+        .line(creditor, line.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    let before = stored
+        .iter()
+        .map(|body| serde_json::from_str::<Charge>(body).map_err(|_| Problem::Internal))
+        .find(|c| c.as_ref().is_ok_and(|c| c.position == Some(position - 1)))
+        .transpose()?;
+    Ok(before.map(|c| c.id))
+}
+
 /// `PUT /v1/charges/{charge}/evidence`: the producer's document for a charge it delivered.
 pub(crate) async fn put(
     State(state): State<AppState>,
@@ -73,17 +99,17 @@ pub(crate) async fn put(
             .about(id.as_str()),
         ));
     }
-    let corrected = match &charge.corrects {
-        Some(old) => charge_of(&state, creditor, old)
+    let previous = match previous_of(&state, creditor, &charge).await? {
+        Some(id) => charge_of(&state, creditor, &id)
             .await?
             .map(|(charge, _, _)| charge)
-            .zip(document_of(&state, creditor, old).await?),
+            .zip(document_of(&state, creditor, &id).await?),
         None => None,
     };
     let explanation = explain(
         &charge,
         &document,
-        corrected
+        previous
             .as_ref()
             .map(|(charge, document)| (charge, document)),
     )?;
@@ -129,24 +155,23 @@ pub(crate) async fn read(
         .ok_or_else(|| unknown(&id))?;
     let none = || Problem::NotFound(format!("Zur Position {id} liegt kein Nachweis vor."));
     let document = document_of(&state, creditor, &id).await?.ok_or_else(none)?;
-    let corrected = match &charge.corrects {
+    let previous = match previous_of(&state, creditor, charge).await? {
         None => None,
         Some(old) => {
-            let (_, on, _) = charge_of(&state, creditor, old).await?.ok_or_else(none)?;
+            let (_, on, _) = charge_of(&state, creditor, &old).await?.ok_or_else(none)?;
             let body = state
                 .store
                 .bill(creditor, &on.ok_or_else(none)?)
                 .await
                 .map_err(|e| db(&e))?
                 .ok_or(Problem::Internal)?;
-            Some(Corrected {
+            Some(Previous {
                 bill: serde_json::from_str::<Bill>(&body).map_err(|_| Problem::Internal)?,
-                document: document_of(&state, creditor, old).await?.ok_or_else(none)?,
+                document: document_of(&state, creditor, &old)
+                    .await?
+                    .ok_or_else(none)?,
             })
         }
     };
-    Ok(Json(Evidence {
-        document,
-        corrected,
-    }))
+    Ok(Json(Evidence { document, previous }))
 }

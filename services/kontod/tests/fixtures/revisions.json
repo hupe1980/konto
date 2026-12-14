@@ -1,0 +1,181 @@
+{
+  "about": "mako's revised readings of one day, as konto takes them: 10 kWh billed, then readings of 20, 10 and 0 kWh. Each correction names the original line in corrects, moves it by the difference to the reading before, and carries the line's whole trace after it; send each twice. konto stores each once at its position; the one that brings the line to zero is its Storno; the line and its corrections net to zero.",
+  "original": {
+    "charge": {
+      "profile": "rated-charge@1",
+      "client_reference": "ablesung-2026-12-01",
+      "source_reference": "mako:vertrag/V-77",
+      "product": "strom-arbeitspreis",
+      "section": "strom",
+      "service_period": {
+        "from": "2026-12-01",
+        "to": "2026-12-01",
+        "zone": "Europe/Berlin"
+      },
+      "quantity": {
+        "value": "10",
+        "unit": "KWH"
+      },
+      "unit_price": {
+        "currency": "EUR",
+        "value": "0.312",
+        "scale": 3
+      },
+      "net_amount": {
+        "currency": "EUR",
+        "value": "3.12",
+        "scale": 2
+      },
+      "tax_category": "S",
+      "tax_rate": "0.19",
+      "description": "Arbeitspreis 01.12.2026",
+      "rating_evidence_digest": "sha256:505229189008e66602b09806cfd2e66b789a061c1c08edcda5246c4b39d55c96"
+    },
+    "evidence": {
+      "profile": "example.rating-evidence@1",
+      "trace": {
+        "from": "2026-11-30T23:00:00Z",
+        "step_minutes": 15,
+        "unit": "KWH",
+        "values": ["1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
+      }
+    }
+  },
+  "corrections": [
+    {
+      "charge": {
+        "profile": "rated-charge@1",
+        "client_reference": "ablesung-2026-12-01/ablesung-1",
+        "source_reference": "mako:vertrag/V-77",
+        "product": "strom-arbeitspreis",
+        "section": "strom",
+        "service_period": {
+          "from": "2026-12-01",
+          "to": "2026-12-01",
+          "zone": "Europe/Berlin"
+        },
+        "quantity": {
+          "value": "10",
+          "unit": "KWH"
+        },
+        "unit_price": {
+          "currency": "EUR",
+          "value": "0.312",
+          "scale": 3
+        },
+        "net_amount": {
+          "currency": "EUR",
+          "value": "3.12",
+          "scale": 2
+        },
+        "tax_category": "S",
+        "tax_rate": "0.19",
+        "description": "Ablesung 20 kWh statt 10 kWh",
+        "rating_evidence_digest": "sha256:4a8c4c3194ff4c2d7b3a91b8a1d63e9e4c0885d3542051d6a5a6f19461e92e05",
+        "corrects": "ablesung-2026-12-01"
+      },
+      "evidence": {
+        "profile": "example.rating-evidence@1",
+        "trace": {
+          "from": "2026-11-30T23:00:00Z",
+          "step_minutes": 15,
+          "unit": "KWH",
+          "values": ["1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
+        }
+      },
+      "position": 1,
+      "storno": false,
+      "stands_kwh": "20"
+    },
+    {
+      "charge": {
+        "profile": "rated-charge@1",
+        "client_reference": "ablesung-2026-12-01/ablesung-2",
+        "source_reference": "mako:vertrag/V-77",
+        "product": "strom-arbeitspreis",
+        "section": "strom",
+        "service_period": {
+          "from": "2026-12-01",
+          "to": "2026-12-01",
+          "zone": "Europe/Berlin"
+        },
+        "quantity": {
+          "value": "-10",
+          "unit": "KWH"
+        },
+        "unit_price": {
+          "currency": "EUR",
+          "value": "0.312",
+          "scale": 3
+        },
+        "net_amount": {
+          "currency": "EUR",
+          "value": "-3.12",
+          "scale": 2
+        },
+        "tax_category": "S",
+        "tax_rate": "0.19",
+        "description": "Ablesung 10 kWh statt 20 kWh",
+        "rating_evidence_digest": "sha256:505229189008e66602b09806cfd2e66b789a061c1c08edcda5246c4b39d55c96",
+        "corrects": "ablesung-2026-12-01"
+      },
+      "evidence": {
+        "profile": "example.rating-evidence@1",
+        "trace": {
+          "from": "2026-11-30T23:00:00Z",
+          "step_minutes": 15,
+          "unit": "KWH",
+          "values": ["1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
+        }
+      },
+      "position": 2,
+      "storno": false,
+      "stands_kwh": "10"
+    },
+    {
+      "charge": {
+        "profile": "rated-charge@1",
+        "client_reference": "ablesung-2026-12-01/ablesung-3",
+        "source_reference": "mako:vertrag/V-77",
+        "product": "strom-arbeitspreis",
+        "section": "strom",
+        "service_period": {
+          "from": "2026-12-01",
+          "to": "2026-12-01",
+          "zone": "Europe/Berlin"
+        },
+        "quantity": {
+          "value": "-10",
+          "unit": "KWH"
+        },
+        "unit_price": {
+          "currency": "EUR",
+          "value": "0.312",
+          "scale": 3
+        },
+        "net_amount": {
+          "currency": "EUR",
+          "value": "-3.12",
+          "scale": 2
+        },
+        "tax_category": "S",
+        "tax_rate": "0.19",
+        "description": "Ablesung 0 kWh statt 10 kWh",
+        "rating_evidence_digest": "sha256:7cdaf049b4b1753c73d2f500927b0edc41992e4a2010b350074ff7cd1e0e910b",
+        "corrects": "ablesung-2026-12-01"
+      },
+      "evidence": {
+        "profile": "example.rating-evidence@1",
+        "trace": {
+          "from": "2026-11-30T23:00:00Z",
+          "step_minutes": 15,
+          "unit": "KWH",
+          "values": ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
+        }
+      },
+      "position": 3,
+      "storno": true,
+      "stands_kwh": "0"
+    }
+  ]
+}

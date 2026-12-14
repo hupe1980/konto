@@ -55,6 +55,7 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::DuplicateId
         | RefusalKind::DeliverySettled
         | RefusalKind::EventConflict
+        | RefusalKind::CorrectionConflict
         | RefusalKind::SiteBound
         | RefusalKind::SitePurposeMixed
         | RefusalKind::PayoutAccountUnverified

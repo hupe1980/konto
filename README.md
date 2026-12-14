@@ -32,7 +32,8 @@ build your own service on the crates.
   period, contract and product; a correction names the bill it corrects, a new price comes as
   „Storno“ and „Neu berechnet“, and fees outside the scope of VAT get their own statement;
   one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD, with a GiroCode for transfers.
-- **Exact money, both ways.** Decimals, never floats; VAT derived once per group; payments
+- **Exact money, both ways.** Decimals, never floats; VAT derived once per group; a line
+  corrected again and again bills each quantity once and never past zero; payments
   allocated in the order of § 366 BGB; review, then confirm for every booking. A
   generator's feed-in is billed as a Gutschrift, and credit is paid out in reviewed runs as
   one SEPA pain.001 file, to an account a second person verified.

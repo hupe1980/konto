@@ -6,7 +6,7 @@ without dependencies. Features add the typed payloads (`serde`), CloudEvents env
 (`envelope`) and JSON Schemas (`schema`).
 
 ```toml
-konto-events = "0.11"
+konto-events = "0.12"
 ```
 
 Guide: [Receive konto's events](https://hupe1980.github.io/konto/docs/subscribe/).

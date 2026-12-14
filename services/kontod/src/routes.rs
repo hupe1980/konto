@@ -8,14 +8,14 @@ use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use konto_bill::{
-    Bill, BillRequest, Buyer, Charge, InvoiceNumber, MAX_SECTIONS, PaymentReceived,
+    Bill, BillRequest, Buyer, Charge, InvoiceNumber, Line, MAX_SECTIONS, PaymentReceived,
     PrecedingInvoice, Scope, Section, Verdict, assemble, confirm_seal, preview, recompute,
     review_seal,
 };
 use konto_collect::{AccountCase, ClaimState, ContractCase, Letters, assess};
 use konto_core::{
-    AccountId, Confirmation, Digest, PaymentId, Period, Refusal, RefusalKind, Review, ReviewId,
-    day, day_list,
+    AccountId, ChargeId, Confirmation, Digest, PaymentId, Period, Refusal, RefusalKind, Review,
+    ReviewId, day, day_list,
 };
 use konto_ledger::{Allocation, Item, Purpose, Side};
 use serde::de::DeserializeOwned;
@@ -705,10 +705,11 @@ pub(crate) async fn store_charges(
             account: charge.account.to_string(),
             body: serde_json::to_string(charge).map_err(|_| Problem::Internal)?,
             zone,
-            reverses: charge
-                .reversal
-                .then(|| charge.corrects.as_ref().map(ToString::to_string))
-                .flatten(),
+            correction: charge
+                .corrects
+                .as_ref()
+                .zip(charge.position)
+                .map(|(line, position)| (line.to_string(), i64::from(position))),
             engine: engine.map(str::to_owned),
         });
     }
@@ -721,19 +722,15 @@ pub(crate) async fn store_charges(
             )
             .about(reference),
         )),
-        Err(ChargeError::Reversed(reversed, reference)) => Err(already_reversed(&reference, &reversed)),
+        Err(ChargeError::Conflict(reference)) => Err(Problem::Refused(
+            Refusal::new(
+                RefusalKind::CorrectionConflict,
+                format!("Eine andere Lieferung hat zugleich die Position {reference} oder eine Korrektur derselben Position gespeichert; aus dieser Lieferung wurde nichts gespeichert."),
+            )
+            .about(reference),
+        )),
         Err(ChargeError::Database(e)) => Err(db(&e)),
     }
-}
-
-fn already_reversed(reference: &str, reversed: &str) -> Problem {
-    Problem::Refused(
-        Refusal::new(
-            RefusalKind::CorrectionUnbalanced,
-            format!("Die Position {reference} storniert {reversed}, die bereits storniert ist."),
-        )
-        .about(reference.to_owned()),
-    )
 }
 
 /// The generator account a charge of a feed-in site books to: the one account of the
@@ -787,114 +784,81 @@ async fn feed_in_account(
     }
 }
 
-/// A correction names a charge konto received for the same creditor and account, in the
-/// store or in the same delivery, and keeps its VAT category and rate. Each is classified
-/// against the charge it corrects: one that negates it exactly is its reversal, and a charge
-/// is reversed once; one at another unit or price is billable only beside the reversal of
-/// its charge in the same delivery, so a quantity is never billed at both prices. A charge
-/// already stored is a replay and judged by the store alone.
+/// A correction names a line konto received for the same creditor and account, in the store
+/// or in the same delivery, and keeps its VAT. Each takes the next position of its line, in
+/// delivery order after the stored ones, and [`Line`] decides whether it is the Storno or
+/// refuses it. A charge already stored is a replay and keeps what was decided then.
 async fn check_corrections(
     state: &AppState,
     creditor: &konto_core::CreditorId,
     charges: &mut [Charge],
 ) -> Result<(), Problem> {
-    let mut corrected = Vec::with_capacity(charges.len());
-    // A charge stored before keeps what was decided then, so its replay is identical.
-    let mut decided = Vec::with_capacity(charges.len());
-    for charge in charges.iter() {
-        let Some(corrects) = &charge.corrects else {
-            corrected.push(None);
-            decided.push(None);
+    let creditor = creditor.as_str();
+    let stored = |body: &str| serde_json::from_str::<Charge>(body).map_err(|_| Problem::Internal);
+    let mut lines: BTreeMap<ChargeId, (Charge, Line)> = BTreeMap::new();
+    for at in 0..charges.len() {
+        let Some(corrects) = charges[at].corrects.clone() else {
             continue;
         };
-        let stored = state
+        let id = charges[at].id.clone();
+        if let Some((_, body, _)) = state
             .store
-            .charge(creditor.as_str(), charge.id.as_str())
+            .charge(creditor, id.as_str())
             .await
-            .map_err(|e| db(&e))?;
-        if let Some((_, body, _)) = stored {
-            let before: Charge = serde_json::from_str(&body).map_err(|_| Problem::Internal)?;
-            corrected.push(None);
-            decided.push(Some(before.reversal));
+            .map_err(|e| db(&e))?
+        {
+            let before = stored(&body)?;
+            (charges[at].position, charges[at].reversal) = (before.position, before.reversal);
             continue;
         }
-        decided.push(None);
-        let old = match charges.iter().find(|c| &c.id == corrects) {
-            Some(c) => Some(c.clone()),
-            None => match state
+        if !lines.contains_key(&corrects) {
+            let old = match charges.iter().find(|c| c.id == corrects) {
+                Some(c) => Some(c.clone()),
+                None => match state
+                    .store
+                    .charge(creditor, corrects.as_str())
+                    .await
+                    .map_err(|e| db(&e))?
+                {
+                    Some((_, body, _)) => Some(stored(&body)?),
+                    None => None,
+                },
+            };
+            let Some(old) = old.filter(|c| c.account == charges[at].account) else {
+                return Err(Problem::Refused(
+                    Refusal::new(
+                        RefusalKind::CorrectionUnknown,
+                        format!(
+                            "Die Korrektur {id} nennt die Position {corrects}, die für {} nicht geliefert wurde.",
+                            charges[at].account
+                        ),
+                    )
+                    .about(id.as_str()),
+                ));
+            };
+            let mut line = Line::of(&old);
+            for body in state
                 .store
-                .charge(creditor.as_str(), corrects.as_str())
+                .line(creditor, corrects.as_str())
                 .await
                 .map_err(|e| db(&e))?
             {
-                Some((_, body, _)) => {
-                    Some(serde_json::from_str::<Charge>(&body).map_err(|_| Problem::Internal)?)
-                }
-                None => None,
-            },
-        };
-        let Some(old) = old.filter(|c| c.account == charge.account) else {
-            return Err(Problem::Refused(
-                Refusal::new(
-                    RefusalKind::CorrectionUnknown,
-                    format!(
-                        "Die Korrektur {} nennt die Position {corrects}, die für {} nicht geliefert wurde.",
-                        charge.id, charge.account
-                    ),
-                )
-                .about(charge.id.as_str()),
-            ));
-        };
-        if old.vat != charge.vat {
+                line.apply(&stored(&body)?).map_err(|_| Problem::Internal)?;
+            }
+            lines.insert(corrects.clone(), (old, line));
+        }
+        let (old, line) = lines.get_mut(&corrects).ok_or(Problem::Internal)?;
+        if old.vat != charges[at].vat {
             return Err(Problem::Refused(
                 Refusal::new(
                     RefusalKind::CorrectionVatChanged,
-                    format!(
-                        "Die Korrektur {} hat eine andere Umsatzsteuer als die Position {corrects}.",
-                        charge.id
-                    ),
+                    format!("Die Korrektur {id} hat eine andere Umsatzsteuer als die Position {corrects}."),
                 )
-                .about(charge.id.as_str()),
+                .about(id.as_str()),
             ));
         }
-        corrected.push(Some(old));
-    }
-    // What the producer said about a reversal counts for nothing: the amounts decide.
-    for ((charge, old), decided) in charges.iter_mut().zip(&corrected).zip(&decided) {
-        charge.reversal =
-            decided.unwrap_or_else(|| old.as_ref().is_some_and(|old| charge.negates(old)));
-    }
-    for (charge, old) in charges.iter().zip(&corrected) {
-        let (Some(old), Some(corrects)) = (old, &charge.corrects) else {
-            continue;
-        };
-        let reversals = charges
-            .iter()
-            .filter(|c| c.reversal && c.corrects.as_ref() == Some(corrects));
-        if charge.reversal {
-            if reversals.count() > 1 {
-                return Err(already_reversed(charge.id.as_str(), corrects.as_str()));
-            }
-            let stored = state
-                .store
-                .reversal_of(creditor.as_str(), corrects.as_str())
-                .await
-                .map_err(|e| db(&e))?;
-            if stored.is_some() {
-                return Err(already_reversed(charge.id.as_str(), corrects.as_str()));
-            }
-        } else if charge.reprices(old) && reversals.count() == 0 {
-            return Err(Problem::Refused(
-                Refusal::new(
-                    RefusalKind::CorrectionUnbalanced,
-                    format!(
-                        "Die Position {} korrigiert {corrects} zu einem anderen Preis; die Stornierung von {corrects} muss in derselben Lieferung kommen.",
-                        charge.id
-                    ),
-                )
-                .about(charge.id.as_str()),
-            ));
-        }
+        let step = line.apply(&charges[at]).map_err(Problem::Refused)?;
+        (charges[at].position, charges[at].reversal) = (Some(step.position), step.storno);
     }
     Ok(())
 }

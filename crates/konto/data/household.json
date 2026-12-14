@@ -8,7 +8,7 @@
     "gross_total": "187.71",
     "prepaid": "160.00",
     "payable": "27.71",
-    "digest": "ba5b1a1786b93d72e34f8e197159c91f7a232571c9eb60eb8701e3c10fbe68f6"
+    "digest": "2044df70eae6effe6b951c8d235741b9405aad2a18755771f40ac25da6879abd"
   },
   "request": {
     "account": "VK-1000123",
@@ -94,7 +94,8 @@
         "vat": { "category": "standard", "rate": "19" },
         "source": "mako:vertrag/V-77/rerating/2026-12",
         "evidence": "3333333333333333333333333333333333333333333333333333333333333333",
-        "corrects": "strom-2026-12-arbeit"
+        "corrects": "strom-2026-12-arbeit",
+        "position": 1
       },
       {
         "id": "glasfaser-2027-01",

@@ -73,6 +73,7 @@ fn bill(
             source: "s".into(),
             evidence: Digest::of(b"e"),
             corrects: None,
+            position: None,
             reversal: false,
         })
         .collect();

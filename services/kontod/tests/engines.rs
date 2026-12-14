@@ -747,7 +747,11 @@ async fn a_retried_write_takes_effect_once_on(url: &str) {
                 .uri("/v1/payments")
                 .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
                 .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .header("idempotency-key", key)
+                // From bytes: a client may send a key that is not ASCII, which kontod refuses.
+                .header(
+                    "idempotency-key",
+                    axum::http::HeaderValue::from_bytes(key.as_bytes()).unwrap(),
+                )
                 .body(axum::body::Body::from(body.to_string()))
                 .unwrap();
             let response = app.oneshot(req).await.unwrap();

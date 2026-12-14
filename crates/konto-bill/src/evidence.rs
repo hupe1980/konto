@@ -21,6 +21,7 @@ use time::Date;
 
 use crate::bill::{Bill, turned};
 use crate::charge::{Charge, ChargeAmount, CorrectionKind};
+use crate::request::previous_in;
 use crate::verify::{Verdict, recompute};
 
 /// At most this many intervals: a leap year of quarter hours.
@@ -154,18 +155,18 @@ pub struct Interval {
 pub struct Evidence {
     /// The producer's document for the line.
     pub document: Value,
-    /// For a correction, the line it corrects.
+    /// For a correction, the position before it in its line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub corrected: Option<Corrected>,
+    pub previous: Option<Previous>,
 }
 
-/// The line a correction corrects, with the sealed bill that carried it.
+/// The position before a correction, with the sealed bill that carried it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Corrected {
-    /// The bill the corrected line was on, sealed.
+pub struct Previous {
+    /// The bill it was on, sealed.
     pub bill: Bill,
-    /// The producer's document for that line.
+    /// The producer's document for it.
     pub document: Value,
 }
 
@@ -391,21 +392,22 @@ fn foreign(charge: &Charge, digest: &Digest) -> Refusal {
 
 /// Follow a charge's quantity through the intervals of its evidence `document`.
 ///
-/// A correction is explained by the difference from the charge it corrects, which
-/// `corrected` holds with its own document; only what changed is listed.
+/// A correction is explained against the position before it in its line (the line itself
+/// for the first correction), which `previous` holds with its own document; only what
+/// changed is listed.
 ///
 /// # Errors
 ///
 /// - [`RefusalKind::EvidenceForeign`]: the document is not the one the charge was rated from.
 /// - [`RefusalKind::EvidenceInvalid`]: the trace is malformed, leaves a gap or does not add up.
-/// - [`RefusalKind::EvidenceMissing`]: a correction without the corrected charge's document.
+/// - [`RefusalKind::EvidenceMissing`]: a correction without the previous position's document.
 /// - [`RefusalKind::TooLarge`]: more than [`MAX_INTERVALS`].
 pub fn explain(
     charge: &Charge,
     document: &Value,
-    corrected: Option<(&Charge, &Value)>,
+    previous: Option<(&Charge, &Value)>,
 ) -> Result<Explanation, Refusal> {
-    trace(charge, document, corrected, false)
+    trace(charge, document, previous, false)
 }
 
 /// [`explain`], with the signs a Gutschrift's reader expects when `self_billed`: its quantities are
@@ -413,18 +415,21 @@ pub fn explain(
 fn trace(
     charge: &Charge,
     document: &Value,
-    corrected: Option<(&Charge, &Value)>,
+    previous: Option<(&Charge, &Value)>,
     self_billed: bool,
 ) -> Result<Explanation, Refusal> {
     let now = check(charge, document)?;
     let (quantity, unit) = metered(charge)?;
-    let (old, before) = match (&charge.corrects, corrected) {
+    let (old, before) = match (&charge.corrects, previous) {
         (None, _) => (None, None),
-        (Some(id), Some((old, document))) if &old.id == id => {
+        (Some(_), Some((old, document)))
+            if previous_in(std::slice::from_ref(old), charge).is_some() =>
+        {
+            let id = &old.id;
             if old.period != charge.period {
                 return Err(invalid(
                     charge,
-                    format!("die korrigierte Position {id} hat einen anderen Leistungszeitraum."),
+                    format!("die vorige Position {id} hat einen anderen Leistungszeitraum."),
                 ));
             }
             let was = check(old, document)?;
@@ -432,7 +437,7 @@ fn trace(
                 return Err(invalid(
                     charge,
                     format!(
-                        "die korrigierte Position {id} hat eine andere Einheit oder Intervalldauer."
+                        "die vorige Position {id} hat eine andere Einheit oder Intervalldauer."
                     ),
                 ));
             }
@@ -442,11 +447,11 @@ fn trace(
             return Err(Refusal::new(
                 RefusalKind::EvidenceMissing,
                 format!(
-                    "Die Position {} korrigiert {id}, deren Nachweis fehlt.",
+                    "Zur Position {} fehlt der Nachweis der vorigen Stelle von {id}.",
                     charge.id
                 ),
             )
-            .about(id.as_str()));
+            .about(charge.id.as_str()));
         }
     };
 
@@ -470,7 +475,7 @@ fn trace(
     let prices = old.and_then(|old| repriced(old, charge));
     let message = match kind {
         Some(kind @ (CorrectionKind::Reversal | CorrectionKind::Rerating)) => {
-            corrected_message(kind, quantity, unit, prices, now.step_minutes, changed)
+            corrected_message(kind, quantity, unit, prices)
         }
         _ => message(quantity, unit, &now, before.is_some().then_some(changed)),
     };
@@ -491,7 +496,9 @@ fn trace(
     })
 }
 
-/// How `charge` corrects `old`, once its quantity is what its kind demands of the traces.
+/// How `charge` corrects the line, once its quantity is what changed between the trace of
+/// the position before (`old`, with `before`) and its own: one rule for every kind, since
+/// every trace is the line's whole trace after its correction, a Storno's all zeros.
 fn classify(
     charge: &Charge,
     old: Option<&Charge>,
@@ -501,34 +508,9 @@ fn classify(
     before: Option<&[Decimal]>,
 ) -> Result<Option<CorrectionKind>, Refusal> {
     let total = sum(now)?;
-    let was = before.map(sum).transpose()?;
-    let difference = match was {
+    let expected = match before.map(sum).transpose()? {
         Some(was) => total.checked_sub(was).ok_or_else(Refusal::overflow)?,
         None => total,
-    };
-    let kind = old.map(|old| {
-        if charge.reversal {
-            CorrectionKind::Reversal
-        } else if charge.reprices(old) || (difference != quantity && total == quantity) {
-            CorrectionKind::Rerating
-        } else {
-            CorrectionKind::Difference
-        }
-    });
-    // A reversal cancels the old quantity with the old trace; a new rating holds the whole
-    // quantity; a difference what changed.
-    let expected = match kind {
-        Some(CorrectionKind::Reversal) => {
-            if before != Some(now) {
-                return Err(invalid(
-                    charge,
-                    "eine Stornierung hat den Nachweis der stornierten Position.",
-                ));
-            }
-            -total
-        }
-        Some(CorrectionKind::Rerating) => total,
-        _ => difference,
     };
     if expected != quantity {
         let code = unit_label(unit);
@@ -541,7 +523,15 @@ fn classify(
             ),
         ));
     }
-    Ok(kind)
+    Ok(old.map(|old| {
+        if charge.reversal {
+            CorrectionKind::Reversal
+        } else if old.reversal {
+            CorrectionKind::Rerating
+        } else {
+            CorrectionKind::Difference
+        }
+    }))
 }
 
 /// The unit price before and now, when `charge` bills `old`'s quantity at another one.
@@ -562,19 +552,17 @@ fn repriced(old: &Charge, charge: &Charge) -> Option<Prices> {
     }
 }
 
-/// The message of a reversal or a new rating.
+/// The message of a Storno or a new rating.
 fn corrected_message(
     kind: CorrectionKind,
     quantity: Decimal,
     unit: &str,
     prices: Option<Prices>,
-    step_minutes: u32,
-    changed: usize,
 ) -> String {
     let (amount, code) = (format_decimal_de(quantity), unit_label(unit));
     if kind == CorrectionKind::Reversal {
         return format!(
-            "{amount} {code}: hebt die bisherige Berechnung auf; Nachweis wie bisher, Zeitraum lückenlos, Summe stimmt."
+            "{amount} {code}: hebt die bisherige Berechnung auf; jedes Intervall steht auf null, Summe stimmt."
         );
     }
     let price = prices.map_or_else(String::new, |p| {
@@ -584,71 +572,71 @@ fn corrected_message(
             format_decimal_de(p.before)
         )
     });
-    let what = if changed == 0 {
-        "keine Menge hat sich geändert".to_owned()
-    } else {
-        format!("Änderung in {}", count(step_minutes, changed))
-    };
-    format!(
-        "{amount} {code} neu berechnet{price}, {what}: Nachweise unverändert, Zeitraum lückenlos, Summe stimmt."
-    )
+    format!("{amount} {code} neu berechnet{price}: Zeitraum lückenlos, Summe stimmt.")
 }
 
 /// Follow the line of `charge` on a sealed `bill` through its evidence.
 ///
 /// The charge is taken from the bill, so the digest the document must have is the one the
-/// bill's own digest covers. A corrected line is taken from its own sealed bill, which must
-/// recompute and be one the bill says it corrects; no word of whoever delivers the evidence
-/// is believed. On a Gutschrift the quantities have the sign the generator reads, as
-/// [`Bill::as_read`] gives them.
+/// bill's own digest covers. The position before a correction is taken from its own sealed
+/// bill, which must recompute and be of the same account and creditor; the original line's
+/// bill must also be one this bill names as corrected. A line's positions are unique and
+/// under each bill's digest, so no word of whoever delivers the evidence is believed. On a
+/// Gutschrift the quantities have the sign the generator reads, as [`Bill::as_read`] gives
+/// them.
 ///
 /// # Errors
 ///
 /// As [`explain`]; [`RefusalKind::ForeignInput`] for a charge that is not on the bill, and
-/// [`RefusalKind::EvidenceForeign`] for a corrected line from another or an altered bill.
+/// [`RefusalKind::EvidenceForeign`] for a previous position from another or an altered bill.
 pub fn explain_line(
     bill: &Bill,
     charge: &ChargeId,
     evidence: &Evidence,
 ) -> Result<Explanation, Refusal> {
-    let find = |bill: &Bill, id: &ChargeId| -> Option<Charge> {
-        bill.request.charges.iter().find(|c| &c.id == id).cloned()
-    };
-    let line = find(bill, charge).ok_or_else(|| {
-        Refusal::new(
-            RefusalKind::ForeignInput,
-            format!("Die Position {charge} steht nicht auf der Rechnung."),
-        )
-        .about(charge.as_str())
-    })?;
-    let corrected = match (&line.corrects, &evidence.corrected) {
-        (Some(id), Some(c)) => {
-            let named = c.bill.number().is_some_and(|n| {
-                bill.number() == Some(n) || bill.request.preceding.iter().any(|p| &p.number == n)
-            });
-            let old = find(&c.bill, id).filter(|_| {
+    let line = bill
+        .request
+        .charges
+        .iter()
+        .find(|c| &c.id == charge)
+        .cloned()
+        .ok_or_else(|| {
+            Refusal::new(
+                RefusalKind::ForeignInput,
+                format!("Die Position {charge} steht nicht auf der Rechnung."),
+            )
+            .about(charge.as_str())
+        })?;
+    let previous = match (&line.corrects, &evidence.previous) {
+        (Some(id), Some(p)) => {
+            let named = line.position != Some(1)
+                || p.bill.number().is_some_and(|n| {
+                    bill.number() == Some(n)
+                        || bill.request.preceding.iter().any(|q| &q.number == n)
+                });
+            let old = previous_in(&p.bill.request.charges, &line).filter(|_| {
                 named
-                    && c.bill.request.account == bill.request.account
-                    && c.bill.request.creditor == bill.request.creditor
-                    && recompute(&c.bill) == Verdict::Matches
+                    && p.bill.request.account == bill.request.account
+                    && p.bill.request.creditor == bill.request.creditor
+                    && recompute(&p.bill) == Verdict::Matches
             });
-            let old = old.ok_or_else(|| {
+            let old = old.cloned().ok_or_else(|| {
                 Refusal::new(
                     RefusalKind::EvidenceForeign,
                     format!(
-                        "Die korrigierte Position {id} stammt nicht von einer Rechnung, die diese Rechnung korrigiert."
+                        "Die vorige Stelle der Position {id} stammt nicht von einer Rechnung dieses Kontos, die sie trägt."
                     ),
                 )
-                .about(id.as_str())
+                .about(line.id.as_str())
             })?;
-            Some((old, &c.document))
+            Some((old, &p.document))
         }
         _ => None,
     };
     trace(
         &line,
         &evidence.document,
-        corrected
+        previous
             .as_ref()
             .map(|(charge, document)| (charge, *document)),
         bill.self_billed(),

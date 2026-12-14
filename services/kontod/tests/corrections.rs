@@ -1,14 +1,22 @@
-//! A price corrected late: the engine reverses a billed line and rates it anew, konto bills
-//! both on the next bill and refuses what would bill a quantity twice.
+//! A line and its corrections: readings revised again and again, a price corrected late,
+//! and everything that would bill a quantity twice or turn a charge into a credit.
 
 mod common;
 
 use axum::http::StatusCode;
 use common::{
-    A, ACCOUNT, NORD, TOKEN_NORD_P, TOKEN_P, call, december, deliver_sections, holder, january, ok,
-    sections, service, sqlite, with,
+    A, ACCOUNT, MAKO_KEY, MAKO_SOURCE, NORD, TOKEN_NORD_P, TOKEN_P, call, cloud, december,
+    deliver_sections, holder, january, ok, sections, send, senders, service, service_with, sqlite,
+    with,
 };
+use konto_bill::{Bill, Evidence, explain_line};
+use konto_core::ChargeId;
 use serde_json::{Value, json};
+
+/// mako's revised readings: the consumer fixture engines run against konto.
+fn revisions() -> Value {
+    serde_json::from_str(include_str!("fixtures/revisions.json")).unwrap()
+}
 
 /// A December line of `quantity` kWh at `price`, or a fixed `net` when `price` is `None`.
 fn line(reference: &str, quantity: &str, price: Option<&str>, net: &str) -> Value {
@@ -119,7 +127,7 @@ async fn a_price_corrected_late_is_billed_once_on(url: &str) {
         (StatusCode::OK, json!(2))
     );
 
-    // A line is reversed once.
+    // Standing at the new price, the line takes no Storno at the old one.
     let again = correcting(
         line(
             "arbeit-2026-12-storno-2",
@@ -185,6 +193,282 @@ async fn a_price_corrected_late_is_billed_once_on(url: &str) {
     }
 }
 
+async fn put_evidence(app: &axum::Router, step: &Value) {
+    let id = step["charge"]["client_reference"]
+        .as_str()
+        .unwrap()
+        .replace('/', "%2F");
+    let (status, answer, _) = call(
+        app,
+        "PUT",
+        &format!("/v1/charges/{id}/evidence"),
+        Some(TOKEN_P),
+        Some(&step["evidence"]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+async fn inbox(app: &axum::Router) -> Vec<Value> {
+    ok(app, "GET", &format!("/v1/accounts/{ACCOUNT}/charges"), None).await["charges"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn number(bill: &Value) -> String {
+    let n = &bill["status"]["number"];
+    format!(
+        "{}-{:06}",
+        n["series"].as_str().unwrap(),
+        n["sequence"].as_u64().unwrap()
+    )
+}
+
+/// mako's sequence by REST: every correction and its evidence sent twice, then one bill.
+async fn readings_revised_again_and_again_on(url: &str) {
+    let (app, _) = service(url).await;
+    holder(&app).await;
+    deliver_sections(&app, &sections()).await;
+    let f = revisions();
+    assert_eq!(
+        deliver(&app, TOKEN_P, &[f["original"]["charge"].clone()])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    put_evidence(&app, &f["original"]).await;
+    let december_bill = seal(&app, &december(), "R-2026").await;
+
+    let corrections = f["corrections"].as_array().unwrap();
+    for step in corrections {
+        let (status, first) = deliver(&app, TOKEN_P, &[step["charge"].clone()]).await;
+        assert_eq!(
+            (status, &first["received"]),
+            (StatusCode::OK, &json!(1)),
+            "{first}"
+        );
+        let (status, again) = deliver(&app, TOKEN_P, &[step["charge"].clone()]).await;
+        assert_eq!(
+            (status, &again["replayed"]),
+            (StatusCode::OK, &json!(1)),
+            "{again}"
+        );
+        put_evidence(&app, step).await;
+        put_evidence(&app, step).await;
+    }
+
+    let bill = seal(&app, &january(), "R-2027").await;
+    let read = ok(&app, "GET", &format!("/v1/bills/{}", number(&bill)), None).await;
+    let sealed: Bill = serde_json::from_value(read["bill"].clone()).unwrap();
+    for step in corrections {
+        let id = step["charge"]["client_reference"].as_str().unwrap();
+        let charge = sealed
+            .request
+            .charges
+            .iter()
+            .find(|c| c.id.as_str() == id)
+            .unwrap();
+        assert_eq!(
+            charge.position,
+            Some(u32::try_from(step["position"].as_u64().unwrap()).unwrap())
+        );
+        assert_eq!(charge.reversal, step["storno"] == true, "{id}");
+        let tag = if step["storno"] == true {
+            "Storno"
+        } else {
+            "Korrektur"
+        };
+        assert_eq!(read["labels"][id]["tag"], tag, "{id}");
+        // Each correction follows the position before it, from whichever bill carried it.
+        let encoded = id.replace('/', "%2F");
+        let evidence: Evidence = serde_json::from_value(
+            ok(
+                &app,
+                "GET",
+                &format!("/v1/bills/{}/evidence/{encoded}", number(&bill)),
+                None,
+            )
+            .await,
+        )
+        .unwrap();
+        let e = explain_line(&sealed, &ChargeId::new(id).unwrap(), &evidence).unwrap();
+        assert_eq!(
+            e.quantity.to_string(),
+            step["charge"]["quantity"]["value"].as_str().unwrap()
+        );
+    }
+    // The line and its corrections net to zero.
+    assert_eq!(december_bill["computed"]["net_total"], "3.12");
+    assert_eq!(read["bill"]["computed"]["net_total"], "-3.12");
+}
+
+/// The same sequence as signed events, each event sent twice.
+async fn readings_revised_by_event_on(url: &str) {
+    let (app, _, _) = service_with(url, &[("KONTO_SENDERS", &senders().to_string())]).await;
+    let f = revisions();
+    let mut steps = vec![f["original"].clone()];
+    steps.extend(f["corrections"].as_array().unwrap().iter().cloned());
+    for (n, step) in steps.iter().enumerate() {
+        let mut charge = step["charge"].clone();
+        charge["account"] = json!(ACCOUNT);
+        let event = cloud(
+            &format!("ablesung-{n}"),
+            MAKO_SOURCE,
+            "rated-charge",
+            &charge,
+        );
+        for _ in 0..2 {
+            let (status, answer) = send(&app, MAKO_KEY, std::slice::from_ref(&event)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+    }
+    let held = inbox(&app).await;
+    let marks: Vec<(Value, Value)> = held
+        .iter()
+        .filter(|c| c.get("corrects").is_some())
+        .map(|c| {
+            (
+                c["position"].clone(),
+                c.get("reversal").cloned().unwrap_or(json!(false)),
+            )
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            (json!(1), json!(false)),
+            (json!(2), json!(false)),
+            (json!(3), json!(true))
+        ]
+    );
+}
+
+/// The line at 312,4 kWh plus 2 kWh, then a new price: Storno of the line as it stands and
+/// its new rating; never the new price beside the old.
+async fn a_new_price_after_a_difference_on(url: &str) {
+    let (app, _) = service(url).await;
+    holder(&app).await;
+    deliver_sections(&app, &sections()).await;
+    let plus = correcting(
+        line("arbeit-2026-12-plus", "2", Some("0.312"), "0.624"),
+        "arbeit-2026-12",
+    );
+    assert_eq!(
+        deliver(&app, TOKEN_P, &[arbeit(), plus]).await.0,
+        StatusCode::OK
+    );
+
+    let neu = correcting(
+        line("arbeit-2026-12-neu", "314.4", Some("0.318"), "99.9792"),
+        "arbeit-2026-12",
+    );
+    let net_only = correcting(
+        line("arbeit-2026-12-preis", "", None, "1.89"),
+        "arbeit-2026-12",
+    );
+    for alone in [neu.clone(), net_only] {
+        let (status, problem) = deliver(&app, TOKEN_P, &[alone]).await;
+        assert_eq!(
+            (status, kind(&problem)),
+            (StatusCode::UNPROCESSABLE_ENTITY, "correction_unbalanced"),
+            "{problem}"
+        );
+    }
+    let storno = correcting(
+        line("arbeit-2026-12-storno", "-314.4", Some("0.312"), "-98.0928"),
+        "arbeit-2026-12",
+    );
+    let (status, answer) = deliver(&app, TOKEN_P, &[storno, neu]).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let bill = seal(&app, &december(), "R-2026").await;
+    let read = ok(&app, "GET", &format!("/v1/bills/{}", number(&bill)), None).await;
+    let labels = &read["labels"];
+    assert_eq!(labels["arbeit-2026-12-plus"]["tag"], "Korrektur");
+    assert_eq!(labels["arbeit-2026-12-storno"]["tag"], "Storno");
+    assert_eq!(labels["arbeit-2026-12-neu"]["tag"], "Neu berechnet");
+    assert_eq!(
+        labels["arbeit-2026-12-neu"]["note"],
+        "0,318\u{a0}€/kWh statt bisher 0,312\u{a0}€/kWh"
+    );
+    // 314,4 kWh at the new price, nothing at the old one.
+    assert_eq!(read["bill"]["computed"]["net_total"], "99.98");
+}
+
+/// What a line never does: cancelled twice, past zero, corrected through a correction, or
+/// beyond its history's bound.
+async fn a_line_never_crosses_zero_on(url: &str) {
+    let (app, _) = service(url).await;
+    assert_eq!(deliver(&app, TOKEN_P, &[arbeit()]).await.0, StatusCode::OK);
+    let minus = |id: &str, quantity: &str, net: &str| {
+        correcting(line(id, quantity, Some("0.312"), net), "arbeit-2026-12")
+    };
+    let refused = async |charges: &[Value], expected: &str| {
+        let (status, problem) = deliver(&app, TOKEN_P, charges).await;
+        assert_eq!(kind(&problem), expected, "{status} {problem}");
+    };
+    refused(
+        &[
+            minus("a", "-312.4", "-97.4688"),
+            minus("b", "-312.4", "-97.4688"),
+        ],
+        "correction_unbalanced",
+    )
+    .await;
+    refused(&[minus("c", "-400", "-124.8")], "correction_unbalanced").await;
+    assert_eq!(
+        inbox(&app).await.len(),
+        1,
+        "nothing of a refused delivery is stored"
+    );
+
+    for (id, q, net) in [
+        ("d", "-312.4", "-97.4688"),
+        ("e", "5", "1.56"),
+        ("f", "-5", "-1.56"),
+    ] {
+        assert_eq!(
+            deliver(&app, TOKEN_P, &[minus(id, q, net)]).await.0,
+            StatusCode::OK
+        );
+    }
+    let stornos: Vec<Value> = inbox(&app)
+        .await
+        .iter()
+        .filter(|c| c["reversal"] == true)
+        .map(|c| c["id"].clone())
+        .collect();
+    assert_eq!(
+        stornos,
+        [json!("d"), json!("f")],
+        "brought to zero twice, billed between"
+    );
+
+    let mut of_correction = minus("g", "1", "0.312");
+    of_correction["corrects"] = json!("e");
+    refused(&[of_correction], "correction_unknown").await;
+
+    // A line takes at most 100 corrections.
+    let grund = line("grund-2026-12", "", None, "12.50");
+    let fix = |n: usize| {
+        let net = if n.is_multiple_of(2) { "1.00" } else { "-1.00" };
+        correcting(
+            line(&format!("grund-fix-{n}"), "", None, net),
+            "grund-2026-12",
+        )
+    };
+    let mut hundred = vec![grund];
+    hundred.extend((0..100).map(fix));
+    assert_eq!(deliver(&app, TOKEN_P, &hundred).await.0, StatusCode::OK);
+    let (status, problem) = deliver(&app, TOKEN_P, &[fix(100)]).await;
+    assert_eq!(
+        (status, kind(&problem)),
+        (StatusCode::PAYLOAD_TOO_LARGE, "too_large"),
+        "{problem}"
+    );
+}
+
 async fn corrections_stay_with_their_creditor_on(url: &str) {
     let (app, _) = service(url).await;
     assert_eq!(deliver(&app, TOKEN_P, &[arbeit()]).await.0, StatusCode::OK);
@@ -208,7 +492,7 @@ async fn corrections_stay_with_their_creditor_on(url: &str) {
     let _ = (A, NORD);
 }
 
-async fn two_reversals_racing_leave_one_on(url: &str) {
+async fn two_stornos_racing_leave_one_on(url: &str) {
     let (app, _) = service(url).await;
     assert_eq!(deliver(&app, TOKEN_P, &[arbeit()]).await.0, StatusCode::OK);
     let racing = |n: u32| {
@@ -232,10 +516,15 @@ async fn two_reversals_racing_leave_one_on(url: &str) {
         let (status, problem) = attempt.await.unwrap();
         match status {
             StatusCode::OK => taken += 1,
+            // Lost the race outright, or came after the winner had brought the line to zero.
+            StatusCode::CONFLICT => assert_eq!(kind(&problem), "correction_conflict", "{problem}"),
             _ => assert_eq!(kind(&problem), "correction_unbalanced", "{problem}"),
         }
     }
-    assert_eq!(taken, 1, "exactly one reversal is stored");
+    assert_eq!(taken, 1, "exactly one Storno is stored");
+    // Sent again, a loser finds the line at zero.
+    let (status, problem) = deliver(&app, TOKEN_P, &[racing(7), racing(6)]).await;
+    assert!(status.is_client_error(), "{problem}");
 }
 
 #[tokio::test]
@@ -251,9 +540,33 @@ async fn corrections_stay_with_their_creditor() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn two_reversals_racing_leave_one() {
+async fn two_stornos_racing_leave_one() {
     let dir = tempfile::tempdir().unwrap();
-    two_reversals_racing_leave_one_on(&sqlite(&dir)).await;
+    two_stornos_racing_leave_one_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test]
+async fn readings_revised_again_and_again() {
+    let dir = tempfile::tempdir().unwrap();
+    readings_revised_again_and_again_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test]
+async fn readings_revised_by_event() {
+    let dir = tempfile::tempdir().unwrap();
+    readings_revised_by_event_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test]
+async fn a_new_price_after_a_difference() {
+    let dir = tempfile::tempdir().unwrap();
+    a_new_price_after_a_difference_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test]
+async fn a_line_never_crosses_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    a_line_never_crosses_zero_on(&sqlite(&dir)).await;
 }
 
 /// The scenarios above on PostgreSQL, when `KONTO_TEST_POSTGRES` names a database; each
@@ -285,5 +598,13 @@ async fn the_correction_scenarios_on_postgres() {
     empty().await;
     corrections_stay_with_their_creditor_on(&url).await;
     empty().await;
-    two_reversals_racing_leave_one_on(&url).await;
+    two_stornos_racing_leave_one_on(&url).await;
+    empty().await;
+    readings_revised_again_and_again_on(&url).await;
+    empty().await;
+    readings_revised_by_event_on(&url).await;
+    empty().await;
+    a_new_price_after_a_difference_on(&url).await;
+    empty().await;
+    a_line_never_crosses_zero_on(&url).await;
 }

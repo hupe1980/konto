@@ -19,7 +19,7 @@ it, and this page, equal to the router.
 |---|---|---|
 | `GET /health` | none | liveness |
 | `GET /openapi.json` | none | the OpenAPI document |
-| `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction must name a delivered charge of the account with the same VAT; a new price comes as reversal and new rating in one delivery |
+| `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction names the original line of the account with the same VAT and takes the next position of that line; it never takes the line past zero; a new price comes as Storno and new rating in one delivery |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | deliver the [evidence](@/docs/evidence.md) of a charge: accepted only under the digest the charge carries, when its intervals add up |
 | `POST /v1/events` | a configured sender (signature) | the umbrella's [events](@/docs/events.md): one CloudEvent or a batch, signed |
 | `POST /v1/sections` | producer, clerk | deliver bill sections |

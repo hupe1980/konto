@@ -4,8 +4,8 @@
 //! umbrella's catalogue.
 
 use konto_bill::{
-    BillRequest, Buyer, Charge, InvoiceNumber, PrecedingInvoice, Scope, Section, Seller, assemble,
-    seal,
+    BillRequest, Buyer, Charge, InvoiceNumber, Line, PrecedingInvoice, Scope, Section, Seller,
+    assemble, seal,
 };
 use konto_core::{AccountId, CreditorId, Period, SectionKey, day};
 use kontod::profiles::rated::RatedCharge;
@@ -72,7 +72,7 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
     let seller: Seller = serde_json::from_value(f["request"]["seller"].clone()).unwrap();
     let mut buyer: Buyer = serde_json::from_value(f["request"]["buyer"].clone()).unwrap();
     buyer.vat_id = case["buyer_vat_id"].as_str().map(str::to_owned);
-    let charges: Vec<Charge> = case["inputs"]
+    let mut charges: Vec<Charge> = case["inputs"]
         .as_array()
         .unwrap()
         .iter()
@@ -84,6 +84,18 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
                 .charge
         })
         .collect();
+    // Each correction takes its place in its line, as kontod gives it at delivery.
+    let mut lines = std::collections::BTreeMap::new();
+    for at in 0..charges.len() {
+        let Some(original) = charges[at].corrects.clone() else {
+            continue;
+        };
+        let line = lines
+            .entry(original.clone())
+            .or_insert_with(|| Line::of(charges.iter().find(|c| c.id == original).unwrap()));
+        let step = line.apply(&charges[at]).unwrap();
+        (charges[at].position, charges[at].reversal) = (Some(step.position), step.storno);
+    }
     let sections: Vec<Section> = case["sections"]
         .as_array()
         .unwrap()

@@ -93,7 +93,10 @@ q = "Which e-invoice formats does konto write?"
 a = "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."
 [[en.faq]]
 q = "How does konto correct a bill when a price changes afterwards?"
-a = "The engine sends the old line's reversal and the line rated anew at the new price in one delivery. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price without its reversal, so nothing is billed twice."
+a = "The engine sends, in one delivery, the Storno of the line as it stands and the line rated anew at the new price. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price while the line still stands at the old one, so nothing is billed twice."
+[[en.faq]]
+q = "What if a meter reading is revised several times?"
+a = "Every correction names the original line and moves it by what changed since the last one. konto numbers them in the line's history, calls the one that brings the line to zero its Storno, refuses any correction past zero or a second Storno, and explains each against the quarter hours of the one before. Readings of 10, 20, 10 and 0 kWh bill +10, −10 and −10 and net to zero."
 [[en.faq]]
 q = "Does konto replace the general ledger?"
 a = "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."
@@ -193,7 +196,10 @@ q = "Welche E-Rechnungsformate schreibt konto?"
 a = "XRechnung 3.0 und EN 16931 in CII und UBL, vor dem Schreiben validiert, und ein ZUGFeRD-PDF nach PDF/A-3b und PDF/UA-1. Einspeisung wird als Gutschrift abgerechnet."
 [[de.faq]]
 q = "Wie korrigiert konto eine Rechnung, wenn sich ein Preis nachträglich ändert?"
-a = "Die Engine sendet in einer Lieferung den Storno der alten Position und die zum neuen Preis neu berechnete Position. konto zeigt sie als Storno und Neu berechnet mit altem und neuem Preis, nennt auf jeder Position der E-Rechnung die korrigierte Rechnung und lehnt einen neuen Preis ohne Storno ab. So wird nichts doppelt berechnet."
+a = "Die Engine sendet in einer Lieferung den Storno der Position, wie sie steht, und die zum neuen Preis neu berechnete Position. konto zeigt sie als Storno und Neu berechnet mit altem und neuem Preis, nennt auf jeder Position der E-Rechnung die korrigierte Rechnung und lehnt einen neuen Preis ab, solange die Position noch zum alten steht. So wird nichts doppelt berechnet."
+[[de.faq]]
+q = "Was passiert, wenn ein Zählerstand mehrmals korrigiert wird?"
+a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto nummeriert sie in der Geschichte der Position, nennt die, die sie auf null bringt, ihren Storno, lehnt jede Korrektur über null hinaus und einen zweiten Storno ab und erklärt jede gegen die Viertelstunden der vorigen. Zählerstände von 10, 20, 10 und 0 kWh ergeben +10, −10 und −10 und zusammen null."
 [[de.faq]]
 q = "Ersetzt konto das Hauptbuch?"
 a = "Nein. konto ist ein Nebenbuch: Offene Posten, Kundenkonten und Mahnwesen bleiben in konto. Es übergibt dem Hauptbuch eine nummerierte, per Digest versiegelte Übergabe summierter Buchungen, als JSON für SAP oder jedes ERP und als DATEV-EXTF-Buchungsstapel, vergleicht die Umsätze auf den Cent und sagt, ob der Monat schließen kann."

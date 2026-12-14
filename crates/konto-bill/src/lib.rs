@@ -13,6 +13,8 @@
 //! - [`review_seal`] and [`confirm_seal`] put sealing behind review-then-confirm.
 //! - [`assemble`] builds the bill request of an account and period from held charges,
 //!   sections and open payments; [`Charge::validate`] checks a charge on its own.
+//! - [`Line`] follows a charge through its corrections: their positions, the Storno, and
+//!   the refusal of one that crosses zero or changes the price while the line stands.
 //!
 //! konto places the producers' sections and never edits them; it learns no sector law.
 //! The crate is sans I/O: dates, numbers and keys are inputs.
@@ -34,6 +36,7 @@ mod bill;
 mod charge;
 mod compose;
 mod evidence;
+mod line;
 mod party;
 mod request;
 mod variance;
@@ -46,10 +49,11 @@ pub use charge::{
 };
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
 pub use evidence::{
-    Corrected, DayTrace, Evidence, Explanation, Factor, FactorHead, Interval, MAX_FACTORS,
-    MAX_INTERVALS, MAX_RULE, Prices, Trace, explain, explain_line,
+    DayTrace, Evidence, Explanation, Factor, FactorHead, Interval, MAX_FACTORS, MAX_INTERVALS,
+    MAX_RULE, Previous, Prices, Trace, explain, explain_line,
 };
 pub use konto_core::TextBlock;
+pub use line::{Line, MAX_CORRECTIONS, Step};
 pub use party::{Address, Buyer, Contact, SelfBilling, Seller};
 pub use request::{
     BillRequest, MAX_CHARGES, MAX_PAYMENTS, MAX_PRECEDING, MAX_SECTIONS, MAX_TEXT,

@@ -3,6 +3,42 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.12.0
+
+A line keeps its history: readings revised again and again, a price corrected after a
+difference, and two corrections at once all bill each quantity once.
+
+- **A line and its corrections:** every correction names the original line and takes the
+  next position in its history. konto keeps what the line stands at. The correction that
+  brings it to zero is its Storno; the first one after a Storno on the same bill is its new
+  rating; every other one is a difference. Readings of 10, 20, 10 and 0 kWh (corrections
+  +10, −10, −10) read „Korrektur“, „Korrektur“, „Storno“ and net to zero.
+- **Never past zero, one price at a time:** a correction that would turn a line into its
+  opposite, or bill it at another unit or price, or without quantity, while it still
+  stands, is refused (`correction_unbalanced`). A price change after a difference is the
+  Storno of the line as it stands and its new rating. A line takes at most 100 corrections.
+- **Races leave one:** two deliveries correcting one line at once cannot both land; the
+  later gets the new `409 correction_conflict` and is sent again unchanged.
+- **One rule for evidence:** a correction's trace is the line's whole trace after it, a
+  Storno's every interval at zero. Its quantity is that sum minus the sum of the position
+  before it, which the Herleitung takes from the sealed bill that carried it.
+- **Consumer fixture:** `services/kontod/tests/fixtures/revisions.json` holds mako's
+  sequence of revised readings with traces; konto's tests run it by REST and by signed
+  events, each correction sent twice.
+- **Fixed:** a difference equal to minus the original line was taken for its Storno, so a
+  later difference that brought the line to zero was refused as a second Storno.
+- **Fixed:** a price could not change after a difference: only minus the original line
+  counted as its Storno.
+- **Fixed:** a correction's evidence was explained against the original line's trace, so a
+  second correction never added up.
+- **Breaking:** a correction naming a correction is refused (`correction_unknown`). Charges
+  and bills carry `position` on corrections, and the bill digest covers positions and
+  Storno marks. `Evidence.corrected` is now `previous`, and `konto_bill::Corrected` is now
+  `Previous`. `Charge::negates` and `Charge::reprices` are gone; `konto_bill::Line`
+  decides. A Storno's evidence is every interval at zero, no longer the old trace. The
+  schema baseline replaced `charges.reverses` with `corrects` and `position`: a 0.11
+  database is recreated.
+
 ## 0.11.0
 
 One bill carries electricity, gas and fibre from different engines, each line under its

@@ -22,6 +22,7 @@ fn the_household_assembles_to_the_household_bill() {
         .unwrap()
         .clone();
     correction.corrects = None;
+    correction.position = None;
     correction.period = period("2027-01-01", "2027-02-01");
     charges.push(correction);
     let assembled = assemble(

@@ -41,20 +41,30 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   Dokument erneut von derselben Engine ist ein Replay; anderer Inhalt unter derselben
   Referenz oder dieselbe Referenz von einer anderen Engine wird abgelehnt
   (`409 duplicate_id`).
-- **Eine Korrektur nennt eine Position, die konto kennt.** Eine Korrektur ist eine neue
-  Position, die die korrigierte in `corrects` nennt: eine Position desselben Kontos, vorher
-  oder in derselben Lieferung geliefert (sonst `correction_unknown`), mit derselben
-  Steuerkategorie und demselben Steuersatz (sonst `correction_vat_changed`). Sie kommt auf
+- **Eine Korrektur nennt die Position.** Eine Korrektur ist eine neue Position, die die
+  ursprüngliche in `corrects` nennt, nie eine andere Korrektur: eine Position desselben
+  Kontos, vorher oder in derselben Lieferung geliefert (sonst `correction_unknown`), mit
+  derselben Steuerkategorie und demselben Steuersatz (sonst `correction_vat_changed`). Sie
+  verschiebt die Position um das, was sich seit dem vorigen Stand geändert hat. Sie kommt auf
   die nächste Rechnung, unabhängig von ihrem Leistungszeitraum, und diese Rechnung nennt die
-  frühere Rechnung, die die korrigierte Position trug.
-- **Ein neuer Preis ist ein Storno und eine Neuberechnung.** Eine Korrektur zum Preis der
-  korrigierten Position trägt die Differenz. Eine späte Änderung eines datierten Preises
-  sendet stattdessen zwei Korrekturen der Position in einer Lieferung: ihre exakte
-  Negation, die konto als Storno erkennt („Storno“), und die ganze Menge zum neuen Preis
-  („Neu berechnet“). Eine Korrektur zu einem anderen Preis ohne das Storno daneben oder ein
-  zweites Storno einer Position wird abgelehnt (`correction_unbalanced`), sodass nichts
-  doppelt abgerechnet wird. konto entscheidet, was ein Storno ist; ein `reversal`-Feld des
-  Erzeugers wird ignoriert.
+  frühere Rechnung, die die Position trug.
+- **konto führt den Verlauf der Position.** Jede Korrektur bekommt die nächste Stelle ihrer
+  Position. Die Korrektur, die die Position auf null bringt, ist ihr Storno („Storno“); die
+  erste nach einem Storno auf derselben Rechnung ist die Neuberechnung („Neu berechnet“);
+  jede andere ist eine Differenz („Korrektur“). konto entscheidet das aus den Beträgen.
+  Ablesungen von 10, 20, 10 und 0 kWh kommen als Position und drei Korrekturen, +10, −10 und
+  −10, und lesen sich „Korrektur“, „Korrektur“, „Storno“. Ein `reversal`-Feld des Erzeugers
+  wird ignoriert.
+- **Eine Position wird nie doppelt abgerechnet.** Keine Korrektur führt eine Position über
+  null hinaus, und eine Position steht zu einem Preis: Eine Korrektur zu einer anderen
+  Einheit oder einem anderen Preis oder eine ohne Menge braucht die Position zuerst auf null.
+  Ein neuer Preis ist daher das Storno der Position, wie sie steht, und ihre Neuberechnung,
+  das Storno zuerst, in einer Lieferung. Alles andere wird abgelehnt
+  (`correction_unbalanced`), und nichts aus der Lieferung wird gespeichert. Eine Position
+  nimmt höchstens 100 Korrekturen (`too_large`).
+- **Gleichzeitig gilt eine.** Zwei Lieferungen, die eine Position im selben Moment
+  korrigieren, landen nicht beide: Die spätere wird abgelehnt (`409 correction_conflict`).
+  Unverändert erneut senden; konto entscheidet sie gegen den Stand, den die Position dann hat.
 - **Geprüft, bevor es gespeichert wird.** Menge mal Einzelpreis muss den Nettobetrag
   ergeben. Eine Position der Kategorie `E`, `AE` oder `O` braucht ihre `tax_exemption`
   (Text, VATEX-Code oder beides), die die E-Rechnung als BT-120 und BT-121 trägt. Eine

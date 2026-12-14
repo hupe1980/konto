@@ -57,10 +57,12 @@ fn repriced() -> BillRequest {
         ..template.clone()
     };
     let mut reversal = december("strom-2026-12-storno", "-312.4", "0.312");
+    reversal.position = Some(1);
     reversal.reversal = true;
     r.charges.push(reversal);
-    r.charges
-        .push(december("strom-2026-12-neu", "312.4", "0.318"));
+    let mut neu = december("strom-2026-12-neu", "312.4", "0.318");
+    neu.position = Some(2);
+    r.charges.push(neu);
     r.preceding = vec![PrecedingInvoice {
         number: InvoiceNumber {
             series: "R-2026".into(),

@@ -171,10 +171,7 @@ pub fn label(request: &BillRequest, charge: &Charge) -> Option<LineLabel> {
     match kind {
         CorrectionKind::Reversal => note.push("hebt die bisherige Berechnung auf".to_owned()),
         CorrectionKind::Rerating => {
-            let before = charge
-                .corrects
-                .as_ref()
-                .and_then(|c| request.reversal_of(c));
+            let before = request.storno_before(charge);
             if let (
                 Some(ChargeAmount::Metered {
                     unit, unit_price, ..

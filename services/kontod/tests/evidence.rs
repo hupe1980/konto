@@ -196,8 +196,8 @@ async fn the_month_holds_on(url: &str) {
     );
 }
 
-/// The supplier's raised October price: each member's October line reversed with its own
-/// trace and rated anew in full, on one bill.
+/// The supplier's raised October price: each member's October line brought to zero by its
+/// Storno and rated anew in full, on one bill.
 fn the_new_price_is_billed_once(bills: &BTreeMap<(&str, &str), Read>, inputs: &Value) {
     let prices: serde_json::Map<String, Value> = inputs["prices"].as_object().unwrap().clone();
     let (first, now): (Decimal, Decimal) = (
@@ -228,8 +228,12 @@ fn the_new_price_is_billed_once(bills: &BTreeMap<(&str, &str), Read>, inputs: &V
         assert_eq!(rerating.quantity, residual, "{}", member.name);
         // The faulty quarter hours fell in the sun: the community covered them whole, so the
         // residual quantities stand and only the price is new.
-        assert_eq!(rerating.changed, 0, "{}", member.name);
-        assert!(rerating.message.contains("keine Menge hat sich geändert"));
+        assert_eq!(rerating.quantity, october.quantity, "{}", member.name);
+        assert!(
+            rerating.message.contains("neu berechnet zu"),
+            "{}",
+            rerating.message
+        );
         let p = rerating.prices.unwrap();
         assert_eq!((p.before, p.now), (first, now));
 
