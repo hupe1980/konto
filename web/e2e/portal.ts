@@ -146,7 +146,7 @@ try {
   await panel.getByText("Nachgerechnet in Ihrem Browser.").waitFor();
   assert.match(
     await panel.innerText(),
-    /^✓ 321,405423 kWh neu berechnet zu 0,318 statt bisher 0,312\s€\/kWh, keine Menge hat sich geändert/,
+    /^✓ 321,405423 kWh neu berechnet zu 0,318 statt bisher 0,312\s€\/kWh: Zeitraum lückenlos, Summe stimmt\./,
   );
   await accessible(page, "a reversal and its new rating");
 
