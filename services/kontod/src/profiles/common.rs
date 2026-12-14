@@ -35,6 +35,43 @@ pub(crate) fn id(what: &str, value: &str, max: usize) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// The engine a contract reference belongs to: `mako` for `mako:vertrag/V-77`, the profiles'
+/// form `<producer>:<kind>/<id>`. `None` for any other reference (a supply point, a dispatch).
+#[must_use]
+pub(crate) fn contract_owner(reference: &str) -> Option<&str> {
+    let name = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    let (owner, rest) = reference.split_once(':')?;
+    let (kind, id) = rest.split_once('/')?;
+    let id_ok = !id.is_empty() && !id.chars().any(char::is_whitespace);
+    (name(owner) && name(kind) && id_ok).then_some(owner)
+}
+
+/// Refuse `reference` unless it is a contract of `engine`: an engine names its own contracts
+/// only, so it can neither replace nor bill under another engine's.
+///
+/// # Errors
+///
+/// [`RefusalKind::ForeignContract`] naming the reference.
+pub(crate) fn owned(engine: &str, reference: &str) -> Result<(), Refusal> {
+    match contract_owner(reference) {
+        Some(owner) if owner == engine => Ok(()),
+        Some(owner) => Err(Refusal::new(
+            RefusalKind::ForeignContract,
+            format!("Der Vertrag {reference} gehört zu {owner}, nicht zu {engine}."),
+        )
+        .about(reference.to_owned())),
+        None => Err(Refusal::new(
+            RefusalKind::ForeignContract,
+            format!("{reference} ist kein Vertrag der Form {engine}:<Art>/<Kennung>."),
+        )
+        .about(reference.to_owned())),
+    }
+}
+
 /// `ZonedDate`: a business date and its zone.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ZonedDate {
@@ -97,4 +134,42 @@ pub(crate) fn extensions(value: Option<&Map<String, Value>>) -> Result<(), Refus
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{contract_owner, owned};
+
+    #[test]
+    fn a_contract_names_its_engine() {
+        assert_eq!(contract_owner("mako:vertrag/V-77"), Some("mako"));
+        assert_eq!(contract_owner("telco:subscription/S-9"), Some("telco"));
+        for other in [
+            "51238696781",
+            "urn:de:mako:malo/1",
+            "Mako:vertrag/V-1",
+            "mako:vertrag/",
+            "mako:vertrag/V 1",
+            "mako/vertrag/V-1",
+            ":vertrag/V-1",
+        ] {
+            assert_eq!(contract_owner(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn an_engine_owns_only_its_contracts() {
+        assert!(owned("mako", "mako:vertrag/V-77").is_ok());
+        let foreign = owned("telco", "mako:vertrag/V-77").unwrap_err();
+        assert_eq!(foreign.kind, konto_core::RefusalKind::ForeignContract);
+        assert!(
+            foreign.message.contains("gehört zu mako"),
+            "{}",
+            foreign.message
+        );
+        assert!(
+            owned("telco", "51238696781").is_err(),
+            "a section needs a contract"
+        );
+    }
 }

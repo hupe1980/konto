@@ -1,0 +1,202 @@
+# The start page in each language. Links name a content path without language and
+# extension (`docs/bill`); the template adds both. Text marked `html` may hold inline tags.
+
+[en]
+kicker = "Open source · Rust · for German multi-utilities"
+status_html = "<strong>Experimental</strong> · pre-1.0 · APIs can change between releases"
+h1 = "One account. One bill. Right to the cent."
+intro = "konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too. kontod is the reference implementation: run it as it is, or build your own service on its crates."
+cta_demo = "Check a live bill"
+cta_start = "Get started"
+facts_label = "At a glance"
+facts = ["XRechnung 3.0 and ZUGFeRD", "PDF/A-3b and PDF/UA-1", "WCAG 2.2 AA portal", "Exact money, no floats"]
+demo_title = "A bill that proves itself"
+demo_html = [
+  "This is a real sealed bill, shown by the bill screen of konto's Kundenportal. Press <strong lang=\"de\">Rechnung nachrechnen</strong>: your browser recomputes every line, VAT group and total with the same Rust code that sealed it, compiled to WebAssembly. No server is asked.",
+  "Open <strong lang=\"de\">Herleitung</strong> under the Arbeitspreis to follow its 312,4&nbsp;kWh to each day and quarter hour. Then press <strong>Change one amount</strong>, as a forger would, and recompute again.",
+]
+demo_more_html = "Download the same bill as <a href=\"{pdf}\">PDF with the e-invoice embedded</a> or as <a href=\"{xml}\">XRechnung</a>, then read <a href=\"{bill}\">how the bill proves itself</a>."
+demo_frame = "Example bill"
+features_title = "What konto holds, and what it leaves alone"
+features_lede = "The sector engines rate electricity, gas, telecom and charging under their own law. konto keeps what the customer has with the company: the party, the contract account, the mandate, the ledger, the bill and the dunning."
+flow_title = "Where konto sits"
+dev_title = "Run it in one command"
+dev_html = "The sandbox starts kontod in memory with two household bills and an energy community, and serves the account screen on your machine. With Docker, <code>just demo</code> runs the image on PostgreSQL."
+check_html = "Or check any bill offline: after <code>cargo install konto</code>, <code>konto check rechnung.json</code> says „Stimmt auf den Cent.“ or names the line that differs."
+cli = "The command line"
+embed_title = "Or embed the crates"
+embed = "Pure Rust without I/O, clock or floats. The same code seals in the service and recomputes in the browser."
+rust = "Use the Rust crates"
+service = "Build your own service"
+faq_title = "Questions and answers"
+
+[[en.features]]
+title = "One bill across engines"
+text = "Electricity and gas from mako, fibre from telco: each engine sends priced lines and its bill section, only under its own contracts. konto places the sections, derives VAT once per group and seals one bill with one gapless number."
+links = [["How konto works", "docs/how-konto-works"], ["Deliver charges", "docs/charge-inbox"]]
+
+[[en.features]]
+title = "Bills that recompute"
+text = "A SHA-256 digest over a published canonical encoding, a recompute that names the first line that differs, and every measured quantity followed to its quarter hours. „Was hat sich geändert?“ explains every change in euros."
+links = [["The bill", "docs/bill"], ["Down to the quarter hour", "docs/evidence"]]
+
+[[en.features]]
+title = "Legal e-invoices"
+text = "Seller and buyer per § 14 UStG, XRechnung 3.0 in CII or UBL validated before it is written, every line naming its period, contract and product, and one PDF that is archivable, accessible and carries the e-invoice."
+links = [["Invoices and documents", "docs/invoice"]]
+
+[[en.features]]
+title = "An exact ledger"
+text = "Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Feed-in billed as a Gutschrift; credit paid out in reviewed SEPA runs. The books go to SAP or DATEV as a numbered Übergabe, reconciled to the cent."
+links = [["The ledger", "docs/ledger"], ["Payouts", "docs/payouts"], ["To the general ledger", "docs/general-ledger"]]
+
+[[en.features]]
+title = "Collections by the engine's terms"
+text = "Reminders, threats and payment plans follow each sector's own terms. A suspension is a person's decision, site by site, and the engine's act, never konto's. The engine checks every claim behind the order against its own lines."
+links = [["Collections", "docs/collections"]]
+
+[[en.features]]
+title = "A Kundenportal"
+text = "A React and Tailwind Kundenportal on mako’s design tokens: what is open and by when, what changed, the Verlauf, sign-in with a passkey or your own customer login, the SEPA mandate and every company of a group in one list. Light, dark and high contrast, checked with axe."
+links = [["Kundenportal", "docs/portal"]]
+
+[[en.flow]]
+title = "Engines rate"
+html = "mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections, as signed events or over REST."
+[[en.flow]]
+title = "konto bills"
+html = "Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction."
+[[en.flow]]
+title = "The bill goes out"
+html = "PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal."
+[[en.flow]]
+title = "Money moves"
+html = "Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run. Every fact is a signed CloudEvent for the systems it concerns."
+[[en.flow]]
+title = "The books close"
+html = "A numbered Übergabe goes to the general ledger: JSON for SAP or any ERP, an EXTF booking batch per month for DATEV. konto compares the ledger's turnover and says whether the month can close."
+
+[[en.faq]]
+q = "What is konto?"
+a = "konto is an open-source customer account for German multi-utilities. It keeps one account, one bill, one ledger and one SEPA mandate per customer across electricity, gas, water, broadband and charging, and produces XRechnung and ZUGFeRD invoices."
+[[en.faq]]
+q = "How does konto differ from a billing engine?"
+a = "A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff."
+[[en.faq]]
+q = "Can several engines bill on one konto bill?"
+a = "Yes. Each engine delivers lines and its bill section only under its own contracts, so electricity and gas from one engine and fibre from another share one bill, one number and one direct debit, and the e-invoice names every section's producer."
+[[en.faq]]
+q = "Can a customer check a konto bill?"
+a = "Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them."
+[[en.faq]]
+q = "Which e-invoice formats does konto write?"
+a = "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."
+[[en.faq]]
+q = "How does konto correct a bill when a price changes afterwards?"
+a = "The engine sends the old line's reversal and the line rated anew at the new price in one delivery. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price without its reversal, so nothing is billed twice."
+[[en.faq]]
+q = "Does konto replace the general ledger?"
+a = "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."
+[[en.faq]]
+q = "Is konto ready for production?"
+a = "No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0."
+
+[de]
+kicker = "Open Source · Rust · für Stadtwerke und Multi-Utilities"
+status_html = "<strong>Experimentell</strong> · vor 1.0 · Schnittstellen können sich ändern"
+h1 = "Ein Konto. Eine Rechnung. Auf den Cent."
+intro = "konto ist das Kundenkonto eines Stadtwerks: Strom, Gas, Wasser, Glasfaser und Laden auf einer Rechnung, einem Konto und einer Lastschrift. Jede Rechnung rechnet sich aus ihren eigenen Daten nach, auch in Ihrem Browser. kontod ist die Referenzimplementierung: Betreiben Sie ihn, wie er ist, oder bauen Sie Ihren eigenen Dienst auf seinen Crates."
+cta_demo = "Live-Rechnung prüfen"
+cta_start = "Erste Schritte"
+facts_label = "Auf einen Blick"
+facts = ["XRechnung 3.0 und ZUGFeRD", "PDF/A-3b und PDF/UA-1", "Kundenportal nach WCAG 2.2 AA", "Exakte Beträge, keine Gleitkommazahlen"]
+demo_title = "Eine Rechnung, die sich selbst beweist"
+demo_html = [
+  "Dies ist eine echte, versiegelte Rechnung im Rechnungsbildschirm des konto-Kundenportals. Drücken Sie <strong>Rechnung nachrechnen</strong>: Ihr Browser rechnet jede Position, jede Steuergruppe und jede Summe mit demselben Rust-Code nach, der die Rechnung versiegelt hat, als WebAssembly. Kein Server wird gefragt.",
+  "Öffnen Sie <strong>Herleitung</strong> unter dem Arbeitspreis und verfolgen Sie die 312,4&nbsp;kWh bis zu jedem Tag und jeder Viertelstunde. Drücken Sie dann <strong lang=\"en\">Change one amount</strong>, wie es ein Fälscher täte, und rechnen Sie erneut nach.",
+]
+demo_more_html = "Laden Sie dieselbe Rechnung als <a href=\"{pdf}\">PDF mit eingebetteter E-Rechnung</a> oder als <a href=\"{xml}\">XRechnung</a> herunter und lesen Sie, <a href=\"{bill}\">wie sich die Rechnung beweist</a>."
+demo_frame = "Beispielrechnung"
+features_title = "Was konto führt und was es den Sparten lässt"
+features_lede = "Die Sparten-Engines bewerten Strom, Gas, Telekommunikation und Laden nach ihrem eigenen Recht. konto führt, was der Kunde mit dem Unternehmen hat: Geschäftspartner, Vertragskonto, Mandat, Konto, Rechnung und Mahnung."
+flow_title = "Wo konto steht"
+dev_title = "Mit einem Befehl starten"
+dev_html = "Die Sandbox startet kontod im Speicher mit zwei Haushaltsrechnungen und einer Energiegemeinschaft und zeigt das Kundenkonto auf Ihrem Rechner. Mit Docker startet <code>just demo</code> das Image auf PostgreSQL."
+check_html = "Oder prüfen Sie jede Rechnung offline: Nach <code>cargo install konto</code> antwortet <code>konto check rechnung.json</code> „Stimmt auf den Cent.“ oder nennt die abweichende Position."
+cli = "Die Kommandozeile"
+embed_title = "Oder die Crates einbetten"
+embed = "Reines Rust ohne I/O, Uhr und Gleitkommazahlen. Derselbe Code versiegelt im Dienst und rechnet im Browser nach."
+rust = "Die Rust-Crates nutzen"
+service = "Einen eigenen Dienst bauen"
+faq_title = "Fragen und Antworten"
+
+[[de.features]]
+title = "Eine Rechnung über alle Engines"
+text = "Strom und Gas von mako, Glasfaser von telco: Jede Engine liefert bewertete Positionen und ihren Rechnungsabschnitt, nur zu ihren eigenen Verträgen. konto ordnet die Abschnitte, ermittelt die Umsatzsteuer einmal je Gruppe und versiegelt eine Rechnung mit einer lückenlosen Nummer."
+links = [["So funktioniert konto", "docs/how-konto-works"], ["Positionen liefern", "docs/charge-inbox"]]
+
+[[de.features]]
+title = "Rechnungen, die sich nachrechnen"
+text = "Ein SHA-256-Digest über eine veröffentlichte kanonische Kodierung, eine Nachrechnung, die die erste abweichende Position nennt, und jede gemessene Menge bis zu ihren Viertelstunden. „Was hat sich geändert?“ erklärt jede Änderung in Euro."
+links = [["Die Rechnung", "docs/bill"], ["Bis auf die Viertelstunde", "docs/evidence"]]
+
+[[de.features]]
+title = "Rechtssichere E-Rechnungen"
+text = "Leistender und Empfänger nach § 14 UStG, XRechnung 3.0 in CII oder UBL, vor dem Schreiben validiert, jede Position mit Zeitraum, Vertrag und Produkt, und ein PDF, das archivierbar und barrierefrei ist und die E-Rechnung trägt."
+links = [["Rechnungen und Dokumente", "docs/invoice"]]
+
+[[de.features]]
+title = "Ein exaktes Konto"
+text = "Offene Posten je Rechnung und Vertrag, Zahlungen verrechnet nach § 366 BGB, ein Kontoauszug mit laufendem Saldo. Einspeisung als Gutschrift; Guthaben in geprüften SEPA-Läufen ausgezahlt. Die Bücher gehen als nummerierte Übergabe an SAP oder DATEV, auf den Cent abgestimmt."
+links = [["Das Nebenbuch", "docs/ledger"], ["Auszahlungen", "docs/payouts"], ["An das Hauptbuch", "docs/general-ledger"]]
+
+[[de.features]]
+title = "Mahnwesen nach den Bedingungen der Sparte"
+text = "Mahnungen, Sperrandrohungen und Ratenpläne folgen den Bedingungen jeder Sparte. Eine Sperrung entscheidet ein Mensch, Lieferstelle für Lieferstelle, und vollzieht die Engine, nie konto. Die Engine prüft jede Forderung hinter dem Auftrag gegen ihre eigenen Positionen."
+links = [["Mahnwesen", "docs/collections"]]
+
+[[de.features]]
+title = "Ein Kundenportal"
+text = "Ein Kundenportal in React und Tailwind auf den Design-Tokens von mako: was offen ist und bis wann, was sich geändert hat, der Verlauf, Anmeldung mit Passkey oder Ihrem eigenen Kundenlogin, das SEPA-Mandat und alle Unternehmen einer Gruppe in einer Liste. Hell, dunkel und mit hohem Kontrast, geprüft mit axe."
+links = [["Kundenportal", "docs/portal"]]
+
+[[de.flow]]
+title = "Engines bewerten"
+html = "mako, telco, emob oder Ihr eigenes System senden <code>rated-charge@1</code> und ihre Rechnungsabschnitte, als signierte Events oder über REST."
+[[de.flow]]
+title = "konto rechnet ab"
+html = "Zusammenstellen, prüfen, bestätigen: eine versiegelte Rechnung je Konto und Zeitraum, in derselben Transaktion gebucht."
+[[de.flow]]
+title = "Die Rechnung geht raus"
+html = "PDF mit eingebetteter E-Rechnung, bereit für Ihren Mail- oder Druckdienstleister; HTML und das Kundenkonto für das Portal."
+[[de.flow]]
+title = "Geld fließt"
+html = "Zahlungen werden verrechnet, überfällige Forderungen folgen den Bedingungen der Engine; Guthaben und Einspeisevergütung gehen als eine SEPA-Datei je Lauf hinaus. Jeder Vorgang ist ein signiertes CloudEvent für die Systeme, die er betrifft."
+[[de.flow]]
+title = "Die Bücher schließen"
+html = "Eine nummerierte Übergabe geht an das Hauptbuch: JSON für SAP oder jedes ERP, ein EXTF-Buchungsstapel je Monat für DATEV. konto vergleicht die Umsätze des Hauptbuchs und sagt, ob der Monat schließen kann."
+
+[[de.faq]]
+q = "Was ist konto?"
+a = "konto ist ein Open-Source-Kundenkonto für Stadtwerke und Multi-Utilities. Es führt je Kunde ein Konto, eine Rechnung, ein Nebenbuch und ein SEPA-Mandat über Strom, Gas, Wasser, Glasfaser und Laden und erzeugt XRechnung und ZUGFeRD."
+[[de.faq]]
+q = "Worin unterscheidet sich konto von einer Abrechnungs-Engine?"
+a = "Eine Sparten-Engine bewertet den Verbrauch nach ihrem eigenen Recht und sendet konto bewertete Positionen. konto fasst sie zu einer Rechnung zusammen, bucht sie, verrechnet Zahlungen und mahnt bis zu einer vorgeschlagenen Sperrung. Einen Tarif berechnet konto nie."
+[[de.faq]]
+q = "Können mehrere Engines auf einer konto-Rechnung abrechnen?"
+a = "Ja. Jede Engine liefert Positionen und ihren Rechnungsabschnitt nur zu ihren eigenen Verträgen. So teilen sich Strom und Gas einer Engine und Glasfaser einer anderen eine Rechnung, eine Nummer und eine Lastschrift, und die E-Rechnung nennt den Erzeuger jedes Abschnitts."
+[[de.faq]]
+q = "Kann ein Kunde eine konto-Rechnung prüfen?"
+a = "Ja. Der Browser rechnet jede Position, jede Steuergruppe und jede Summe mit dem Rust-Code nach, der die Rechnung versiegelt hat, und verfolgt eine gemessene Menge bis zu ihren Viertelstunden, wo die Engine sie geliefert hat."
+[[de.faq]]
+q = "Welche E-Rechnungsformate schreibt konto?"
+a = "XRechnung 3.0 und EN 16931 in CII und UBL, vor dem Schreiben validiert, und ein ZUGFeRD-PDF nach PDF/A-3b und PDF/UA-1. Einspeisung wird als Gutschrift abgerechnet."
+[[de.faq]]
+q = "Wie korrigiert konto eine Rechnung, wenn sich ein Preis nachträglich ändert?"
+a = "Die Engine sendet in einer Lieferung den Storno der alten Position und die zum neuen Preis neu berechnete Position. konto zeigt sie als Storno und Neu berechnet mit altem und neuem Preis, nennt auf jeder Position der E-Rechnung die korrigierte Rechnung und lehnt einen neuen Preis ohne Storno ab. So wird nichts doppelt berechnet."
+[[de.faq]]
+q = "Ersetzt konto das Hauptbuch?"
+a = "Nein. konto ist ein Nebenbuch: Offene Posten, Kundenkonten und Mahnwesen bleiben in konto. Es übergibt dem Hauptbuch eine nummerierte, per Digest versiegelte Übergabe summierter Buchungen, als JSON für SAP oder jedes ERP und als DATEV-EXTF-Buchungsstapel, vergleicht die Umsätze auf den Cent und sagt, ob der Monat schließen kann."
+[[de.faq]]
+q = "Ist konto bereit für den Produktivbetrieb?"
+a = "Nein. konto ist experimentell und vor Version 1.0: Schnittstellen können sich zwischen Versionen ändern. Es steht unter MIT oder Apache-2.0."

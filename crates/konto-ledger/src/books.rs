@@ -17,6 +17,7 @@ use rust_decimal::Decimal;
 use time::{Date, Month};
 
 use crate::allocate::{Allocation, Purpose, Target, allocate};
+use crate::claims;
 use crate::items::bill_items;
 
 pub(crate) const RECEIVABLES: &str = "Assets:Receivables";
@@ -41,7 +42,9 @@ pub struct Posted {
 /// One open item of an account: a contract's receivable from a bill, or a credit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
-    /// Stable key: `<bill>#<posting>` or `payment/<id>`.
+    /// Stable key: `{bill}#{posting index}` for a bill's receivable, read back by
+    /// [`crate::bill_posting`]; `payment/{id}`, `payout-return/{id}` or `entry/{entry}#{index}`
+    /// otherwise.
     pub key: String,
     /// The bill, for a bill item.
     pub bill: Option<String>,
@@ -468,10 +471,10 @@ impl Books {
                 let bill = dims.get("bill").map(|b| (*b).to_owned());
                 let payment = dims.get("payment").and_then(|p| PaymentId::new(*p).ok());
                 let key = match (&bill, &payment, dims.get("payout-return")) {
-                    (Some(b), _, _) => format!("{b}#{}", o.posting),
+                    (Some(b), _, _) => claims::bill_key(b, o.posting),
                     (None, Some(p), _) => format!("payment/{p}"),
                     (None, None, Some(r)) => format!("payout-return/{r}"),
-                    (None, None, None) => format!("{}#{}", o.entry, o.posting),
+                    (None, None, None) => format!("entry/{}#{}", o.entry, o.posting),
                 };
                 Item {
                     key,

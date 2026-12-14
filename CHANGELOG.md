@@ -3,6 +3,46 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.11.0
+
+One bill carries electricity, gas and fibre from different engines, each line under its
+own producer, and an engine asked to suspend a supply can check the claims behind the
+order against its own lines.
+
+- **Each engine under its own contracts:** a contract `<producer>:<kind>/<id>` belongs to
+  its producer. An engine delivers sections, collection terms and charges only under its
+  own contracts; anything else is refused with the new `403 foreign_contract`. So no
+  engine replaces another's section text or terms, and no line lands in another engine's
+  section. A token without an engine is not bound.
+
+- **The engine's own lines per claim:** `GET /v1/orders/claims` names, for every claim the
+  reviewer decided on, the charges of its bill under the contract by the engine's
+  `client_reference` and evidence digest, and for a correction what it `corrects` and its
+  `kind` (`difference`, `reversal`, `rerating`). Two supply points billed the same amount
+  are two references; each claim carries its `bill`, its `posting` as a number, and a
+  German `sentence`.
+- **Said, not guessed:** each claim and the answer say `trace`: `traced`, `incomplete`
+  (lines of another engine withheld, counted in `withheld`) or `untraced` (bill
+  unreadable). The answer stays the one fixed at the decision.
+- **A charge belongs to its engine:** konto records which engine delivered each charge,
+  by token or signed event, and never names it to another engine.
+- **Fixed:** the schema baseline kept the name it had in 0.8 while 0.9 and 0.10 changed it
+  in place, so an older database passed the check and failed later on a missing column. The
+  baseline's name now carries its statements' digest, kept by a test, and an older
+  database is refused at start.
+- **Fixed:** kontod described a claim's key as bill and contract and parsed it itself; the
+  key is made and read in one place, `konto_ledger::bill_posting`.
+- **Documentation in German:** the start page and every guide in English and German, with
+  `hreflang`, a language switch, per-language search, and the German guides in `llms.txt`.
+- **Fixed:** an engine could replace another engine's collection terms by naming its
+  contract.
+- **Breaking:** a section, terms or charge under another engine's contract is refused
+  (`foreign_contract`). `sources` and `matched` are gone from the claims answer. The same reference
+  delivered by another engine is refused (`duplicate_id`) instead of being a replay. An
+  open item that is neither a bill's, a payment's nor a payout return's has the key
+  `entry/{entry}#{index}`. The schema baseline gained `charges.engine`: a 0.10 database is
+  recreated.
+
 ## 0.10.0
 
 Every e-invoice line says what it bills, and a late price is corrected so that nothing is

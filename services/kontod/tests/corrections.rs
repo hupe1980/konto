@@ -5,8 +5,8 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{
-    A, ACCOUNT, NORD, TOKEN_NORD_P, TOKEN_P, call, december, holder, january, ok, sections,
-    service, sqlite, with,
+    A, ACCOUNT, NORD, TOKEN_NORD_P, TOKEN_P, call, december, deliver_sections, holder, january, ok,
+    sections, service, sqlite, with,
 };
 use serde_json::{Value, json};
 
@@ -92,16 +92,7 @@ async fn seal(app: &axum::Router, period: &Value, series: &str) -> Value {
 async fn a_price_corrected_late_is_billed_once_on(url: &str) {
     let (app, _) = service(url).await;
     holder(&app).await;
-    let delivered = json!({ "sections": sections() });
-    let (status, _, _) = call(
-        &app,
-        "POST",
-        "/v1/sections",
-        Some(TOKEN_P),
-        Some(&delivered),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    deliver_sections(&app, &sections()).await;
     let grund = line("grund-2026-12", "", None, "12.50");
     assert_eq!(
         deliver(&app, TOKEN_P, &[arbeit(), grund]).await.0,

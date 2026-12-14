@@ -408,3 +408,36 @@ fn statement_names_and_links(books: &konto_ledger::Books, pid: &str) {
         ]
     );
 }
+
+/// A claim's key names its bill and the receivable posting the ledger reports, one per
+/// contract, and keeps it while it is partly paid.
+#[test]
+fn every_claim_key_reads_back_to_its_bill_posting() {
+    let mut books = books();
+    books.post_bill(&sealed()).unwrap();
+    // an unapplied payment is a credit of the account, never a claim
+    books
+        .receive(&payment("p-late", "5.00", "2027-02-20"))
+        .unwrap();
+    let items = books.items(&account()).unwrap();
+    let claims = books.claims(&account(), &BTreeMap::new()).unwrap();
+    assert_eq!(claims.len(), 3, "one per contract, the payment is none");
+    let mut postings = Vec::new();
+    for claim in &claims {
+        let (bill, posting) = konto_ledger::bill_posting(claim.id.as_str()).unwrap();
+        assert_eq!(bill, "R-2027-000042");
+        let item = items.iter().find(|i| i.key == claim.id.as_str()).unwrap();
+        assert_eq!(item.contract.as_ref(), Some(&claim.contract));
+        postings.push(posting);
+    }
+    postings.sort_unstable();
+    assert_eq!(postings, [0, 1, 2], "each contract its own receivable");
+    assert!(
+        items
+            .iter()
+            .any(|i| i.bill.is_some() && i.open > Decimal::ZERO && i.open < i.original),
+        "the Abschläge cleared part of a claim, which kept its key"
+    );
+    let credit = items.iter().find(|i| i.payment.is_some()).unwrap();
+    assert_eq!(konto_ledger::bill_posting(&credit.key), None);
+}

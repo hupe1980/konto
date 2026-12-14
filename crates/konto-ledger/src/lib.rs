@@ -36,6 +36,7 @@ mod statement;
 
 pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
 pub use books::{ALLOCATE, Books, Item, Posted};
+pub use claims::bill_posting;
 pub use items::{ItemDraft, bill_items};
 pub use payout::{MAX_PAYOUTS, PAYOUT, Payee, Payout};
 pub use statement::{EntryKind, Statement, StatementLine};

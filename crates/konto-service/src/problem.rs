@@ -39,6 +39,7 @@ struct Body<'a> {
 pub fn status(kind: RefusalKind) -> StatusCode {
     match kind {
         RefusalKind::ForeignInput
+        | RefusalKind::ForeignContract
         | RefusalKind::RoleForbidden
         | RefusalKind::ForeignOrigin
         | RefusalKind::ReauthRequired => StatusCode::FORBIDDEN,

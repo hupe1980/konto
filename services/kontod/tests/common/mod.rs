@@ -25,6 +25,8 @@ pub const TOKEN_P: &str = "token-of-mako";
 pub const TOKEN_C: &str = "token-of-courier";
 pub const TOKEN_PORTAL: &str = "token-of-portal";
 pub const TOKEN_TELCO: &str = "token-of-telco";
+/// A producer token of [`A`] that speaks for no engine, as an operator's own billing feed.
+pub const TOKEN_FEED: &str = "token-of-feed";
 pub const TOKEN_ADAPTER: &str = "token-of-adapter";
 /// The operator's event subscriber at creditor A.
 pub const TOKEN_SUBSCRIBER: &str = "token-of-subscriber";
@@ -298,25 +300,70 @@ pub fn december() -> Value {
     json!({ "period": { "start": "2026-12-01", "end": "2027-01-01" }, "issue_date": "2027-01-04", "due_date": "2027-01-18" })
 }
 
+/// The producer token of the engine that owns `contract` (`mako:…`, `telco:…`).
+pub fn token_of(contract: &str) -> &'static str {
+    if contract.starts_with("telco:") {
+        TOKEN_TELCO
+    } else {
+        TOKEN_P
+    }
+}
+
+/// Deliver `rated-charge@1` documents for `account`, each with its own engine's token, as
+/// the engines would. Answers the summed `received` and `replayed`.
+pub async fn deliver_rated(app: &Router, account: &str, charges: &Value) -> (u64, u64) {
+    let (mut received, mut replayed) = (0, 0);
+    for token in [TOKEN_P, TOKEN_TELCO] {
+        let own: Vec<&Value> = charges
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| token_of(c["source_reference"].as_str().unwrap()) == token)
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        let answer = as_(
+            app,
+            token,
+            "POST",
+            "/v1/charges",
+            Some(&json!({ "account": account, "charges": own })),
+        )
+        .await;
+        received += answer["received"].as_u64().unwrap();
+        replayed += answer["replayed"].as_u64().unwrap();
+    }
+    (received, replayed)
+}
+
+/// Deliver `bill-section@1` documents, each with its own engine's token.
+pub async fn deliver_sections(app: &Router, sections: &Value) {
+    for token in [TOKEN_P, TOKEN_TELCO] {
+        let own: Vec<&Value> = sections
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| token_of(s["contract"].as_str().unwrap()) == token)
+            .collect();
+        if !own.is_empty() {
+            as_(
+                app,
+                token,
+                "POST",
+                "/v1/sections",
+                Some(&json!({ "sections": own })),
+            )
+            .await;
+        }
+    }
+}
+
 /// Seal the household's December bill (series R-2026), holder recorded.
 pub async fn seal_december(app: &Router) -> Value {
     holder(app).await;
-    as_(
-        app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": december_charges() })),
-    )
-    .await;
-    as_(
-        app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections() })),
-    )
-    .await;
+    deliver_rated(app, ACCOUNT, &december_charges()).await;
+    deliver_sections(app, &sections()).await;
     let review = ok(
         app,
         "POST",
@@ -447,6 +494,7 @@ pub async fn state_on(
         { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
         { "sha256": Digest::of(TOKEN_P.as_bytes()).to_string(), "creditor": A, "actor": "engine:mako", "role": "producer", "engine": "mako" },
         { "sha256": Digest::of(TOKEN_TELCO.as_bytes()).to_string(), "creditor": A, "actor": "engine:telco", "role": "producer", "engine": "telco" },
+        { "sha256": Digest::of(TOKEN_FEED.as_bytes()).to_string(), "creditor": A, "actor": "feed:operator", "role": "producer" },
         { "sha256": Digest::of(TOKEN_ADAPTER.as_bytes()).to_string(), "creditor": A, "actor": "adapter:crm", "role": "adapter" },
         { "sha256": Digest::of(TOKEN_SUBSCRIBER.as_bytes()).to_string(), "creditor": A, "actor": "subscriber:erp", "role": "subscriber" },
         { "sha256": Digest::of(TOKEN_ACCOUNTING.as_bytes()).to_string(), "creditor": A, "actor": "accounting:fi", "role": "accounting" },
@@ -649,27 +697,10 @@ pub async fn prepared_review(app: &Router) -> Value {
 }
 
 async fn deliver_household(app: &Router) {
-    let delivered = as_(
-        app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": rated() })),
-    )
-    .await;
+    let (received, replayed) = deliver_rated(app, ACCOUNT, &rated()).await;
     // December's energy line comes again with January when December was delivered first.
-    assert_eq!(
-        delivered["received"].as_u64().unwrap() + delivered["replayed"].as_u64().unwrap(),
-        6
-    );
-    as_(
-        app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections() })),
-    )
-    .await;
+    assert_eq!(received + replayed, 6);
+    deliver_sections(app, &sections()).await;
     for payment in request()["payments"].as_array().unwrap() {
         ok(app, "POST", "/v1/payments", Some(payment)).await;
     }

@@ -25,7 +25,9 @@ use konto_collect::{
 };
 use konto_core::{
     AccountId, ContractRef, Digest, Refusal, RefusalKind, ReviewerId, SiteId, day, day_list,
+    format_date_de, format_eur,
 };
+use konto_ledger::bill_posting;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use time::Date;
@@ -236,7 +238,7 @@ pub(crate) async fn decision(
     let contract = proposal.contract.clone();
     let case = case(&state, &caller, &account, &contract, &body).await?;
     let engine = case.contracts[0].terms.producer.clone();
-    let claims = snapshot(&state, &caller, &case).await?;
+    let claims = snapshot(&state, &caller, &case, &engine).await?;
     let sites = eligible(&state, &caller, &account, &case.contracts[0].terms).await?;
     let ids: Vec<SiteId> = sites
         .iter()
@@ -348,68 +350,153 @@ async fn zone_of(
         .map_or_else(|| "Europe/Berlin".to_owned(), |p| p.zone))
 }
 
-/// The claims a decision assessed, every one of them, as the engine is shown them: each
-/// with the bill that raised it and that bill's charge references of the contract; a claim
+/// The claims a decision assessed, every one of them, as the engine is shown them: each with
+/// its bill, its posting and the charges of that posting the engine itself delivered; a claim
 /// konto cannot trace to a sealed bill says so instead of being left out. A case holds at
-/// most [`konto_collect::MAX_CLAIMS`], and each bill is read once.
+/// most [`konto_collect::MAX_CLAIMS`], and each bill and its charges' engines are read once.
 async fn snapshot(
     state: &AppState,
     caller: &Caller,
     case: &AccountCase,
+    engine: &str,
 ) -> Result<String, Problem> {
-    let mut bills: BTreeMap<&str, Option<konto_bill::Bill>> = BTreeMap::new();
-    for number in case.claims.iter().filter_map(|c| bill_of(c)) {
+    let mut bills: BTreeMap<&str, Option<Traced>> = BTreeMap::new();
+    for claim in &case.claims {
+        let Some((number, _)) = bill_posting(claim.id.as_str()) else {
+            continue;
+        };
         if bills.contains_key(number) {
             continue;
         }
-        let read = state
+        let creditor = caller.creditor.as_str();
+        let bill = state
             .store
-            .bill(caller.creditor.as_str(), number)
+            .bill(creditor, number)
             .await
             .map_err(|e| db(&e))?
             .and_then(|body| serde_json::from_str::<konto_bill::Bill>(&body).ok());
-        bills.insert(number, read);
+        let traced = match bill {
+            Some(bill) => Some(Traced {
+                engines: state
+                    .store
+                    .charge_engines(creditor, number)
+                    .await
+                    .map_err(|e| db(&e))?,
+                bill,
+            }),
+            None => None,
+        };
+        bills.insert(number, traced);
     }
-    serde_json::to_string(&listed(&case.claims, &bills)).map_err(|_| Problem::Internal)
+    serde_json::to_string(&listed(&case.claims, &bills, engine)).map_err(|_| Problem::Internal)
 }
 
-/// The bill a claim arose from: its id is `{bill}#{contract}`.
-fn bill_of(claim: &konto_collect::Claim) -> Option<&str> {
-    claim.id.as_str().split_once('#').map(|(bill, _)| bill)
+/// A sealed bill with the engine that delivered each of its charges.
+struct Traced {
+    bill: konto_bill::Bill,
+    engines: BTreeMap<String, Option<String>>,
 }
 
-/// Every claim with what `bills` tells of it.
+/// Every claim with what `bills` tells of it, for `engine`: its own charges named, any other
+/// engine's withheld and counted.
 fn listed(
     claims: &[konto_collect::Claim],
-    bills: &BTreeMap<&str, Option<konto_bill::Bill>>,
+    bills: &BTreeMap<&str, Option<Traced>>,
+    engine: &str,
 ) -> Vec<Value> {
     claims
         .iter()
         .map(|claim| {
-            let number = bill_of(claim);
-            let bill = number.and_then(|n| bills.get(n)).and_then(Option::as_ref);
-            let mut sources: Vec<&str> = bill
-                .map(|b| {
-                    b.request
+            let origin = bill_posting(claim.id.as_str());
+            let traced = origin
+                .and_then(|(number, _)| bills.get(number))
+                .and_then(Option::as_ref);
+            let on_posting: Vec<&konto_bill::Charge> = traced
+                .map(|t| {
+                    t.bill
+                        .request
                         .charges
                         .iter()
                         .filter(|c| c.contract == claim.contract)
-                        .map(|c| c.source.as_str())
                         .collect()
                 })
                 .unwrap_or_default();
-            sources.sort_unstable();
-            sources.dedup();
+            let (mut own, mut withheld) = (Vec::new(), 0_usize);
+            for charge in &on_posting {
+                let delivered_by = traced
+                    .and_then(|t| t.engines.get(charge.id.as_str()))
+                    .and_then(Option::as_deref);
+                if delivered_by == Some(engine) {
+                    own.push(*charge);
+                } else {
+                    withheld += 1;
+                }
+            }
+            own.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+            let trace = if on_posting.is_empty() {
+                "untraced"
+            } else if withheld > 0 {
+                "incomplete"
+            } else {
+                "traced"
+            };
+            let charges: Vec<Value> = own
+                .iter()
+                .map(|c| {
+                    let mut entry = json!({
+                        "charge": c.id.as_str(),
+                        "evidence": format!("sha256:{}", c.evidence),
+                    });
+                    if let (Some(corrects), Some(kind)) = (
+                        &c.corrects,
+                        traced.and_then(|t| t.bill.request.correction_kind(c)),
+                    ) {
+                        entry["corrects"] = json!(corrects.as_str());
+                        entry["kind"] = json!(kind);
+                    }
+                    entry
+                })
+                .collect();
             json!({
                 "claim": claim.id.as_str(),
-                "bill": bill.and(number),
-                "sources": sources,
+                "bill": traced.and(origin.map(|(number, _)| number)),
+                "posting": traced.and(origin.map(|(_, posting)| posting)),
                 "due": day::format(claim.due),
                 "open": claim.amount.to_string(),
-                "matched": bill.is_some(),
+                "sentence": sentence(origin.map(|(number, _)| number), claim),
+                "trace": trace,
+                "withheld": withheld,
+                "charges": charges,
             })
         })
         .collect()
+}
+
+/// What an engine's clerk reads of a claim: its bill, due date and open amount, nothing of
+/// the customer or the reviewer.
+fn sentence(bill: Option<&str>, claim: &konto_collect::Claim) -> String {
+    let of = bill.map_or_else(|| "Forderung".to_owned(), |n| format!("Rechnung {n}"));
+    if claim.amount < rust_decimal::Decimal::ZERO {
+        format!("{of}: Guthaben {}.", format_eur(-claim.amount))
+    } else {
+        format!(
+            "{of}, fällig am {}: offen {}.",
+            format_date_de(claim.due),
+            format_eur(claim.amount)
+        )
+    }
+}
+
+/// The whole list's trace: `traced` only when every claim is, `untraced` when any is.
+fn trace_of(claims: &[Value]) -> &'static str {
+    let state = |s: &str| claims.iter().any(|c| c["trace"] == s);
+    if state("untraced") {
+        "untraced"
+    } else if state("incomplete") {
+        "incomplete"
+    } else {
+        "traced"
+    }
 }
 
 fn site(b: &BindingRow) -> Site {
@@ -868,6 +955,7 @@ pub(crate) async fn claims(
         "contract": s.contract,
         "evidence": format!("sha256:{}", s.evidence),
         "decided_on": s.decided_on,
+        "trace": trace_of(&claims),
         "total": claims.len(),
         "claims": claims,
     })))
@@ -923,25 +1011,60 @@ mod tests {
     use super::*;
     use konto_collect::{Claim, ClaimState};
     use konto_core::{AccountId, ClaimId, ContractRef, CreditorId};
-    use rust_decimal::Decimal;
 
-    /// An engine matching a suspension to its claims must get every one, not the first 500.
+    fn claim(id: &str, amount: &str) -> Claim {
+        Claim {
+            id: ClaimId::new(id).unwrap(),
+            account: AccountId::new("VK-1").unwrap(),
+            creditor: CreditorId::new("sw").unwrap(),
+            contract: ContractRef::new("mako:vertrag/V-77").unwrap(),
+            amount: amount.parse().unwrap(),
+            due: day::parse("2027-02-01").unwrap(),
+            state: ClaimState::Open,
+        }
+    }
+
+    /// An engine matching a suspension to its claims must get every one, not the first 500;
+    /// a claim whose bill konto cannot read says so and names no charge.
     #[test]
     fn every_claim_the_decision_assessed_is_listed() {
         let claims: Vec<Claim> = (0..501)
-            .map(|n| Claim {
-                id: ClaimId::new(format!("R-2027-{n:06}#mako:vertrag/V-77")).unwrap(),
-                account: AccountId::new("VK-1").unwrap(),
-                creditor: CreditorId::new("sw").unwrap(),
-                contract: ContractRef::new("mako:vertrag/V-77").unwrap(),
-                amount: Decimal::ONE,
-                due: day::parse("2027-02-01").unwrap(),
-                state: ClaimState::Open,
-            })
+            .map(|n| claim(&format!("R-2027-{n:06}#0"), "1"))
             .collect();
-        let listed = listed(&claims, &BTreeMap::new());
+        let listed = listed(&claims, &BTreeMap::new(), "mako");
         assert_eq!(listed.len(), 501);
-        assert_eq!(listed[500]["claim"], "R-2027-000500#mako:vertrag/V-77");
-        assert_eq!(listed[500]["matched"], false, "an untraced claim says so");
+        let last = &listed[500];
+        assert_eq!(last["claim"], "R-2027-000500#0");
+        assert_eq!(last["trace"], "untraced", "an untraced claim says so");
+        assert_eq!(last["bill"], Value::Null);
+        assert_eq!(last["posting"], Value::Null);
+        assert_eq!(last["charges"], json!([]));
+        assert_eq!(trace_of(&listed), "untraced");
+    }
+
+    #[test]
+    fn the_sentence_names_bill_due_date_and_amount_only() {
+        let owed = claim("R-2027-000042#1", "1234.5");
+        assert_eq!(
+            sentence(Some("R-2027-000042"), &owed),
+            "Rechnung R-2027-000042, fällig am 01.02.2027: offen 1.234,50 €."
+        );
+        let credit = claim("R-2027-000042#2", "-53.5");
+        assert_eq!(
+            sentence(Some("R-2027-000042"), &credit),
+            "Rechnung R-2027-000042: Guthaben 53,50 €."
+        );
+    }
+
+    #[test]
+    fn the_list_is_traced_only_when_every_claim_is() {
+        let of = |states: &[&str]| {
+            let claims: Vec<Value> = states.iter().map(|s| json!({ "trace": s })).collect();
+            trace_of(&claims)
+        };
+        assert_eq!(of(&[]), "traced");
+        assert_eq!(of(&["traced", "traced"]), "traced");
+        assert_eq!(of(&["traced", "incomplete"]), "incomplete");
+        assert_eq!(of(&["incomplete", "untraced"]), "untraced");
     }
 }

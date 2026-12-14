@@ -30,6 +30,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `invalid_text` | 422 | A text is too long or contains control characters. | Text kürzen (höchstens 4.096 Byte) und Steuerzeichen entfernen. |
 | `currency_not_supported` | 422 | Only euro is supported. | Nur Beträge in Euro (EUR) abrechnen. |
 | `foreign_input` | 403 | A charge or payment belongs to another contract account or creditor. | Die Position gehört zu einem anderen Vertragskonto oder Gläubiger; aus dieser Rechnung entfernen. |
+| `foreign_contract` | 403 | An engine names a contract, or a section's producer, of another engine. | Nur zu eigenen Verträgen liefern: Vertrag und Erzeuger müssen die eigene Sparte nennen. |
 | `duplicate_id` | 409 | An identifier occurs twice. | Die doppelte Position nur einmal übergeben. |
 | `unknown_section` | 422 | A charge names a section that was not supplied. | Den fehlenden Abschnitt vom Erzeuger mitliefern lassen. |
 | `empty_section` | 422 | A section was supplied without a charge. | Den Abschnitt ohne Position weglassen. |

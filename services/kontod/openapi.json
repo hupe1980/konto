@@ -3014,7 +3014,7 @@
     "/v1/orders/claims": {
       "get": {
         "summary": "The reviewed claims behind a suspension order",
-        "description": "Roles: producer (its own engine's orders), clerk. 404 for an order of another engine or creditor. The claims as the reviewer decided on them, without the reviewer or the reason; an unmatched claim has matched: false.",
+        "description": "Roles: producer (its own engine's orders), clerk. 404 for an order of another engine or creditor. The claims as the reviewer decided on them, fixed at the decision, without the reviewer, the reason or the holder. Each claim names the charges of its bill and contract that the order's engine delivered, by client_reference and evidence digest; another engine's charges are withheld and counted.",
         "security": [
           {
             "bearer": []
@@ -3032,7 +3032,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{client_reference, account, contract, evidence, decided_on, total, claims: [{claim, bill?, sources, due, open, matched}]}: every claim the decision assessed (at most 10,000 per case); total is their number"
+            "description": "{client_reference, account, contract, evidence, decided_on, trace, total, claims: [{claim, bill?, posting?, due, open, sentence, trace, withheld, charges: [{charge, evidence, corrects?, kind?}]}]}: every claim the decision assessed (at most 10,000 per case); trace is traced, incomplete (charges withheld) or untraced (bill unreadable); kind is difference, reversal or rerating"
           },
           "401": {
             "description": "Missing or unknown token (no body)"

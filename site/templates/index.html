@@ -5,49 +5,47 @@
 {% block head %}
 {% endblock %}
 
-{% block structured_data %}[{
+{% block structured_data %}{% set h = load_data(path="data/home.toml")[lang] %}[{
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
   "name": "konto",
-  "description": "{{ config.description }}",
-  "url": "{{ config.base_url }}/",
+  "description": {{ config.description | json_encode | safe }},
+  "url": "{{ get_url(path='@/_index.md', lang=lang) }}",
+  "inLanguage": "{{ lang }}",
   "codeRepository": "{{ config.extra.repository }}",
   "programmingLanguage": ["Rust", "TypeScript"],
   "runtimePlatform": "Rust {{ config.extra.msrv }}",
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
-  "keywords": "multi-utility, customer account, billing, XRechnung, ZUGFeRD, e-invoice, EN 16931, invoice correction, Storno, Gutschrift, self-billing, feed-in, SEPA, pain.001, ledger, sub-ledger, general ledger, DATEV, EXTF, SAP, dunning, Stadtwerke, CloudEvents, Standard Webhooks, transactional outbox, Rust, WebAssembly"
+  "keywords": "multi-utility, Stadtwerk, customer account, Kundenkonto, billing, Abrechnung, convergent billing, XRechnung, ZUGFeRD, e-invoice, E-Rechnung, EN 16931, Storno, Gutschrift, self-billing, feed-in, SEPA, pain.001, sub-ledger, Nebenbuch, general ledger, DATEV, EXTF, SAP, dunning, Mahnwesen, CloudEvents, Standard Webhooks, Rust, WebAssembly"
 }, {
   "@context": "https://schema.org",
   "@type": "FAQPage",
+  "inLanguage": "{{ lang }}",
   "mainEntity": [
-    {"@type": "Question", "name": "What is konto?", "acceptedAnswer": {"@type": "Answer", "text": "konto is an open-source customer account for German multi-utilities. It keeps one account, one bill, one ledger and one SEPA mandate per customer across electricity, gas, water, broadband and charging, and produces XRechnung and ZUGFeRD invoices."}},
-    {"@type": "Question", "name": "How does konto differ from a billing engine?", "acceptedAnswer": {"@type": "Answer", "text": "A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff."}},
-    {"@type": "Question", "name": "Can a customer check a konto bill?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them."}},
-    {"@type": "Question", "name": "Which e-invoice formats does konto write?", "acceptedAnswer": {"@type": "Answer", "text": "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."}},
-    {"@type": "Question", "name": "How does konto correct a bill when a price changes afterwards?", "acceptedAnswer": {"@type": "Answer", "text": "The engine sends the old line's reversal and the line rated anew at the new price in one delivery. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price without its reversal, so nothing is billed twice."}},
-    {"@type": "Question", "name": "Does konto replace the general ledger?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."}},
-    {"@type": "Question", "name": "Is konto ready for production?", "acceptedAnswer": {"@type": "Answer", "text": "No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0."}}
+    {%- for f in h.faq %}
+    {"@type": "Question", "name": {{ f.q | json_encode | safe }}, "acceptedAnswer": {"@type": "Answer", "text": {{ f.a | json_encode | safe }}}}{% if not loop.last %},{% endif %}
+    {%- endfor %}
   ]
 }]{% endblock %}
 
 {% block content %}
+{% set h = load_data(path="data/home.toml")[lang] %}
 <section class="cover">
   <div class="cover-inner wrap">
     <div>
-      <p class="kicker">Open source · Rust · for German multi-utilities</p>
-      <p class="status-note"><strong>Experimental</strong> · pre-1.0 · APIs can change between releases</p>
-      <h1>One account. One bill. Right to the cent.</h1>
-      <p class="intro">konto is the customer account of a Stadtwerk: electricity, gas, water, broadband and charging on one bill, one ledger and one direct debit. Every bill recomputes from its own inputs, in your browser too. kontod is the reference implementation: run it as it is, or build your own service on its crates.</p>
+      <p class="kicker">{{ h.kicker }}</p>
+      <p class="status-note">{{ h.status_html | safe }}</p>
+      <h1>{{ h.h1 }}</h1>
+      <p class="intro">{{ h.intro }}</p>
       <div class="cta">
-        <a class="btn primary" href="#demo">Check a live bill</a>
-        <a class="btn ghost" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
+        <a class="btn primary" href="#demo">{{ h.cta_demo }}</a>
+        <a class="btn ghost" href="{{ get_url(path='@/docs/getting-started.md', lang=lang) | safe }}">{{ h.cta_start }}</a>
       </div>
-      <ul class="facts" aria-label="At a glance">
-        <li>XRechnung 3.0 and ZUGFeRD</li>
-        <li>PDF/A-3b and PDF/UA-1</li>
-        <li>WCAG 2.2 AA portal</li>
-        <li>Exact money, no floats</li>
+      <ul class="facts" aria-label="{{ h.facts_label }}">
+        {%- for fact in h.facts %}
+        <li>{{ fact }}</li>
+        {%- endfor %}
       </ul>
     </div>
     <figure class="slip" aria-labelledby="slip-title">
@@ -68,94 +66,67 @@
 
 <section class="demo wrap" id="demo" aria-labelledby="demo-title">
   <div class="demo-text">
-    <h2 id="demo-title">A bill that proves itself</h2>
-    <p>This is a real sealed bill, shown by the bill screen of konto's Kundenportal. Press <strong lang="de">Rechnung nachrechnen</strong>: your browser recomputes every line, VAT group and total with the same Rust code that sealed it, compiled to WebAssembly. No server is asked.</p>
-    <p>Open <strong lang="de">Herleitung</strong> under the Arbeitspreis to follow its 312,4&nbsp;kWh to each day and quarter hour. Then press <strong>Change one amount</strong>, as a forger would, and recompute again.</p>
-    <p class="demo-more">Download the same bill as <a href="{{ get_url(path='demo/rechnung.pdf') | safe }}">PDF with the e-invoice embedded</a> or as <a href="{{ get_url(path='demo/rechnung.xml') | safe }}">XRechnung</a>, then read <a href="{{ get_url(path='@/docs/bill.md') | safe }}">how the bill proves itself</a>.</p>
+    <h2 id="demo-title">{{ h.demo_title }}</h2>
+    {%- for p in h.demo_html %}
+    <p>{{ p | safe }}</p>
+    {%- endfor %}
+    <p class="demo-more">{{ h.demo_more_html | replace(from="{pdf}", to=get_url(path="demo/rechnung.pdf")) | replace(from="{xml}", to=get_url(path="demo/rechnung.xml")) | replace(from="{bill}", to=get_url(path='@/docs/bill.md', lang=lang)) | safe }}</p>
   </div>
-  <iframe class="demo-bill" src="{{ get_url(path='demo/demo.html') | safe }}" title="Example bill" loading="lazy"></iframe>
+  <iframe class="demo-bill" src="{{ get_url(path='demo/demo.html') | safe }}" title="{{ h.demo_frame }}" loading="lazy"></iframe>
 </section>
 
 <section class="features wrap" aria-labelledby="features-title">
-  <h2 id="features-title">What konto holds, and what it leaves alone</h2>
-  <p class="lede">The sector engines rate electricity, telecom and charging under their own law. konto keeps what the customer has with the company: the party, the contract account, the mandate, the ledger, the bill and the dunning.</p>
+  <h2 id="features-title">{{ h.features_title }}</h2>
+  <p class="lede">{{ h.features_lede }}</p>
   <div class="feature-grid">
+    {%- for f in h.features %}
     <article>
-      <h3>One account across sectors</h3>
-      <p>Each engine sends priced charges and its bill section. konto places the sections, derives VAT once per group and seals one bill with one gapless number.</p>
-      <a href="{{ get_url(path='@/docs/how-konto-works.md') | safe }}">How konto works</a>
+      <h3>{{ f.title }}</h3>
+      <p>{{ f.text }}</p>
+      {% for link in f.links %}<a href="{{ get_url(path='@/' ~ link[1] ~ '.md', lang=lang) | safe }}">{{ link[0] }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
     </article>
-    <article>
-      <h3>Bills that recompute</h3>
-      <p>A SHA-256 digest over a published canonical encoding, a recompute that names the first line that differs, and every measured quantity followed to its quarter hours. „Was hat sich geändert?“ explains every change in euros.</p>
-      <a href="{{ get_url(path='@/docs/bill.md') | safe }}">The bill</a> · <a href="{{ get_url(path='@/docs/evidence.md') | safe }}">Down to the quarter hour</a>
-    </article>
-    <article>
-      <h3>Legal e-invoices</h3>
-      <p>Seller and buyer per § 14 UStG, XRechnung 3.0 in CII or UBL validated before it is written, every line naming its period, contract and product, and one PDF that is archivable, accessible and carries the e-invoice.</p>
-      <a href="{{ get_url(path='@/docs/invoice.md') | safe }}">Invoices and documents</a>
-    </article>
-    <article>
-      <h3>An exact ledger</h3>
-      <p>Open items per bill and contract, payments allocated by § 366 BGB, a Kontoauszug with a running balance. Feed-in billed as a Gutschrift; credit paid out in reviewed SEPA runs. The books go to SAP or DATEV as a numbered Übergabe, reconciled to the cent.</p>
-      <a href="{{ get_url(path='@/docs/ledger.md') | safe }}">The ledger</a> · <a href="{{ get_url(path='@/docs/payouts.md') | safe }}">Payouts</a> · <a href="{{ get_url(path='@/docs/general-ledger.md') | safe }}">To the general ledger</a>
-    </article>
-    <article>
-      <h3>Collections by the engine's terms</h3>
-      <p>Reminders, threats and payment plans follow each sector's own terms. A suspension is a person's decision, site by site, and the engine's act, never konto's.</p>
-      <a href="{{ get_url(path='@/docs/collections.md') | safe }}">Collections</a>
-    </article>
-    <article>
-      <h3>A Kundenportal</h3>
-      <p>A React and Tailwind Kundenportal on mako’s design tokens: what is open and by when, what changed, the Verlauf, sign-in with a passkey or your own customer login, the SEPA mandate and every company of a group in one list. Light, dark and high contrast, checked with axe.</p>
-      <a href="{{ get_url(path='@/docs/portal.md') | safe }}">Kundenportal</a>
-    </article>
+    {%- endfor %}
   </div>
 </section>
 
 <section class="flow wrap" aria-labelledby="flow-title">
-  <h2 id="flow-title">Where konto sits</h2>
+  <h2 id="flow-title">{{ h.flow_title }}</h2>
   <ol class="flow-steps">
-    <li><strong>Engines rate</strong><span>mako, telco, emob or your own system send <code>rated-charge@1</code> and their bill sections, as signed events or over REST.</span></li>
-    <li><strong>konto bills</strong><span>Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction.</span></li>
-    <li><strong>The bill goes out</strong><span>PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal.</span></li>
-    <li><strong>Money moves</strong><span>Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run. Every fact is a signed CloudEvent for the systems it concerns.</span></li>
-    <li><strong>The books close</strong><span>A numbered Übergabe goes to the general ledger: JSON for SAP or any ERP, an EXTF booking batch per month for DATEV. konto compares the ledger's turnover and says whether the month can close.</span></li>
+    {%- for step in h.flow %}
+    <li><strong>{{ step.title }}</strong><span>{{ step.html | safe }}</span></li>
+    {%- endfor %}
   </ol>
 </section>
 
 <section class="dev wrap" aria-labelledby="dev-title">
   <div>
-    <h2 id="dev-title">Run it in one command</h2>
-    <p>The sandbox starts kontod in memory with two household bills and an energy community, and serves the account screen on your machine. With Docker, <code>just demo</code> runs the image on PostgreSQL.</p>
+    <h2 id="dev-title">{{ h.dev_title }}</h2>
+    <p>{{ h.dev_html | safe }}</p>
     <pre><code>git clone {{ config.extra.repository }}
 cd konto
 just portal   # → http://localhost:8080/portal/</code></pre>
-    <p>Or check any bill offline: after <code>cargo install konto</code>, <code>konto check rechnung.json</code> says „Stimmt auf den Cent.“ or names the line that differs.</p>
-    <a class="btn primary" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
-    <a class="btn ghost" href="{{ get_url(path='@/docs/cli.md') | safe }}">The command line</a>
+    <p>{{ h.check_html | safe }}</p>
+    <a class="btn primary" href="{{ get_url(path='@/docs/getting-started.md', lang=lang) | safe }}">{{ h.cta_start }}</a>
+    <a class="btn ghost" href="{{ get_url(path='@/docs/cli.md', lang=lang) | safe }}">{{ h.cli }}</a>
   </div>
   <div>
-    <h2>Or embed the crates</h2>
-    <p>Pure Rust without I/O, clock or floats. The same code seals in the service and recomputes in the browser.</p>
+    <h2>{{ h.embed_title }}</h2>
+    <p>{{ h.embed }}</p>
 <pre><code>// cargo add konto-bill konto-render
 let bill = konto_bill::seal(&amp;request, number, Some(&amp;previous))?;
 assert_eq!(konto_bill::recompute(&amp;bill), konto_bill::Verdict::Matches);
 let pdf = konto_render::pdf(&amp;bill, None)?; // PDF/A-3b, e-invoice inside</code></pre>
-    <a class="btn ghost" href="{{ get_url(path='@/docs/rust.md') | safe }}">Use the Rust crates</a>
-    <a class="btn ghost" href="{{ get_url(path='@/docs/build-a-service.md') | safe }}">Build your own service</a>
+    <a class="btn ghost" href="{{ get_url(path='@/docs/rust.md', lang=lang) | safe }}">{{ h.rust }}</a>
+    <a class="btn ghost" href="{{ get_url(path='@/docs/build-a-service.md', lang=lang) | safe }}">{{ h.service }}</a>
   </div>
 </section>
+
 <section class="faq wrap" aria-labelledby="faq-title">
-  <h2 id="faq-title">Questions and answers</h2>
+  <h2 id="faq-title">{{ h.faq_title }}</h2>
   <dl>
-    <div><dt>What is konto?</dt><dd>konto is an open-source customer account for German multi-utilities. It keeps one account, one bill, one ledger and one SEPA mandate per customer across electricity, gas, water, broadband and charging, and produces XRechnung and ZUGFeRD invoices.</dd></div>
-    <div><dt>How does konto differ from a billing engine?</dt><dd>A sector engine rates consumption under its own law and sends konto priced charges. konto combines them into one bill, books it, allocates payments and runs dunning up to a proposed suspension. It never calculates a tariff.</dd></div>
-    <div><dt>Can a customer check a konto bill?</dt><dd>Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them.</dd></div>
-    <div><dt>Which e-invoice formats does konto write?</dt><dd>XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing).</dd></div>
-    <div><dt>How does konto correct a bill when a price changes afterwards?</dt><dd>The engine sends the old line's reversal and the line rated anew at the new price in one delivery. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price without its reversal, so nothing is billed twice.</dd></div>
-    <div><dt>Does konto replace the general ledger?</dt><dd>No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close.</dd></div>
-    <div><dt>Is konto ready for production?</dt><dd>No. konto is experimental and pre-1.0: APIs can change between releases. It is licensed under MIT or Apache-2.0.</dd></div>
+    {%- for f in h.faq %}
+    <div><dt>{{ f.q }}</dt><dd>{{ f.a }}</dd></div>
+    {%- endfor %}
   </dl>
 </section>
 {% endblock content %}

@@ -78,24 +78,10 @@ async fn a_fee_not_subject_to_vat_gets_its_own_document_on(url: &str) {
     holder(&app).await;
     let mut charges = rated();
     charges.as_array_mut().unwrap().push(fee());
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": charges })),
-    )
-    .await;
+    deliver_rated(&app, ACCOUNT, &charges).await;
     let mut sections = sections();
     sections.as_array_mut().unwrap().push(fee_section());
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections })),
-    )
-    .await;
+    deliver_sections(&app, &json!(sections)).await;
 
     let (review, bill) = seal(&app, &january(), "R-2027", None).await;
     assert_eq!(

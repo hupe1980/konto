@@ -33,8 +33,9 @@ export KONTO_SENDERS="[{\"name\":\"mako\",\"creditor\":\"stadtwerke-musterstadt\
 
 - `creditor` is the tenant whose data the sender's events are; an event never reaches
   another.
-- `engine` is the producer the sender is: its terms and sections must name it, its
-  products and orders are its own.
+- `engine` is the producer the sender is: it delivers sections, terms and charges only
+  under its own contracts ([who may deliver what](@/docs/charge-inbox.md#who-may-deliver-what)),
+  and its products and orders are its own.
 - `source` is the prefix of every event's `source`, naming the tenant: an `https` URL, or
   a URN (`urn:de:mako:tenant:swm`). An event's source matches when the prefix is followed
   by nothing, `/` or `:`, so `…:swm` never matches `…:swmx`; anything else is refused.

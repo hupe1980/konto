@@ -680,6 +680,13 @@ pub(crate) async fn store_charges(
     let mut charges = Vec::with_capacity(delivered.len());
     let mut zones = Vec::with_capacity(delivered.len());
     for rated in delivered {
+        // A line rated under a contract names its engine's contract only.
+        if let Some(engine) = engine
+            && crate::profiles::contract_owner(&rated.source_reference).is_some()
+        {
+            crate::profiles::owned(engine, &rated.source_reference)
+                .map_err(|r| Problem::Refused(r.about(rated.client_reference.clone())))?;
+        }
         let resolved = match engine {
             Some(engine) => feed_in_account(state, (creditor, engine), account, rated).await?,
             None => None,
@@ -702,6 +709,7 @@ pub(crate) async fn store_charges(
                 .reversal
                 .then(|| charge.corrects.as_ref().map(ToString::to_string))
                 .flatten(),
+            engine: engine.map(str::to_owned),
         });
     }
     match state.store.put_charges(creditor.as_str(), &rows).await {
@@ -915,6 +923,9 @@ pub(crate) async fn sections(
         .iter()
         .map(|document| {
             let received = crate::profiles::section::receive(document)?;
+            if let Some(engine) = caller.engine.as_deref() {
+                received.owned_by(engine)?;
+            }
             Ok((
                 received.contract.to_string(),
                 received.section.key.to_string(),

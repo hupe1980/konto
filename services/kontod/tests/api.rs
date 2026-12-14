@@ -126,11 +126,11 @@ async fn the_household_money_path_over_the_inbox() {
 async fn delivery_is_immutable_and_checked() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
-    let body = json!({ "account": ACCOUNT, "charges": rated() });
-    as_(&app, TOKEN_P, "POST", "/v1/charges", Some(&body)).await;
+    assert_eq!(deliver_rated(&app, ACCOUNT, &rated()).await, (6, 0));
     assert_eq!(
-        as_(&app, TOKEN_P, "POST", "/v1/charges", Some(&body)).await,
-        json!({ "received": 0, "replayed": 6 })
+        deliver_rated(&app, ACCOUNT, &rated()).await,
+        (0, 6),
+        "a replay"
     );
 
     let mut changed = january_charges();
@@ -347,30 +347,12 @@ async fn every_role_reaches_only_its_routes() {
 }
 
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scenario in three acts: a late charge, a changed section, a fresh seal"
-)]
 async fn a_charge_or_section_changed_after_the_review_makes_the_confirm_stale() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
     holder(&app).await;
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": rated() })),
-    )
-    .await;
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections() })),
-    )
-    .await;
+    deliver_rated(&app, ACCOUNT, &rated()).await;
+    deliver_sections(&app, &sections()).await;
     let review_body = with(&january(), &json!({ "series": "G" }));
     let confirm_of = |review: &Value| {
         with(
@@ -390,7 +372,7 @@ async fn a_charge_or_section_changed_after_the_review_makes_the_confirm_stale() 
     late["client_reference"] = json!("glasfaser-2027-01-extra");
     as_(
         &app,
-        TOKEN_P,
+        TOKEN_TELCO,
         "POST",
         "/v1/charges",
         Some(&json!({ "account": ACCOUNT, "charges": [late] })),
@@ -421,14 +403,7 @@ async fn a_charge_or_section_changed_after_the_review_makes_the_confirm_stale() 
     .await;
     let mut sections = sections().clone();
     sections[1]["title"] = json!("Glasfaser 1000");
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections })),
-    )
-    .await;
+    deliver_sections(&app, &json!(sections)).await;
     let (status, problem, _) = call(
         &app,
         "POST",
@@ -471,14 +446,7 @@ async fn a_missing_section_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
     holder(&app).await;
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": rated() })),
-    )
-    .await;
+    deliver_rated(&app, ACCOUNT, &rated()).await;
     as_(
         &app,
         TOKEN_P,
@@ -999,14 +967,7 @@ async fn a_sealed_bill_keeps_its_section() {
     money_path(&app).await;
     let mut sections = sections().clone();
     sections[0]["title"] = json!("Strom (neu)");
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections })),
-    )
-    .await;
+    deliver_sections(&app, &json!(sections)).await;
     let kept = ok(&app, "GET", "/v1/bills/R-2027-000001", None).await;
     let strom = kept["bill"]["request"]["sections"]
         .as_array()
@@ -1025,22 +986,8 @@ async fn a_sealed_bill_keeps_its_section() {
 async fn a_bill_needs_its_holder_and_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = service(&sqlite(&dir)).await;
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": rated() })),
-    )
-    .await;
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/sections",
-        Some(&json!({ "sections": sections() })),
-    )
-    .await;
+    deliver_rated(&app, ACCOUNT, &rated()).await;
+    deliver_sections(&app, &sections()).await;
     let (status, problem, _) = call(
         &app,
         "POST",
@@ -1591,14 +1538,7 @@ async fn the_tax_in_an_instalment_is_stated_on_one_bill() {
         (&json!("1000.00"), &json!("159.66")),
         "{first}"
     );
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": january_charges() })),
-    )
-    .await;
+    deliver_rated(&app, ACCOUNT, &january_charges()).await;
     let next = ok(
         &app,
         "POST",

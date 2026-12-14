@@ -1,7 +1,7 @@
 # konto
 
 The customer account for German multi-utilities. One customer gets one account, one bill,
-one ledger and one SEPA mandate, whether they buy electricity, water, broadband, charging
+one ledger and one SEPA mandate, whether they buy electricity, gas, water, broadband, charging
 or all of them, and every bill recomputes to the cent from its own inputs, in the
 customer's browser too.
 
@@ -11,17 +11,18 @@ build your own service on the crates.
 [Documentation](https://hupe1980.github.io/konto/docs/) ·
 [Live bill](https://hupe1980.github.io/konto/#demo) ·
 [Get started](https://hupe1980.github.io/konto/docs/getting-started/) ·
-[HTTP API](https://hupe1980.github.io/konto/docs/api/)
+[HTTP API](https://hupe1980.github.io/konto/docs/api/) ·
+[Deutsch](https://hupe1980.github.io/konto/de/)
 
 > **Experimental.** These are pre-1.0 releases. APIs can change. Test with your counterparties before production use.
 > [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## Why konto
 
-- **Accounts, not contracts.** The sector engines rate electricity, telecom and charging
-  under their own law and send konto priced charges and their bill section. konto keeps
-  the party, contract account, mandate, ledger, bill and dunning, and never learns a
-  sector's law.
+- **Accounts, not contracts.** The sector engines rate electricity, gas, telecom and
+  charging under their own law and send konto priced charges and their bill section, each
+  only under its own contracts, so several engines share one bill. konto keeps the party,
+  contract account, mandate, ledger, bill and dunning, and never learns a sector's law.
 - **A bill that proves itself.** A SHA-256 digest over a published canonical encoding;
   `recompute` names the first line that differs; a measured quantity can be followed to its
   quarter hours; „Was hat sich geändert?“ splits every change into effects that add up to
@@ -42,8 +43,9 @@ build your own service on the crates.
   WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
 - **The engines' account system.** Engines send rated charges, sections, dunning terms,
   products and order outcomes as signed CloudEvents; konto knows which account each site
-  belongs to, hands engines suspensions that name each site, decided by a person, and
-  lifts them once the customer has paid. Every write takes an `Idempotency-Key`, and one Cedar
+  belongs to, hands engines suspensions that name each site, decided by a person, with
+  the claims behind them traced to the engine's own lines, and lifts them once the
+  customer has paid. Every write takes an `Idempotency-Key`, and one Cedar
   policy decides who may do what.
 - **Events you can build on.** Every payment, bill, suspension and payout writes a
   CloudEvent with its fact: read by cursor or pushed signed with Standard Webhooks, in order,
@@ -83,7 +85,7 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `crates/konto` | the `konto` command line: check, render and compare bills, check an Übergabe and its DATEV batches (`cargo install konto`) |
 | `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
 | `Dockerfile`, `deploy/demo/` | kontod's image with the Kundenportal, and the demo |
-| `site/` | the website and documentation (Zola) |
+| `site/` | the website and documentation in English and German (Zola) |
 
 The domain crates are pure: no clock, network, files, randomness or floats; `konto` and
 `konto-service` are the shells around them. konto depends on the

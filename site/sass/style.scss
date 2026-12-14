@@ -117,6 +117,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .site-nav a { color: var(--ink-soft); text-decoration: none; }
 .site-nav a:hover, .site-nav [aria-current] { color: var(--ink); text-decoration: underline; }
 .site-nav .ghost { padding: .3rem .75rem; border: 1px solid var(--line); border-radius: 999px; }
+.site-nav .switch { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; letter-spacing: .02em; }
+.site-nav .switch svg { flex: none; }
 
 .theme {
   display: inline-flex; align-items: center; justify-content: center;

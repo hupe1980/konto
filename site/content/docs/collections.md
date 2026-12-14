@@ -140,8 +140,57 @@ suspended.
 
 ## The claims behind an order
 
-The engine may show why a site is suspended. `GET /v1/orders/claims?client_reference=…`
-with its producer token answers every claim the reviewer decided on, as it stood at the
-decision, and their number as `total`: each claim with its bill, the charges' `source` references, due date, open amount
-and `matched` (false for a claim konto could not tie to a bill). The reviewer and the
-reason stay in konto; an order of another engine or creditor answers 404.
+The engine performs the suspension under its own law and may refuse it, so it checks the
+claims against its own records. `GET /v1/orders/claims?client_reference=…` with its
+producer token answers every claim the reviewer decided on, as it stood at the decision,
+and their number as `total`:
+
+```json
+{
+  "client_reference": "konto:suspend/2027-04-01/cce4dc2c711866c2",
+  "account": "VK-1000123",
+  "contract": "mako:vertrag/V-77",
+  "evidence": "sha256:…",
+  "decided_on": "2027-04-01",
+  "trace": "traced",
+  "total": 1,
+  "claims": [{
+    "claim": "R-2027-000001#0",
+    "bill": "R-2027-000001",
+    "posting": 0,
+    "due": "2027-02-17",
+    "open": "18.58",
+    "sentence": "Rechnung R-2027-000001, fällig am 17.02.2027: offen 18,58 €.",
+    "trace": "traced",
+    "withheld": 0,
+    "charges": [
+      { "charge": "strom-2026-12-korrektur", "evidence": "sha256:…",
+        "corrects": "strom-2026-12-arbeit", "kind": "difference" },
+      { "charge": "strom-2027-01-arbeit", "evidence": "sha256:…" },
+      { "charge": "strom-2027-01-grund", "evidence": "sha256:…" }
+    ]
+  }]
+}
+```
+
+- **A claim is one contract's share of one bill.** A bill books one receivable per
+  contract; `claim` is konto's key for it, `bill` and `posting` (the receivable's index in
+  the bill's booking) the same as fields, so nothing parses the key.
+- **The engine's own lines.** `charges` are the lines of that bill under the contract, by
+  the engine's `client_reference` and the `rating_evidence_digest` it sent with each,
+  sorted by reference. Two supply points billed the same amount are two references. A
+  correction names what it `corrects` and its `kind`: `difference`, `reversal` or
+  `rerating`.
+- **Only the engine's own.** konto records which engine delivered each charge, by its
+  token or its signed events. A line another engine delivered onto the contract is never
+  named; `withheld` counts it.
+- **Said, not guessed.** `trace` is `traced` when every line of the claim is named,
+  `incomplete` when some were withheld, and `untraced` when konto cannot read the claim's
+  bill; the answer's own `trace` is `traced` only when every claim is.
+- **Fixed at the decision.** `open` is what remained then, after the Abschläge and
+  payments allocated before it; a later payment, bill or correction changes nothing here.
+  konto allocates to a claim, not to a line, so no line has an open amount of its own.
+- **For the engine's clerk.** `sentence` says it in German, from bill, due date and amount.
+
+The reviewer, the reason and the account holder stay in konto; an order of another engine
+or creditor answers 404, exactly like one that does not exist.

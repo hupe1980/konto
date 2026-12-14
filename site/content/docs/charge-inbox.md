@@ -37,8 +37,9 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 ```
 
 - **Immutable by reference.** A charge is identified by its `client_reference` per
-  creditor. Sending the same document again is a replay; sending other content under the
-  same reference is refused (`409 duplicate_id`).
+  creditor and belongs to the engine that delivered it. Sending the same document again
+  from the same engine is a replay; other content under the same reference, or the same
+  reference from another engine, is refused (`409 duplicate_id`).
 - **A correction names a charge konto has.** A correction is a new charge that names the
   one it corrects in `corrects`: a charge of the same account delivered before or in the
   same delivery (else `correction_unknown`), with the same VAT category and rate (else
@@ -85,6 +86,25 @@ from. A newer delivery for a contract and key replaces the older one for bills s
 afterwards; a sealed bill keeps the section it was sealed with, and records the digest
 of the document. `ordinal` is a preference: ties break by key, and a section without one
 goes last. Two contracts on one bill need two keys.
+
+## Who may deliver what
+
+A contract reference has the form `<producer>:<kind>/<id>`, and its producer owns it. An
+engine — a token or sender with an `engine` — delivers only under its own contracts:
+
+- a section whose `producer` and contract name it;
+- the [collection terms](@/docs/collections.md) of its own contracts;
+- a charge whose `source_reference` is one of its contracts. A supply point or dispatch
+  id names no producer and is accepted from any engine.
+
+Anything else is refused with `403 foreign_contract`, and nothing is stored. Sections and
+terms are kept per contract, so no engine can replace another's text or terms, and no
+line lands in another engine's section. A token without an engine, such as an operator's
+import, is not bound by the rule.
+
+One bill can therefore carry several engines: electricity and gas from mako, fibre from
+telco, each section in its own words and each line under the section of the contract it
+came from. The `bill@1` document names every section's `producer`.
 
 ## Preview, review, confirm
 

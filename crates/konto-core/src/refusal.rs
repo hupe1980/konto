@@ -19,6 +19,8 @@ pub enum RefusalKind {
     CurrencyNotSupported,
     /// A charge or payment belongs to another contract account or creditor.
     ForeignInput,
+    /// An engine names a contract, or a section's producer, of another engine.
+    ForeignContract,
     /// An identifier occurs twice.
     DuplicateId,
     /// A charge names a section that was not supplied.
@@ -165,12 +167,13 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 76] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
         Self::CurrencyNotSupported,
         Self::ForeignInput,
+        Self::ForeignContract,
         Self::DuplicateId,
         Self::UnknownSection,
         Self::EmptySection,
@@ -252,6 +255,7 @@ impl RefusalKind {
             Self::InvalidText => "invalid_text",
             Self::CurrencyNotSupported => "currency_not_supported",
             Self::ForeignInput => "foreign_input",
+            Self::ForeignContract => "foreign_contract",
             Self::DuplicateId => "duplicate_id",
             Self::UnknownSection => "unknown_section",
             Self::EmptySection => "empty_section",
@@ -336,6 +340,9 @@ impl RefusalKind {
             Self::CurrencyNotSupported => "Nur Beträge in Euro (EUR) abrechnen.",
             Self::ForeignInput => {
                 "Die Position gehört zu einem anderen Vertragskonto oder Gläubiger; aus dieser Rechnung entfernen."
+            }
+            Self::ForeignContract => {
+                "Nur zu eigenen Verträgen liefern: Vertrag und Erzeuger müssen die eigene Sparte nennen."
             }
             Self::DuplicateId => "Die doppelte Position nur einmal übergeben.",
             Self::UnknownSection => "Den fehlenden Abschnitt vom Erzeuger mitliefern lassen.",

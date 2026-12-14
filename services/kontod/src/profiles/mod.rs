@@ -14,6 +14,7 @@ pub mod section;
 pub mod terms;
 
 pub use bill::{BILL, Context, document};
+pub(crate) use common::{contract_owner, owned};
 
 /// The profiles' digest: `sha256:` and the SHA-256 of the document's RFC 8785 form.
 ///

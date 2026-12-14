@@ -1,5 +1,10 @@
+{%- set de = lang == "de" -%}
+{%- set home = get_url(path="@/_index.md", lang=lang) -%}
+{%- set docs_url = get_url(path="@/docs/_index.md", lang=lang) -%}
+{%- set translations = [] -%}
+{%- if page -%}{%- set translations = page.translations -%}{%- elif section -%}{%- set translations = section.translations -%}{%- endif -%}
 <!DOCTYPE html>
-<html lang="en" data-theme="auto" class="no-js">
+<html lang="{{ lang }}" data-theme="auto" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,10 +19,10 @@
 {%- else -%}
   {%- set page_title = config.title -%}
   {%- set page_desc = config.description -%}
-  {%- set canonical = config.base_url ~ "/" -%}
+  {%- set canonical = home -%}
 {%- endif -%}
 {%- if page_title == config.title -%}
-  {%- set display_title = "konto: open-source billing and customer accounts for multi-utilities" -%}
+  {%- set display_title = trans(key="home_title", lang=lang) -%}
 {%- else -%}
   {%- set display_title = page_title ~ " · konto" -%}
 {%- endif -%}
@@ -25,6 +30,11 @@
 <title>{{ display_title }}</title>
 <meta name="description" content="{{ page_desc }}">
 <link rel="canonical" href="{{ canonical | safe }}">
+{%- for tr in translations %}
+<link rel="alternate" hreflang="{{ tr.lang }}" href="{{ tr.permalink | safe }}">
+{%- if tr.lang == "en" %}
+<link rel="alternate" hreflang="x-default" href="{{ tr.permalink | safe }}">{% endif %}
+{%- endfor %}
 {% block alternate %}{% endblock %}
 <link rel="alternate" type="text/plain" title="llms.txt" href="{{ get_url(path='llms.txt') | safe }}">
 <link rel="sitemap" type="application/xml" href="{{ get_url(path='sitemap.xml') | safe }}">
@@ -53,7 +63,8 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="{{ config.extra.og_image_alt }}">
-<meta property="og:locale" content="en_GB">
+<meta property="og:locale" content="{% if de %}de_DE{% else %}en_GB{% endif %}">
+<meta property="og:locale:alternate" content="{% if de %}en_GB{% else %}de_DE{% endif %}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ display_title }}">
 <meta name="twitter:description" content="{{ page_desc }}">
@@ -71,27 +82,32 @@
   "@context": "https://schema.org",
   "@type": "WebSite",
   "name": "konto",
-  "url": "{{ config.base_url }}/",
-  "description": "{{ config.description }}"
+  "url": "{{ home }}",
+  "inLanguage": "{{ lang }}",
+  "description": {{ config.description | json_encode | safe }}
 }{% endblock %}
 </script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">{{ trans(key="skip", lang=lang) }}</a>
 
 <header class="site-head">
   <div class="wrap">
-    <a class="brand" href="{{ get_url(path='@/_index.md') | safe }}" aria-label="konto home">
+    <a class="brand" href="{{ home | safe }}" aria-label="{{ trans(key='home_label', lang=lang) }}">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M11 9v14M11 16l8-7M14 13.5l6 9.5" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
       <span>konto</span>
     </a>
-    <nav class="site-nav" aria-label="Main">
-      <a href="{{ get_url(path='@/docs/_index.md') | safe }}"{% if current_path and "/docs/" in current_path %} aria-current="true"{% endif %}>Documentation</a>
-      <a href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
-      <a href="{{ get_url(path='@/_index.md') | safe }}#demo">Live bill</a>
+    <nav class="site-nav" aria-label="{{ trans(key='main_nav', lang=lang) }}">
+      <a href="{{ docs_url | safe }}"{% if current_path and "/docs/" in current_path %} aria-current="true"{% endif %}>{{ trans(key="docs", lang=lang) }}</a>
+      <a href="{{ get_url(path='@/docs/getting-started.md', lang=lang) | safe }}">{{ trans(key="get_started", lang=lang) }}</a>
+      <a href="{{ home | safe }}#demo">{{ trans(key="live_bill", lang=lang) }}</a>
       <a class="ghost" href="{{ config.extra.repository }}" rel="noopener">GitHub</a>
-      <button class="theme" type="button" title="Switch between system, light and dark"
-              aria-label="Colour theme: following the system setting">
+      {%- for tr in translations %}{% if tr.lang != lang %}
+      <a class="switch" lang="{{ tr.lang }}" hreflang="{{ tr.lang }}" href="{{ tr.permalink | safe }}" title="{{ trans(key='switch', lang=lang) }}"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="9"/><ellipse cx="10" cy="10" rx="4" ry="9"/><path d="M1 10h18"/></svg>{{ tr.lang | upper }}<span class="sr-only"> · {{ trans(key='switch', lang=lang) }}</span></a>
+      {%- endif %}{% endfor %}
+      <button class="theme" type="button" title="{{ trans(key='theme', lang=lang) }}"
+              data-auto="{{ trans(key='theme_auto', lang=lang) }}" data-light="{{ trans(key='theme_light', lang=lang) }}" data-dark="{{ trans(key='theme_dark', lang=lang) }}"
+              aria-label="{{ trans(key='theme_auto', lang=lang) }}">
         <span class="on-auto" aria-hidden="true">◐</span>
         <span class="on-light" aria-hidden="true">☀</span>
         <span class="on-dark" aria-hidden="true">☾</span>
@@ -104,17 +120,17 @@
 
 <footer class="site-foot">
   <div class="wrap">
-    <p><strong>konto</strong> — the customer account for multi-utilities. Open source under {{ config.extra.license }}.</p>
-    <nav aria-label="Footer">
-      <a href="{{ get_url(path='@/docs/_index.md') | safe }}">Documentation</a>
-      <a href="{{ get_url(path='@/docs/api.md') | safe }}">HTTP API</a>
-      <a href="{{ get_url(path='@/docs/security.md') | safe }}">Security</a>
+    <p><strong>konto</strong> — {{ trans(key="footer", lang=lang) }} {{ config.extra.license }}.</p>
+    <nav aria-label="{{ trans(key='footer_nav', lang=lang) }}">
+      <a href="{{ docs_url | safe }}">{{ trans(key="docs", lang=lang) }}</a>
+      <a href="{{ get_url(path='@/docs/api.md', lang=lang) | safe }}">{{ trans(key="http_api", lang=lang) }}</a>
+      <a href="{{ get_url(path='@/docs/security.md', lang=lang) | safe }}">{{ trans(key="security", lang=lang) }}</a>
       <a href="{{ get_url(path='llms.txt') | safe }}">llms.txt</a>
-      <a href="{{ config.extra.repository }}" rel="noopener">Source</a>
+      <a href="{{ config.extra.repository }}" rel="noopener">{{ trans(key="source", lang=lang) }}</a>
       <a href="https://hupe1980.github.io/open-utility-stack/">Open Utility Stack</a>
-      <a href="{{ config.extra.repository }}/issues" rel="noopener">Issues</a>
+      <a href="{{ config.extra.repository }}/issues" rel="noopener">{{ trans(key="issues", lang=lang) }}</a>
     </nav>
-    <p class="fine">konto is experimental: APIs can change between 0.x releases. The examples use invented people, addresses and accounts.</p>
+    <p class="fine">{{ trans(key="fine", lang=lang) }}</p>
   </div>
 </footer>
 
@@ -124,7 +140,7 @@
   var root = document.documentElement;
   var button = document.querySelector('.theme');
   if (!button) return;
-  var LABEL = { auto: 'Colour theme: following the system setting', light: 'Colour theme: light', dark: 'Colour theme: dark' };
+  var LABEL = { auto: button.dataset.auto, light: button.dataset.light, dark: button.dataset.dark };
   var NEXT = { auto: 'light', light: 'dark', dark: 'auto' };
   function apply(mode) {
     root.dataset.theme = mode;

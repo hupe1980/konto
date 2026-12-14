@@ -1,6 +1,8 @@
 <script src="{{ get_url(path='elasticlunr.min.js') | safe }}" defer></script>
-<script src="{{ get_url(path='search_index.en.js') | safe }}" defer></script>
+<script src="{{ get_url(path='search_index.' ~ lang ~ '.js') | safe }}" defer></script>
 <script>
+const NO_MATCH = {{ trans(key="no_match", lang=lang) | json_encode | safe }};
+const RESULTS = {{ trans(key="results", lang=lang) | json_encode | safe }};
 document.addEventListener('DOMContentLoaded', function () {
   if (!window.elasticlunr || !window.searchIndex) return;
   const index = elasticlunr.Index.load(window.searchIndex);
@@ -33,10 +35,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (!hits.length) {
       const empty = document.createElement('li');
-      empty.textContent = 'No matching guide';
+      empty.textContent = NO_MATCH;
       list.append(empty);
     }
-    status.textContent = hits.length ? hits.length + ' results shown' : 'No matching guide';
+    status.textContent = hits.length ? hits.length + ' ' + RESULTS : NO_MATCH;
     list.hidden = false;
   }
 

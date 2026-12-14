@@ -5,6 +5,8 @@
 //! Portable SQL (SQLite in development and tests, PostgreSQL in production) through
 //! `sqlx::AnyPool`; every input is a bound parameter.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use sqlx::{AnyPool, Row};
 
@@ -22,9 +24,11 @@ pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow
 /// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. Until konto's first
 /// production deployment the schema is this one baseline, edited in place; a database of an
 /// older kontod is refused and recreated. From then on a change is a new migration at the
-/// end, and a released one is never edited.
+/// end, and a released one is never edited. The baseline's name carries its statements'
+/// digest (a test keeps it so), so an older database is refused by name instead of failing on
+/// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod 0.8 baseline",
+    name: "kontod baseline f5f89863a2f7",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -33,7 +37,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
         // A charge is reversed at most once: a reversal names it in `reverses`, unique per
         // creditor, so two deliveries that race cannot both cancel it.
-        "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, reverses TEXT, PRIMARY KEY (creditor, reference))",
+        "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, reverses TEXT, engine TEXT, PRIMARY KEY (creditor, reference))",
         "CREATE UNIQUE INDEX charges_reversal ON charges (creditor, reverses)",
         // The producer's evidence for a charge, as its RFC 8785 text: the digest is the stored
         // bytes' own, so another document cannot take its place.
@@ -213,6 +217,9 @@ pub struct ChargeRow {
     pub zone: String,
     /// The charge it reverses, if it is a reversal.
     pub reverses: Option<String>,
+    /// The engine that delivered it, from its token or signed sender; `None` for a producer
+    /// token without an engine.
+    pub engine: Option<String>,
 }
 
 /// A received charge with the bill that took it.
@@ -665,7 +672,7 @@ impl Store {
         let (mut received, mut replayed) = (0, 0);
         for c in charges {
             let stored = sqlx::query(
-                "SELECT body, zone FROM charges WHERE creditor = $1 AND reference = $2",
+                "SELECT body, zone, engine FROM charges WHERE creditor = $1 AND reference = $2",
             )
             .bind(creditor)
             .bind(&c.reference)
@@ -673,20 +680,24 @@ impl Store {
             .await
             .map_err(db)?;
             match stored {
+                // A replay is the same document from the same engine.
                 Some(row)
-                    if row.get::<String, _>(0) == c.body && row.get::<String, _>(1) == c.zone =>
+                    if row.get::<String, _>(0) == c.body
+                        && row.get::<String, _>(1) == c.zone
+                        && row.get::<Option<String>, _>(2) == c.engine =>
                 {
                     replayed += 1;
                 }
                 Some(_) => return Err(ChargeError::Changed(c.reference.clone())),
                 None => {
-                    sqlx::query("INSERT INTO charges (creditor, reference, account, body, zone, reverses) VALUES ($1, $2, $3, $4, $5, $6)")
+                    sqlx::query("INSERT INTO charges (creditor, reference, account, body, zone, reverses, engine) VALUES ($1, $2, $3, $4, $5, $6, $7)")
                         .bind(creditor)
                         .bind(&c.reference)
                         .bind(&c.account)
                         .bind(&c.body)
                         .bind(&c.zone)
                         .bind(&c.reverses)
+                        .bind(&c.engine)
                         .execute(&mut *tx)
                         .await
                         .map_err(|e| match (&e, &c.reverses) {
@@ -701,6 +712,28 @@ impl Store {
         }
         tx.commit().await.map_err(db)?;
         Ok((received, replayed))
+    }
+
+    /// The charges a bill took, by reference, with the engine that delivered each.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn charge_engines(
+        &self,
+        creditor: &str,
+        bill: &str,
+    ) -> Result<BTreeMap<String, Option<String>>, sqlx::Error> {
+        Ok(
+            sqlx::query("SELECT reference, engine FROM charges WHERE creditor = $1 AND bill = $2")
+                .bind(creditor)
+                .bind(bill)
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .map(|row| (row.get(0), row.get(1)))
+                .collect(),
+        )
     }
 
     /// Store sections `(contract, key, body, digest)`, each replacing the contract's earlier
@@ -2333,5 +2366,14 @@ mod tests {
         let (a, b) = (a.unwrap(), b.unwrap());
         assert_eq!(version(&a.pool).await.unwrap(), SCHEMA_VERSION);
         assert_eq!(version(&b.pool).await.unwrap(), SCHEMA_VERSION);
+    }
+
+    /// The baseline is edited in place until production; its name carries its statements'
+    /// digest, so an older database is refused by name instead of failing on a column.
+    #[test]
+    fn the_baseline_is_named_after_its_statements() {
+        let digest = konto_core::Digest::of(MIGRATIONS[0].statements.join("\n").as_bytes());
+        let short = &digest.to_string()[..12];
+        assert_eq!(MIGRATIONS[0].name, format!("kontod baseline {short}"));
     }
 }

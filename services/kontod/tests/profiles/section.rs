@@ -30,3 +30,28 @@ fn another_profile_is_refused_an_unknown_field_ignored() {
     doc["profile"] = "bill-section@2".into();
     assert!(receive(&doc).is_err());
 }
+
+/// A market location's eleventh digit checks the first ten (BDEW, MaLo-ID): odd places
+/// summed, even places doubled and summed, the check digit makes the total a multiple of ten.
+fn malo_checks(id: &str) -> bool {
+    let digits: Vec<u32> = id.chars().filter_map(|c| c.to_digit(10)).collect();
+    if digits.len() != 11 || id.len() != 11 {
+        return false;
+    }
+    let odd: u32 = digits[..10].iter().step_by(2).sum();
+    let even: u32 = digits[1..10].iter().step_by(2).sum::<u32>() * 2;
+    (10 - (odd + even) % 10) % 10 == digits[10]
+}
+
+/// Every vendored example names a market location a reader can check.
+#[test]
+fn every_market_location_in_the_examples_checks() {
+    assert!(malo_checks("51238696781") && !malo_checks("50000000000"));
+    let doc: Value = serde_json::from_str(EXAMPLE).unwrap();
+    for fact in doc["facts"].as_array().unwrap() {
+        if fact["id"] == "malo" {
+            let id = fact["value"].as_str().unwrap();
+            assert!(malo_checks(id), "{id}");
+        }
+    }
+}

@@ -53,7 +53,7 @@ it, and this page, equal to the router.
 | `POST /v1/accounts/{account}/suspensions/decision` | clerk | decide it; an approval hands the engine an `order@1` |
 | `GET /v1/accounts/{account}/suspensions` | clerk | the decisions and their orders (suspend, resume) per site |
 | `GET /v1/orders` | producer (its engine), clerk | the open `order@1` requests an engine pulls |
-| `GET /v1/orders/claims` | producer (its engine), clerk | the claims the reviewer decided on behind an order (`?client_reference=`) |
+| `GET /v1/orders/claims` | producer (its engine), clerk | the claims the reviewer decided on behind an order (`?client_reference=`), each with the engine's own charge references and evidence digests |
 | `POST /v1/sites` | adapter, clerk | bind a site of an engine's contract to an account |
 | `GET /v1/sites` | producer (its engine), adapter, clerk | a site's binding (`?component=`) or an account's (`?account=`) |
 | `DELETE /v1/sites/{id}` | adapter, clerk | revoke a binding; lifts the site of an open suspension |

@@ -240,6 +240,7 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
             if received.section.producer != sender.engine {
                 return Err(foreign_engine(e, &received.section.producer, sender));
             }
+            received.owned_by(&sender.engine).map_err(about)?;
             let body = serde_json::to_string(&received.section).map_err(|_| Problem::Internal)?;
             state
                 .store
@@ -262,6 +263,7 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
             if terms.producer != sender.engine {
                 return Err(foreign_engine(e, &terms.producer, sender));
             }
+            crate::profiles::owned(&sender.engine, terms.contract.as_str()).map_err(about)?;
             let body = serde_json::to_string(&e.data).map_err(|_| Problem::Internal)?;
             let digest = crate::profiles::digest(&e.data)?;
             state

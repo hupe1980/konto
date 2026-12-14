@@ -52,6 +52,28 @@ fn invalid(why: impl Into<String>) -> Refusal {
     Refusal::new(RefusalKind::InvalidText, why)
 }
 
+impl Received {
+    /// Refuse the section unless `engine` delivered it as its own: named as producer, for one
+    /// of its contracts.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::ForeignContract`].
+    pub fn owned_by(&self, engine: &str) -> Result<(), Refusal> {
+        if self.section.producer != engine {
+            return Err(Refusal::new(
+                RefusalKind::ForeignContract,
+                format!(
+                    "Der Abschnitt {} nennt den Erzeuger {}; geliefert hat {engine}.",
+                    self.section.key, self.section.producer
+                ),
+            )
+            .about(self.section.key.to_string()));
+        }
+        super::owned(engine, self.contract.as_str())
+    }
+}
+
 /// Map a `bill-section@1` document.
 ///
 /// # Errors

@@ -1,0 +1,157 @@
++++
+title = "Positionen liefern"
+description = "Senden Sie rated-charge@1- und bill-section@1-Dokumente an kontod, dann prüfen Sie die daraus erstellte Rechnung in Vorschau und Review und bestätigen sie."
+weight = 75
+
+[extra]
+topic = "Run kontod"
++++
+
+Eine Engine meldet, was sie bewertet hat; konto stellt die Rechnung zusammen. Die Engine
+braucht ein Token mit der Rolle `producer`.
+
+## Positionen senden {#send-charges}
+
+Jede Position ist ein `rated-charge@1`-Dokument, das Profil des Open Utility Stack für eine
+bewertete Position. Ihr Konto ist das `account` des Dokuments, sonst das der Lieferung:
+
+```sh
+curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
+  -d '{"account":"VK-1000123","charges":[{
+        "profile": "rated-charge@1",
+        "client_reference": "strom-2027-01-arbeit",
+        "source_reference": "mako:vertrag/V-77",
+        "product": "strom-arbeitspreis",
+        "section": "strom",
+        "service_period": { "from": "2027-01-01", "to": "2027-01-31", "zone": "Europe/Berlin" },
+        "net_amount": { "currency": "EUR", "value": "97.4688", "scale": 4 },
+        "quantity": { "value": "312.4", "unit": "KWH" },
+        "unit_price": { "currency": "EUR", "value": "0.3120", "scale": 4 },
+        "tax_category": "S",
+        "tax_rate": "0.19",
+        "description": "Arbeitspreis 312,4 kWh × 31,20 ct",
+        "rating_evidence_digest": "sha256:…"
+      }]}' \
+  localhost:8080/v1/charges
+# {"received":1,"replayed":0}
+```
+
+- **Unveränderlich per Referenz.** Eine Position wird je Gläubiger über ihre
+  `client_reference` identifiziert und gehört der Engine, die sie geliefert hat. Dasselbe
+  Dokument erneut von derselben Engine ist ein Replay; anderer Inhalt unter derselben
+  Referenz oder dieselbe Referenz von einer anderen Engine wird abgelehnt
+  (`409 duplicate_id`).
+- **Eine Korrektur nennt eine Position, die konto kennt.** Eine Korrektur ist eine neue
+  Position, die die korrigierte in `corrects` nennt: eine Position desselben Kontos, vorher
+  oder in derselben Lieferung geliefert (sonst `correction_unknown`), mit derselben
+  Steuerkategorie und demselben Steuersatz (sonst `correction_vat_changed`). Sie kommt auf
+  die nächste Rechnung, unabhängig von ihrem Leistungszeitraum, und diese Rechnung nennt die
+  frühere Rechnung, die die korrigierte Position trug.
+- **Ein neuer Preis ist ein Storno und eine Neuberechnung.** Eine Korrektur zum Preis der
+  korrigierten Position trägt die Differenz. Eine späte Änderung eines datierten Preises
+  sendet stattdessen zwei Korrekturen der Position in einer Lieferung: ihre exakte
+  Negation, die konto als Storno erkennt („Storno“), und die ganze Menge zum neuen Preis
+  („Neu berechnet“). Eine Korrektur zu einem anderen Preis ohne das Storno daneben oder ein
+  zweites Storno einer Position wird abgelehnt (`correction_unbalanced`), sodass nichts
+  doppelt abgerechnet wird. konto entscheidet, was ein Storno ist; ein `reversal`-Feld des
+  Erzeugers wird ignoriert.
+- **Geprüft, bevor es gespeichert wird.** Menge mal Einzelpreis muss den Nettobetrag
+  ergeben. Eine Position der Kategorie `E`, `AE` oder `O` braucht ihre `tax_exemption`
+  (Text, VATEX-Code oder beides), die die E-Rechnung als BT-120 und BT-121 trägt. Eine
+  andere Währung als EUR, ein unbekanntes Feld oder ein Dokument, das ein anderes Konto als
+  seine Lieferung nennt, wird abgelehnt, und nichts gelangt in die Inbox.
+- **Sagen Sie, woher eine Menge stammt.** `rating_evidence_digest` ist der Digest des
+  Dokuments, aus dem die Position bewertet wurde. Liefern Sie dieses Dokument als
+  [Nachweis](@/docs/evidence.de.md), und der Kunde kann die Menge bis zu ihren
+  Viertelstunden zurückverfolgen.
+- **Die Zone reist mit.** Die Zone des Leistungszeitraums wird zur Zone des
+  Rechnungszeitraums; eine Rechnung, deren Positionen in verschiedenen Zonen bewertet
+  wurden, wird abgelehnt.
+- **Ihre Erweiterungen bleiben Ihre.** Sparten-`extensions` im Dokument werden angenommen
+  und nie gelesen.
+- **Oder als Events.** Dieselben Dokumente können als
+  [signierte Events](@/docs/events.de.md) ankommen.
+
+## Abschnitte senden {#send-sections}
+
+Ein Abschnitt ist, was das Gesetz der Engine auf der Rechnung eines Vertrags verlangt, als
+`bill-section@1`: der Titel, die Normen, die er umsetzt, die Pflichtangaben (`facts`) und
+Texte (`blocks`).
+
+```sh
+curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
+  -d '{"sections":[{"profile":"bill-section@1","key":"strom","producer":"mako",
+       "contract":"mako:vertrag/V-77","ordinal":1,"title":"Strom","legal_basis":["§ 40 EnWG"],
+       "facts":[{"id":"consumption","label":"Verbrauch","value":"312,4 kWh"}],
+       "blocks":[{"id":"lieferstelle","text":"Lieferstelle Musterstraße 4"}]}]}' \
+  localhost:8080/v1/sections
+```
+
+Eine Rechnung nimmt für jeden Abschnitt, den ihre Positionen nennen, den Abschnitt des
+Vertrags, aus dem sie stammen. Eine neuere Lieferung für einen Vertrag und Schlüssel
+ersetzt die ältere für danach versiegelte Rechnungen; eine versiegelte Rechnung behält den
+Abschnitt, mit dem sie versiegelt wurde, und vermerkt den Digest des Dokuments. `ordinal`
+ist eine Präferenz: Bei Gleichstand entscheidet der Schlüssel, und ein Abschnitt ohne
+`ordinal` steht zuletzt. Zwei Verträge auf einer Rechnung brauchen zwei Schlüssel.
+
+## Wer was liefern darf {#who-may-deliver-what}
+
+Eine Vertragsreferenz hat die Form `<producer>:<kind>/<id>`, und ihr Erzeuger besitzt sie.
+Eine Engine – ein Token oder Absender mit einer `engine` – liefert nur zu ihren eigenen
+Verträgen:
+
+- einen Abschnitt, dessen `producer` und Vertrag sie nennen;
+- die [Mahnregeln](@/docs/collections.de.md) ihrer eigenen Verträge;
+- eine Position, deren `source_reference` einer ihrer Verträge ist. Eine Lieferstelle oder
+  Einsatz-ID nennt keinen Erzeuger und wird von jeder Engine angenommen.
+
+Alles andere wird mit `403 foreign_contract` abgelehnt, und nichts wird gespeichert.
+Abschnitte und Regeln werden je Vertrag geführt, daher kann keine Engine Text oder Regeln
+einer anderen ersetzen, und keine Position landet im Abschnitt einer anderen Engine. Ein
+Token ohne Engine, etwa ein Import des Betreibers, ist an die Regel nicht gebunden.
+
+Eine Rechnung kann daher mehrere Engines tragen: Strom und Gas von mako, Glasfaser von
+telco, jeder Abschnitt in eigenen Worten und jede Position unter dem Abschnitt des
+Vertrags, aus dem sie stammt. Das `bill@1`-Dokument nennt den `producer` jedes Abschnitts.
+
+## Vorschau, Review, Bestätigung {#preview-review-confirm}
+
+Eine Rechnung nimmt die offenen Positionen des Kontos, deren Leistungszeitraum im
+Rechnungszeitraum liegt, und die Korrekturen früherer Zeiträume; die Abschnitte, die sie
+nennen; und die Zahlungen mit offenem Betrag, die auf oder vor das Ende des Zeitraums
+datiert sind. Positionen eines späteren Zeitraums warten.
+
+**Nicht steuerbare Beträge kommen auf ein eigenes Dokument.** Eine Position der Kategorie
+`O`, etwa eine Mahngebühr oder Verzugszinsen, darf kein Dokument mit steuerbaren
+Positionen teilen [EN 16931 BR-O-11 … BR-O-14]. Die Inbox macht aus einem solchen Monat
+daher zwei Dokumente: die Rechnung und eine „Aufstellung nicht steuerbarer Beträge“ mit
+der nächsten Nummer der Serie. Benennen Sie das Dokument mit `"scope": "taxed"` oder
+`"out_of_scope"`; ohne diese Angabe kommt die steuerbare Rechnung zuerst, solange eine
+steuerbare Position des Zeitraums offen ist. Vorschau und Review antworten
+`"waiting": {"scope": "out_of_scope", "count": 1}`, solange das andere Dokument wartet;
+führen Sie Review und Bestätigung dafür also noch einmal aus.
+
+```sh
+C=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')   # a clerk's token
+JAN='"period":{"start":"2027-01-01","end":"2027-02-01"},"issue_date":"2027-02-03","due_date":"2027-02-17"'
+curl -s "${C[@]}" -d "{$JAN}" localhost:8080/v1/accounts/VK-1000123/bills/preview
+R=$(curl -s "${C[@]}" -d "{\"series\":\"R-2027\",$JAN}" localhost:8080/v1/accounts/VK-1000123/bills/review)
+curl -s "${C[@]}" -d "$(jq -n --argjson r "$R" "{series:\"R-2027\",number:\$r.number,review:\$r.review,$JAN}")" \
+  localhost:8080/v1/accounts/VK-1000123/bills/confirm
+```
+
+Zeiträume sind halboffen: `end` ist der erste Tag nach dem Zeitraum. Die Bestätigung
+stellt die Rechnung erneut zusammen; hat sich seit dem Review eine Position, ein Abschnitt
+oder eine Zahlung geändert, antwortet sie mit `409 stale_evidence`, und nichts wird
+versiegelt. Bei Erfolg wird die Rechnung versiegelt und gebucht, ihre Positionen verlassen
+die Inbox und ihr Versand wird eingereiht, alles in einer Transaktion.
+
+Das Konto braucht zuerst einen Inhaber: `PUT /v1/accounts/{account}/holder` mit dem
+Käufer ([Rechnungen zustellen](@/docs/delivery.de.md)); ein Lastschriftmandat und der
+Versand per E-Mail sind optional ([Zahlung und Zustellung](@/docs/self-service.de.md)).
+
+## Einen Abschnitt allein prüfen {#check-a-section-on-its-own}
+
+Ein Erzeuger kann mit `POST /v1/bills/preview` eine explizite Rechnungsanfrage in der
+Vorschau ansehen, um zu sehen, wie sein Abschnitt dargestellt wird, ohne Inbox und ohne
+Buchung.
