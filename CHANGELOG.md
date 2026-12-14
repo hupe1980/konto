@@ -3,6 +3,16 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.12.1
+
+- **The inbox reads in a line's order:** `GET /v1/accounts/{account}/charges` lists each
+  line, then its open corrections by position, whatever references the engine chose. With
+  hashed references it listed them by reference, a Storno before the corrections it
+  follows.
+- **Signed revisions under hashed references:** the consumer test sends mako's sequence
+  under SHA-256 references, checks every correction by its id, and expects one `applied`
+  and one `replayed` per event.
+
 ## 0.12.0
 
 A line keeps its history: readings revised again and again, a price corrected after a

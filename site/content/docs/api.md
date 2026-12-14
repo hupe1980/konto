@@ -38,7 +38,7 @@ it, and this page, equal to the router.
 | `POST /v1/deliveries/{number}/failed` | clerk, courier | report a delivery failed, with a reason |
 | `POST /v1/deliveries/{number}/requeue` | clerk | send a failed delivery again, by post if asked |
 | `POST /v1/payments` | clerk | book a received payment |
-| `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox) |
+| `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox): each line, then its corrections in the order of its history |
 | `PUT /v1/accounts/{account}/holder` | clerk | the buyer bills are addressed to, and a generator's self-billing agreement; e-mail address, channel and mandate stay |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | the account screen: open, last bill with change, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | the Kontoauszug |

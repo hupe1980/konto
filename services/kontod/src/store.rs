@@ -907,7 +907,8 @@ impl Store {
             .collect())
     }
 
-    /// The bodies and zones of `account`'s charges not yet billed.
+    /// The bodies and zones of `account`'s charges not yet billed, each line followed by its
+    /// corrections in the order of its history.
     ///
     /// # Errors
     ///
@@ -917,7 +918,7 @@ impl Store {
         creditor: &str,
         account: &str,
     ) -> Result<Vec<(String, String)>, sqlx::Error> {
-        let rows = sqlx::query("SELECT body, zone FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL ORDER BY reference")
+        let rows = sqlx::query("SELECT body, zone FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL ORDER BY COALESCE(corrects, reference), COALESCE(position, 0), reference")
             .bind(creditor)
             .bind(account)
             .fetch_all(&self.pool)

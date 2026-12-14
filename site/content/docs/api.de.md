@@ -38,7 +38,7 @@ ihn und diese Seite gleich mit dem Router.
 | `POST /v1/deliveries/{number}/failed` | clerk, courier | eine Zustellung als gescheitert melden, mit Grund |
 | `POST /v1/deliveries/{number}/requeue` | clerk | eine gescheiterte Zustellung erneut senden, auf Wunsch per Post |
 | `POST /v1/payments` | clerk | einen Zahlungseingang buchen |
-| `GET /v1/accounts/{account}/charges` | clerk | die offenen Positionen des Kontos (der Eingang) |
+| `GET /v1/accounts/{account}/charges` | clerk | die offenen Positionen des Kontos (der Eingang): jede Position, danach ihre Korrekturen in der Reihenfolge ihrer Geschichte |
 | `PUT /v1/accounts/{account}/holder` | clerk | der Empfänger, an den Rechnungen gehen, und die Gutschriftsvereinbarung eines Erzeugers; E-Mail-Adresse, Kanal und Mandat bleiben |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | die Kontoansicht: offen, letzte Rechnung mit Änderung, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | der Kontoauszug |

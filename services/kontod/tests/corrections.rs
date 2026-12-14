@@ -257,6 +257,13 @@ async fn readings_revised_again_and_again_on(url: &str) {
         put_evidence(&app, step).await;
         put_evidence(&app, step).await;
     }
+    // The original is billed; its corrections wait in the order of the line's history.
+    let waiting: Vec<Value> = inbox(&app)
+        .await
+        .iter()
+        .map(|c| c["position"].clone())
+        .collect();
+    assert_eq!(waiting, [json!(1), json!(2), json!(3)]);
 
     let bill = seal(&app, &january(), "R-2027").await;
     let read = ok(&app, "GET", &format!("/v1/bills/{}", number(&bill)), None).await;
@@ -303,7 +310,20 @@ async fn readings_revised_again_and_again_on(url: &str) {
     assert_eq!(read["bill"]["computed"]["net_total"], "-3.12");
 }
 
-/// The same sequence as signed events, each event sent twice.
+/// mako's reference for a charge: the SHA-256 of its own key, so the inbox's order by
+/// reference says nothing about the order the corrections came in.
+fn hashed(reference: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(reference.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        })
+}
+
+/// The same sequence as signed events under mako's hashed references, each event sent twice.
 async fn readings_revised_by_event_on(url: &str) {
     let (app, _, _) = service_with(url, &[("KONTO_SENDERS", &senders().to_string())]).await;
     let f = revisions();
@@ -312,36 +332,41 @@ async fn readings_revised_by_event_on(url: &str) {
     for (n, step) in steps.iter().enumerate() {
         let mut charge = step["charge"].clone();
         charge["account"] = json!(ACCOUNT);
+        charge["client_reference"] = json!(hashed(charge["client_reference"].as_str().unwrap()));
+        if let Some(original) = charge["corrects"].as_str() {
+            charge["corrects"] = json!(hashed(original));
+        }
         let event = cloud(
             &format!("ablesung-{n}"),
             MAKO_SOURCE,
             "rated-charge",
             &charge,
         );
+        let mut outcomes = Vec::new();
         for _ in 0..2 {
             let (status, answer) = send(&app, MAKO_KEY, std::slice::from_ref(&event)).await;
             assert_eq!(status, StatusCode::OK, "{answer}");
+            outcomes.push(answer["events"][0]["outcome"].clone());
         }
+        assert_eq!(outcomes, [json!("applied"), json!("replayed")], "event {n}");
     }
     let held = inbox(&app).await;
-    let marks: Vec<(Value, Value)> = held
-        .iter()
-        .filter(|c| c.get("corrects").is_some())
-        .map(|c| {
-            (
-                c["position"].clone(),
-                c.get("reversal").cloned().unwrap_or(json!(false)),
-            )
-        })
-        .collect();
+    let history: Vec<Value> = held.iter().map(|c| c["position"].clone()).collect();
     assert_eq!(
-        marks,
-        [
-            (json!(1), json!(false)),
-            (json!(2), json!(false)),
-            (json!(3), json!(true))
-        ]
+        history,
+        [Value::Null, json!(1), json!(2), json!(3)],
+        "the line, then its corrections in order, whatever their references"
     );
+    for step in &steps[1..] {
+        let id = hashed(step["charge"]["client_reference"].as_str().unwrap());
+        let charge = held.iter().find(|c| c["id"] == id.as_str()).unwrap();
+        assert_eq!(charge["position"], step["position"], "{id}");
+        assert_eq!(
+            charge.get("reversal").cloned().unwrap_or(json!(false)),
+            step["storno"],
+            "{id}"
+        );
+    }
 }
 
 /// The line at 312,4 kWh plus 2 kWh, then a new price: Storno of the line as it stands and
