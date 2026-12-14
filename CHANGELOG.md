@@ -3,6 +3,20 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.12.2
+
+- **A retry after a timeout is a replay:** an engine that sends a delivery again while its
+  first attempt is still being stored gets 200 and the line is stored once; it was refused
+  `409 correction_conflict` on PostgreSQL. A colliding delivery is decided once more
+  against what the other stored: the same document is a replay, another body
+  `duplicate_id`, a correction whose position was taken `correction_conflict`.
+- **The community's month is a fixture:** `services/kontod/tests/fixtures/community.json`
+  is what `just community` prints; a test fails when it changes.
+- **A reference is the tenant's:** a test keeps one engine's line out from under another
+  engine's `client_reference` (`409 duplicate_id`).
+- **Every scenario on PostgreSQL:** CI and `just test-db` run all of kontod's tests against
+  PostgreSQL; the correction, ledger and convergent scenarios had been left out of CI.
+
 ## 0.12.1
 
 - **The inbox reads in a line's order:** `GET /v1/accounts/{account}/charges` lists each

@@ -146,7 +146,8 @@ for line in answer["evidence"]:
 
 To go further and recompute the sharing itself, take the [demo's community](@/docs/demo.md):
 `just community` prints its meter readings, shares, prices and which company bills what,
-from which every bill of the demo follows to the cent.
+from which every bill of the demo follows to the cent. The output is fixed in
+`services/kontod/tests/fixtures/community.json`; a test fails when it changes.
 
 On the command line, save an answer of `GET /v1/bills/{number}/evidence/{charge}` and run
 `konto check rechnung.json --evidence nachweis.json`. In Rust it is

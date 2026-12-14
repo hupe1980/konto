@@ -517,6 +517,46 @@ async fn corrections_stay_with_their_creditor_on(url: &str) {
     let _ = (A, NORD);
 }
 
+/// An engine's timeout falls between its delivery and konto's answer, and it sends the same
+/// line again, before or after konto stored the first: every answer is 200, the line is
+/// stored once.
+async fn a_retry_after_a_timeout_is_stored_once_on(url: &str) {
+    let (app, _) = service(url).await;
+    let sends = (0..8).map(|_| {
+        let app = app.clone();
+        tokio::spawn(async move { deliver(&app, TOKEN_P, &[arbeit()]).await })
+    });
+    let (mut received, mut replayed) = (0, 0);
+    for send in sends.collect::<Vec<_>>() {
+        let (status, answer) = send.await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        received += answer["received"].as_u64().unwrap();
+        replayed += answer["replayed"].as_u64().unwrap();
+    }
+    assert_eq!((received, replayed), (1, 7));
+    // The answer lost after konto stored it: the retry is a replay.
+    let (status, again) = deliver(&app, TOKEN_P, &[arbeit()]).await;
+    assert_eq!((status, &again["replayed"]), (StatusCode::OK, &json!(1)));
+    assert_eq!(inbox(&app).await.len(), 1);
+    // Two bodies under one new reference at once: one is stored, the other is a duplicate.
+    let sends = ["100", "200"].map(|quantity| {
+        let app = app.clone();
+        let net = if quantity == "100" { "31.2" } else { "62.4" };
+        let charge = line("arbeit-2027-01", quantity, Some("0.312"), net);
+        tokio::spawn(async move { deliver(&app, TOKEN_P, &[charge]).await })
+    });
+    let mut statuses = Vec::new();
+    for send in sends {
+        let (status, answer) = send.await.unwrap();
+        if status != StatusCode::OK {
+            assert_eq!(kind(&answer), "duplicate_id", "{answer}");
+        }
+        statuses.push(status);
+    }
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+}
+
 async fn two_stornos_racing_leave_one_on(url: &str) {
     let (app, _) = service(url).await;
     assert_eq!(deliver(&app, TOKEN_P, &[arbeit()]).await.0, StatusCode::OK);
@@ -568,6 +608,12 @@ async fn corrections_stay_with_their_creditor() {
 async fn two_stornos_racing_leave_one() {
     let dir = tempfile::tempdir().unwrap();
     two_stornos_racing_leave_one_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_after_a_timeout_is_stored_once() {
+    let dir = tempfile::tempdir().unwrap();
+    a_retry_after_a_timeout_is_stored_once_on(&sqlite(&dir)).await;
 }
 
 #[tokio::test]
@@ -624,6 +670,8 @@ async fn the_correction_scenarios_on_postgres() {
     corrections_stay_with_their_creditor_on(&url).await;
     empty().await;
     two_stornos_racing_leave_one_on(&url).await;
+    empty().await;
+    a_retry_after_a_timeout_is_stored_once_on(&url).await;
     empty().await;
     readings_revised_again_and_again_on(&url).await;
     empty().await;

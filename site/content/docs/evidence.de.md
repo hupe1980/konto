@@ -152,7 +152,8 @@ for line in answer["evidence"]:
 Um weiterzugehen und die Aufteilung selbst nachzurechnen, nehmen Sie die
 [Gemeinschaft der Demo](@/docs/demo.de.md): `just community` gibt ihre Zählerstände,
 Anteile, Preise und die Zuständigkeit der Unternehmen für die Abrechnung aus. Daraus folgt
-jede Rechnung der Demo auf den Cent.
+jede Rechnung der Demo auf den Cent. Die Ausgabe liegt fest in
+`services/kontod/tests/fixtures/community.json`; ein Test schlägt fehl, wenn sie sich ändert.
 
 Auf der Kommandozeile speichern Sie eine Antwort von
 `GET /v1/bills/{number}/evidence/{charge}` und führen

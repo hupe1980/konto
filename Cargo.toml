@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version      = "0.12.1"
+version      = "0.12.2"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
@@ -24,13 +24,13 @@ rust-version = "1.96"
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.12.1" }
-konto-bill = { path = "crates/konto-bill", version = "0.12.1" }
-konto-collect = { path = "crates/konto-collect", version = "0.12.1" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.12.1" }
-konto-render = { path = "crates/konto-render", version = "0.12.1" }
-konto-events = { path = "crates/konto-events", version = "0.12.1" }
-konto-service = { path = "crates/konto-service", version = "0.12.1" }
+konto-core = { path = "crates/konto-core", version = "0.12.2" }
+konto-bill = { path = "crates/konto-bill", version = "0.12.2" }
+konto-collect = { path = "crates/konto-collect", version = "0.12.2" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.12.2" }
+konto-render = { path = "crates/konto-render", version = "0.12.2" }
+konto-events = { path = "crates/konto-events", version = "0.12.2" }
+konto-service = { path = "crates/konto-service", version = "0.12.2" }
 clap          = { version = "4.6", features = ["derive"] }
 
 billing    = { version = "0.20", default-features = false, features = ["serde"] }

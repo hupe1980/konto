@@ -38,7 +38,8 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 
 - **Immutable by reference.** A charge is identified by its `client_reference` per
   creditor and belongs to the engine that delivered it. Sending the same document again
-  from the same engine is a replay; other content under the same reference, or the same
+  from the same engine is a replay, also when it overtakes the first delivery after a
+  timeout; other content under the same reference, or the same
   reference from another engine, is refused (`409 duplicate_id`).
 - **A correction names the line.** A correction is a new charge that names the original
   line in `corrects`, never another correction: a charge of the same account delivered

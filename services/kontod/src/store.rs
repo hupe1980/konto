@@ -283,7 +283,7 @@ fn delivery(r: &sqlx::any::AnyRow) -> Delivery {
 pub enum ChargeError {
     /// A reference is already stored with another body.
     Changed(String),
-    /// Another delivery took the position of the correction named, or stored its reference.
+    /// Another delivery took the position of the correction named.
     Conflict(String),
     /// The database failed.
     Database(sqlx::Error),
@@ -659,10 +659,26 @@ impl Store {
     /// Store delivered charges `(reference, body)` for `account`, all or none. An identical
     /// body is a replay; another body under a stored reference refuses the whole delivery.
     ///
+    /// A delivery that collides with another committing at the same moment is tried once
+    /// more against what that one stored: an engine's retry that overtook its own first
+    /// attempt, after a timeout, is then a replay, not a conflict.
+    ///
     /// # Errors
     ///
-    /// [`ChargeError::Changed`] naming the reference, or the database's error.
+    /// [`ChargeError::Changed`] naming the reference, [`ChargeError::Conflict`] for a
+    /// correction whose position another delivery took, or the database's error.
     pub async fn put_charges(
+        &self,
+        creditor: &str,
+        charges: &[ChargeRow],
+    ) -> Result<(usize, usize), ChargeError> {
+        match self.put_charges_once(creditor, charges).await {
+            Err(ChargeError::Conflict(_)) => self.put_charges_once(creditor, charges).await,
+            stored => stored,
+        }
+    }
+
+    async fn put_charges_once(
         &self,
         creditor: &str,
         charges: &[ChargeRow],

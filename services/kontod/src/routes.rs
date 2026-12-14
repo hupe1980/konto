@@ -725,7 +725,7 @@ pub(crate) async fn store_charges(
         Err(ChargeError::Conflict(reference)) => Err(Problem::Refused(
             Refusal::new(
                 RefusalKind::CorrectionConflict,
-                format!("Eine andere Lieferung hat zugleich die Position {reference} oder eine Korrektur derselben Position gespeichert; aus dieser Lieferung wurde nichts gespeichert."),
+                format!("Eine andere Lieferung hat zugleich dieselbe Position korrigiert wie {reference}; aus dieser Lieferung wurde nichts gespeichert."),
             )
             .about(reference),
         )),

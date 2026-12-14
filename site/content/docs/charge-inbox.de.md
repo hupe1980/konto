@@ -38,7 +38,8 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 
 - **Unveränderlich per Referenz.** Eine Position wird je Gläubiger über ihre
   `client_reference` identifiziert und gehört der Engine, die sie geliefert hat. Dasselbe
-  Dokument erneut von derselben Engine ist ein Replay; anderer Inhalt unter derselben
+  Dokument erneut von derselben Engine ist ein Replay, auch wenn es nach einem Timeout die
+  erste Lieferung überholt; anderer Inhalt unter derselben
   Referenz oder dieselbe Referenz von einer anderen Engine wird abgelehnt
   (`409 duplicate_id`).
 - **Eine Korrektur nennt die Position.** Eine Korrektur ist eine neue Position, die die

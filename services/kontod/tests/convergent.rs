@@ -170,6 +170,29 @@ async fn electricity_gas_and_fibre_on_one_bill_on(url: &str) {
 
 /// No engine names another engine's contract, or another engine as producer, by REST or by
 /// event; a producer token without an engine is the operator's and trusted as declared.
+/// mako stores `strom`. A reference is the tenant's, not the engine's: telco's own line under
+/// its reference is refused, and mako's line stays.
+async fn a_reference_is_the_tenants(app: &axum::Router, strom: &Value) {
+    as_(
+        app,
+        TOKEN_P,
+        "POST",
+        "/v1/charges",
+        Some(&json!({ "account": ACCOUNT, "charges": [strom] })),
+    )
+    .await;
+    let (mut fibre, _) = of("glasfaser");
+    fibre["client_reference"] = strom["client_reference"].clone();
+    let body = json!({ "account": ACCOUNT, "charges": [fibre] });
+    let (status, problem, _) =
+        call(app, "POST", "/v1/charges", Some(TOKEN_TELCO), Some(&body)).await;
+    assert_eq!(
+        (status, kind(&problem)),
+        (StatusCode::CONFLICT, "duplicate_id".to_owned()),
+        "{problem}"
+    );
+}
+
 async fn no_engine_writes_under_another_engines_contract_on(url: &str) {
     let app = three_senders(url).await;
     let (strom, strom_section) = of("strom");
@@ -251,14 +274,7 @@ async fn no_engine_writes_under_another_engines_contract_on(url: &str) {
     .await;
     assert_eq!(inbox["charges"], json!([]), "nothing stored");
     // mako's section is unchanged: the bill carries its title.
-    as_(
-        &app,
-        TOKEN_P,
-        "POST",
-        "/v1/charges",
-        Some(&json!({ "account": ACCOUNT, "charges": [strom] })),
-    )
-    .await;
+    a_reference_is_the_tenants(&app, &strom).await;
     let preview = ok(
         &app,
         "POST",

@@ -257,6 +257,18 @@ fn the_new_price_is_billed_once(bills: &BTreeMap<(&str, &str), Read>, inputs: &V
     }
 }
 
+/// `community print` is the input musterstadt checks konto's community bills with: any
+/// change to it is a change for them, made on purpose.
+#[test]
+fn the_community_month_is_a_fixture() {
+    let printed = format!("{}\n", community::inputs());
+    assert!(
+        printed == include_str!("fixtures/community.json"),
+        "`just community` changed; if on purpose, run \
+         `just community > services/kontod/tests/fixtures/community.json` and tell musterstadt"
+    );
+}
+
 #[tokio::test]
 async fn every_bill_of_the_community_holds_to_the_quarter_hour() {
     let dir = tempfile::tempdir().unwrap();
