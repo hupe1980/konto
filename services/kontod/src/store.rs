@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use sqlx::{AnyPool, Row};
 
+mod bank;
 mod handovers;
 mod payouts;
 mod profiles;
@@ -17,6 +18,9 @@ mod profiles;
 pub use konto_service::migrate::{Migration, OpenError};
 use konto_service::outbox::{self, Outbox, Outgoing};
 
+pub use bank::{
+    BankFile, DebitOutcome, DebitRow, DebitRunRow, ImportRow, Imported, LineRow, MandateEnd,
+};
 pub use handovers::{HandoverRow, Report};
 pub use payouts::{PayoutAccount, PayoutRow, RunRow};
 pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
@@ -28,7 +32,7 @@ pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow
 /// digest (a test keeps it so), so an older database is refused by name instead of failing on
 /// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod baseline f4c8629a6547",
+    name: "kontod baseline 508960170ea8",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -53,7 +57,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE grants (id TEXT PRIMARY KEY, creditor TEXT NOT NULL, person TEXT NOT NULL, account TEXT NOT NULL, kind TEXT NOT NULL, ends TEXT, granted_by TEXT NOT NULL, granted BIGINT NOT NULL, name TEXT NOT NULL, revoked_by TEXT, revoked BIGINT)",
         "CREATE TABLE ceremonies (id TEXT PRIMARY KEY, kind TEXT NOT NULL, invitation TEXT, state TEXT NOT NULL, expires BIGINT NOT NULL)",
         "CREATE TABLE sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, credential TEXT NOT NULL, expires BIGINT NOT NULL, method TEXT NOT NULL, authenticated BIGINT NOT NULL)",
-        "CREATE TABLE mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, PRIMARY KEY (creditor, reference))",
+        "CREATE TABLE mandates (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, iban TEXT NOT NULL, account_holder TEXT NOT NULL, signed TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL, issued_by TEXT NOT NULL, issued BIGINT NOT NULL, ended_by TEXT, ended BIGINT, used TEXT, end_reason TEXT, PRIMARY KEY (creditor, reference))",
         "CREATE TABLE account_changes (creditor TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, at BIGINT NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, account, seq))",
         "CREATE TABLE erasures (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, document TEXT NOT NULL, created BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
         "CREATE TABLE erasure_confirmations (creditor TEXT NOT NULL, erasure TEXT NOT NULL, consumer TEXT NOT NULL, document TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, erasure, consumer))",
@@ -77,6 +81,17 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         // A confirmed payout run and its credit transfer file, written once.
         "CREATE TABLE payout_runs (creditor TEXT NOT NULL, id TEXT NOT NULL, on_date TEXT NOT NULL, execution TEXT NOT NULL, created TEXT NOT NULL, confirmed_by TEXT NOT NULL, count BIGINT NOT NULL, total TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (creditor, id))",
         "CREATE TABLE payouts (creditor TEXT NOT NULL, id TEXT NOT NULL, run TEXT NOT NULL, account TEXT NOT NULL, amount TEXT NOT NULL, iban TEXT NOT NULL, name TEXT NOT NULL, remittance TEXT NOT NULL, state TEXT NOT NULL, outcome_on TEXT, reason TEXT, outcome_by TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        // A confirmed direct debit run and its pain.008 file, written once; each debit keeps
+        // the items it cleared, so a return reopens exactly those.
+        "CREATE TABLE debit_runs (creditor TEXT NOT NULL, id TEXT NOT NULL, on_date TEXT NOT NULL, collection TEXT NOT NULL, created TEXT NOT NULL, confirmed_by TEXT NOT NULL, count BIGINT NOT NULL, total TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (creditor, id))",
+        "CREATE TABLE debits (creditor TEXT NOT NULL, id TEXT NOT NULL, run TEXT NOT NULL, account TEXT NOT NULL, mandate TEXT NOT NULL, signed TEXT NOT NULL, sequence TEXT NOT NULL, amount TEXT NOT NULL, iban TEXT NOT NULL, name TEXT NOT NULL, remittance TEXT NOT NULL, cleared TEXT NOT NULL, state TEXT NOT NULL, outcome_on TEXT, reason TEXT, fee TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        // A bank file read once, by the bank's message id: the same bytes again are a replay.
+        "CREATE TABLE bank_files (creditor TEXT NOT NULL, message TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL, lines BIGINT NOT NULL, received_by TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, message))",
+        // One line of a statement or notification, by the bank's reference: what konto made
+        // of it (`target`), or open for a clerk.
+        "CREATE TABLE bank_lines (creditor TEXT NOT NULL, id TEXT NOT NULL, file TEXT NOT NULL, booked TEXT NOT NULL, amount TEXT NOT NULL, iban TEXT, name TEXT, remittance TEXT, end_to_end TEXT, mandate TEXT, reason TEXT, fee TEXT, state TEXT NOT NULL, target TEXT, account TEXT, rule TEXT, note TEXT, decided_by TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
+        // A ledger import: the proof it passed, written with its bookings.
+        "CREATE TABLE imports (creditor TEXT NOT NULL, id TEXT NOT NULL, on_date TEXT NOT NULL, accounts BIGINT NOT NULL, items BIGINT NOT NULL, total TEXT NOT NULL, digest TEXT NOT NULL, imported_by TEXT NOT NULL, imported BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
         // The Übergaben to the general ledger: written once at the cut, then only their outcome
         // changes. The partial index keeps one open per creditor, whatever runs the cut.
         "CREATE TABLE handovers (creditor TEXT NOT NULL, number BIGINT NOT NULL, start_pos BIGINT NOT NULL, end_pos BIGINT NOT NULL, root TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, days TEXT NOT NULL, postings BIGINT NOT NULL, documents BIGINT NOT NULL, total TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, message TEXT, turnover TEXT, comparison TEXT, cut_by TEXT NOT NULL, cut_at TEXT NOT NULL, reported_by TEXT, reported_at TEXT, superseded_by BIGINT, PRIMARY KEY (creditor, number))",
@@ -94,7 +109,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 37] = [
+pub const TABLES: [&str; 42] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -127,6 +142,11 @@ pub const TABLES: [&str; 37] = [
     "payout_accounts",
     "payout_runs",
     "payouts",
+    "debit_runs",
+    "debits",
+    "bank_files",
+    "bank_lines",
+    "imports",
     "idempotency",
     "site_bindings",
     "outbox",
@@ -139,6 +159,8 @@ pub const TABLES: [&str; 37] = [
 pub struct Store {
     pool: AnyPool,
     outbox: Outbox,
+    // Holds an in-memory database open while any clone of the store lives.
+    _database: konto_service::migrate::Database,
 }
 
 /// One stored command.
@@ -183,6 +205,16 @@ pub struct Write {
     pub payout_run: Option<(RunRow, Vec<PayoutRow>)>,
     /// `(payout, day, reason)` of a returned transfer.
     pub payout_return: Option<(String, String, Option<String>)>,
+    /// A confirmed direct debit run and its debits.
+    pub debit_run: Option<(DebitRunRow, Vec<DebitRow>)>,
+    /// A debit the bank rejected or returned.
+    pub debit_outcome: Option<DebitOutcome>,
+    /// The bank line this booking accounts for: a new line, or an open one decided.
+    pub bank_line: Option<LineRow>,
+    /// A ledger import and the mandates it brings.
+    pub import: Option<Imported>,
+    /// A mandate a return proved unusable, ended in this booking.
+    pub mandate_end: Option<MandateEnd>,
     /// When it is written, Unix seconds.
     pub at: i64,
     /// The events reporting it, written with it.
@@ -363,10 +395,11 @@ impl Store {
     /// An [`OpenError`]: the database's error, a failed migration (rolled back), or a
     /// database a newer kontod has migrated.
     pub async fn open(url: &str) -> Result<Self, OpenError> {
-        let pool = konto_service::migrate::open(url, MIGRATIONS).await?;
+        let database = konto_service::migrate::open(url, MIGRATIONS).await?;
         Ok(Self {
-            pool,
+            pool: database.pool.clone(),
             outbox: Outbox::default(),
+            _database: database,
         })
     }
 
@@ -627,6 +660,7 @@ impl Store {
             queue(&mut tx, w, d).await.map_err(conflict)?;
         }
         payouts::keep(&mut tx, w).await?;
+        bank::keep(&mut tx, w).await?;
         outbox::append(&mut tx, &w.events).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         drop(writer);

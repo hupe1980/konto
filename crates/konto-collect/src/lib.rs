@@ -31,7 +31,9 @@ pub use assess::{
     assess,
 };
 pub use calendar::add_lead;
-pub use claim::{AccountCase, Claim, ClaimState, ContractCase, Letters, MAX_CLAIMS, MAX_CONTRACTS};
+pub use claim::{
+    AccountCase, Claim, ClaimState, ContractCase, Letters, MAX_CLAIMS, MAX_CONTRACTS, ReturnedDebit,
+};
 pub use decide::{Decision, Declined, Outcome, Proposal, SuspendOrder, decide, propose};
 pub use plan::{Envelope, Instalment, Plan, allowed_months, plan};
 pub use terms::{

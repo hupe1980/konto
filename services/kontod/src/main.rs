@@ -10,7 +10,7 @@ use kontod::{AppState, Config, Store, app};
 
 async fn listen(bind: &str) -> Result<tokio::net::TcpListener, ExitCode> {
     tokio::net::TcpListener::bind(bind).await.map_err(|e| {
-        eprintln!("kontod: {bind} nicht nutzbar: {e}");
+        tracing::error!("{bind} nicht nutzbar: {e}");
         ExitCode::from(2)
     })
 }
@@ -58,17 +58,24 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    if let Err(e) = kontod::logging(
+        std::env::var("RUST_LOG").ok().as_deref(),
+        std::env::var("LOG_FORMAT").ok().as_deref(),
+    ) {
+        eprintln!("kontod: {e}");
+        return ExitCode::from(2);
+    }
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("kontod: {e}");
+            tracing::error!("{e}");
             return ExitCode::from(2);
         }
     };
     let store = match Store::open(&config.database_url).await {
         Ok(store) => store,
         Err(e) => {
-            eprintln!("kontod: {e}");
+            tracing::error!("{e}");
             return ExitCode::from(2);
         }
     };
@@ -78,29 +85,29 @@ async fn main() -> ExitCode {
         (Err(code), _) | (_, Err(code)) => return code,
     };
     if config.development {
-        eprintln!("kontod: development mode: anyone who reaches {bind} may set the clock");
+        tracing::warn!("development mode: anyone who reaches {bind} may set the clock");
     }
     let state = AppState::new(store, config);
     let operations = match Ops::start(&state).await {
         Ok(ops) => konto_service::ops::router(ops),
         Err(e) => {
-            eprintln!("kontod: {e}");
+            tracing::error!("{e}");
             return ExitCode::from(2);
         }
     };
     tokio::spawn(async move {
         if let Err(e) = axum::serve(ops, operations).await {
-            eprintln!("kontod: operations listener: {e}");
+            tracing::error!("operations listener: {e}");
         }
     });
-    eprintln!("kontod: listening on {bind}, operations on {ops_bind}");
+    tracing::info!("listening on {bind}, operations on {ops_bind}");
     let served = axum::serve(api, app(state))
         .with_graceful_shutdown(konto_service::ops::shutdown())
         .await;
     match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("kontod: {e}");
+            tracing::error!("{e}");
             ExitCode::FAILURE
         }
     }

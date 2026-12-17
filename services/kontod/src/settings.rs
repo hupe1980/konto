@@ -31,7 +31,7 @@ pub const STEP_UP_SECONDS: i64 = 15 * 60;
 const HISTORY: i64 = 50;
 
 fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 
@@ -145,6 +145,32 @@ async fn holder(
     ))
 }
 
+/// The mandate a bank return ended, while no mandate replaced it: when, and why.
+async fn ended(state: &AppState, creditor: &str, account: &AccountId) -> Result<Value, Problem> {
+    let ended = state
+        .store
+        .ended_by_return(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    Ok(ended.map_or(Value::Null, |(reference, at, reason)| {
+        let on = konto_core::local::german_date(at);
+        let reason_de = konto_core::reason_label(&reason);
+        let text = format!(
+            "Ihr Lastschriftmandat endete am {}, weil Ihre Bank „{}“ meldete. Bis Sie ein neues Mandat erteilen, zahlen Sie per Überweisung.",
+            format_date_de(on),
+            konto_core::reason_de(&reason).unwrap_or(&reason_de),
+        );
+        json!({
+            "mandate": reference,
+            "on": day::format(on),
+            "on_de": format_date_de(on),
+            "reason": reason,
+            "reason_de": reason_de,
+            "text_de": text,
+        })
+    }))
+}
+
 /// The settings as the caller may see them.
 async fn view(state: &AppState, caller: &Caller, account: &AccountId) -> Result<Value, Problem> {
     let creditor = caller.creditor.as_str();
@@ -159,20 +185,18 @@ async fn view(state: &AppState, caller: &Caller, account: &AccountId) -> Result<
         .await
         .map_err(|e| db(&e))?;
     let clerk = caller.customer.is_none();
-    let payment = match &mandate {
-        Some(m) => {
-            let signed = day::parse(&m.signed);
-            json!({
-                "method": "direct_debit",
-                "mandate": m.reference,
-                "iban": if clerk { m.iban.clone() } else { masked(&m.iban) },
-                "account_holder": m.account_holder,
-                "signed": m.signed,
-                "signed_de": signed.map(format_date_de),
-                "channel": m.channel,
-            })
-        }
-        None => json!({ "method": "transfer" }),
+    let payment = if let Some(m) = &mandate {
+        json!({
+            "method": "direct_debit",
+            "mandate": m.reference,
+            "iban": if clerk { m.iban.clone() } else { masked(&m.iban) },
+            "account_holder": m.account_holder,
+            "signed": m.signed,
+            "signed_de": day::parse(&m.signed).map(format_date_de),
+            "channel": m.channel,
+        })
+    } else {
+        json!({ "method": "transfer", "ended": ended(state, creditor, account).await? })
     };
     let delivery = match channel {
         Channel::Email { consent } => json!({
@@ -356,7 +380,7 @@ pub(crate) async fn payment(
 }
 
 /// A mandate granted or ended, for the operator.
-fn changed(
+pub(crate) fn changed(
     state: &AppState,
     (caller, account): (&Caller, &AccountId),
     reference: &str,

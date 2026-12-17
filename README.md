@@ -37,11 +37,18 @@ build your own service on the crates.
   allocated in the order of § 366 BGB; review, then confirm for every booking. A
   generator's feed-in is billed as a Gutschrift, and credit is paid out in reviewed runs as
   one SEPA pain.001 file, to an account a second person verified.
+- **The bank side.** Direct debit runs as one pain.008 file, FRST or RCUR from the mandate's
+  use, on a TARGET2 business day, the bill as pre-notification; camt.053/054 statements
+  matched by end-to-end id, mandate, reference and IBAN, the rest queued for a person;
+  a return reverses its collection, books the bank's fee as its own line, reaches dunning
+  with the reason in German, ends the mandate when the reason says so, and shows the
+  customer how to pay. Another ledger's open items, balances and mandates come over
+  in one import that proves its sums or is refused whole.
 - **A sub-ledger your general ledger trusts.** A numbered Übergabe of summed postings for
   SAP or any ERP, and DATEV booking batches for the tax adviser; drillable to every
   document, checkable offline, reconciled to the cent, and a month that says if it can close.
-- **A Kundenportal.** React and Tailwind on mako's design tokens, checked with axe at
-  WCAG 2.2 AA, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
+- **A Kundenportal.** React and Tailwind on the Open Utility Stack's design, every component in a
+  gallery checked with axe at WCAG 2.2 AA in light, dark and more contrast, with „Rechnung nachrechnen“ running konto's own Rust code as WebAssembly.
 - **The engines' account system.** Engines send rated charges, sections, dunning terms,
   products and order outcomes as signed CloudEvents; konto knows which account each site
   belongs to, hands engines suspensions that name each site, decided by a person, with
@@ -96,6 +103,8 @@ money layer (`doubleentry`, `billing`, `en16931`, `sepa`, `rutmf`) and never on 
 
 ```sh
 just ci            # the gate: format, lint, purity, boundaries, tests, time budgets, WebAssembly, Kundenportal, site, licences, docs
+just dev           # the sandbox: kontod in memory with the Kundenportal
+eval "$(just db-up)"  # a local PostgreSQL for kontod, `just db-down` removes it
 just test-db       # kontod on PostgreSQL in Docker
 just test-idp      # customer sign-in against Keycloak in Docker
 just portal-check  # the Kundenportal in Chromium against the sandbox, with axe
@@ -120,6 +129,5 @@ system that speaks them can work beside it or take its place. See the
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT licence](LICENSE-MIT) at your option.
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for
-inclusion in this work, as defined in the Apache-2.0 licence, shall be dual licensed as
-above, without any additional terms or conditions.
+Contributions are licensed under the [Platform Contributor License Agreement](CLA.md);
+see [CONTRIBUTING.md](CONTRIBUTING.md).

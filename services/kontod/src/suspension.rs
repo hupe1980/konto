@@ -46,7 +46,7 @@ use konto_service::outbox::Outgoing;
 const ORDER_PAGE: u64 = 500;
 
 fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 
@@ -1021,6 +1021,7 @@ mod tests {
             amount: amount.parse().unwrap(),
             due: day::parse("2027-02-01").unwrap(),
             state: ClaimState::Open,
+            returned: None,
         }
     }
 

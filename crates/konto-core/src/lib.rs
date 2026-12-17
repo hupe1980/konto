@@ -21,8 +21,10 @@ pub mod local;
 pub mod money;
 pub mod period;
 pub mod quantity;
+pub mod reason;
 pub mod refusal;
 pub mod review;
+pub mod target;
 pub mod text;
 
 pub use canon::{Canon, Digest};
@@ -34,8 +36,10 @@ pub use id::{
 pub use money::{format_eur, format_eur_signed};
 pub use period::{Period, day, day_list, day_option};
 pub use quantity::{format_decimal_de, unit_label};
+pub use reason::{ends_mandate, reason_de, reason_label};
 pub use refusal::{Refusal, RefusalKind};
 pub use review::{Confirmation, Current, Read, Review, ReviewKey, confirm};
+pub use target::{is_target_day, next_target_day};
 pub use text::TextBlock;
 
 /// Decimal, re-exported so callers use the same type konto computes with.

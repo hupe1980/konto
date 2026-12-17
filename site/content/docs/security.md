@@ -75,6 +75,13 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   within 15 minutes) or a clerk and paid to only after another clerk verified that exact
   revision; a change is unverified again. A payout run is reviewed, then confirmed, and pays
   each credit once; its transfer file is rebuilt from the stored run, byte for byte.
+- **The bank's files are checked before they book.** A [bank file](@/docs/bank.md) of
+  another account than the creditor's configured IBAN is refused, a statement whose balances
+  or batch details do not add up is refused whole, and a file is read within fixed limits
+  (16 MiB, 10,000 lines). A line books only when exactly one account matches; anything else
+  waits for a clerk. A debit run collects only what a bill announced under the current
+  mandate, and its file, like a payout run's, is rebuilt from the stored run. A ledger import
+  is proven to the cent before any of it is booked.
 - **The general ledger gets what the books hold, once.** An [Übergabe](@/docs/general-ledger.md)
   is cut only after a proof that the journal extends the head of the previous one, carries a
   digest over its content that is checked again on every read, and holds no name or IBAN.
@@ -153,3 +160,7 @@ konto does not protect against the following:
 
 Report it privately as described in
 [SECURITY.md](https://github.com/hupe1980/konto/blob/main/SECURITY.md), not in a public issue.
+
+A running kontod names the contact at `/.well-known/security.txt` [RFC 9116]: konto's
+maintainers, or the operator's own team through `KONTO_SECURITY_CONTACT` and
+`KONTO_SECURITY_POLICY` ([Run kontod](@/docs/kontod.md#configure)).

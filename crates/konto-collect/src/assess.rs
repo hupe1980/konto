@@ -169,6 +169,9 @@ pub struct ContractAssessment {
         skip_serializing_if = "Option::is_none"
     )]
     pub threat_on: Option<Date>,
+    /// The returned direct debits that reopened its claims, so a letter can name them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub returns: Vec<crate::claim::ReturnedDebit>,
     /// Digest over terms, letters, amounts and the counted and excluded claims.
     pub evidence: Digest,
     /// One German sentence.
@@ -417,6 +420,10 @@ fn summary(a: &ContractAssessment) -> String {
         out.push(' ');
         out.push_str(&b.text_de());
     }
+    for r in &a.returns {
+        out.push(' ');
+        out.push_str(&r.text_de());
+    }
     out
 }
 
@@ -462,7 +469,11 @@ pub fn assess(case: &AccountCase, on: Date) -> Result<AccountAssessment, Refusal
             Step::None | Step::Reminder => vec![],
         };
         total = add(total, counted.arrears)?;
+        let mut returns: Vec<_> = claims.iter().filter_map(|c| c.returned.clone()).collect();
+        returns.sort();
+        returns.dedup();
         let mut assessment = ContractAssessment {
+            returns,
             contract: terms.contract.clone(),
             title: terms.title.clone(),
             nature: terms.claim_nature,

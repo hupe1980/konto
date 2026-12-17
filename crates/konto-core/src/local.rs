@@ -75,6 +75,15 @@ pub fn utc_offset(instant: i64) -> i64 {
     }
 }
 
+/// The day an instant (seconds since 1970-01-01T00:00:00Z) falls on in Germany: a bank's
+/// business day is a German one, so 23:30 UTC in summer is already tomorrow.
+#[must_use]
+pub fn german_date(instant: i64) -> Date {
+    let local = instant + utc_offset(instant);
+    let days = i32::try_from(local.div_euclid(DAY)).unwrap_or(i32::MAX - 2_440_588);
+    Date::from_julian_day(days + 2_440_588).unwrap_or(Date::MIN)
+}
+
 /// `YYYY-MM-DDTHH:MM:SSZ` of an instant given in seconds since 1970-01-01T00:00:00Z.
 #[must_use]
 pub fn utc_text(instant: i64) -> String {
@@ -183,5 +192,37 @@ mod tests {
         let march = labels("2026-03-29");
         assert_eq!(march[6..10], ["01:30", "01:45", "03:00", "03:15"]);
         assert_eq!(labels("2026-06-01").last().unwrap(), "23:45");
+    }
+
+    #[test]
+    fn a_german_day_begins_at_local_midnight() {
+        // `seconds` after 00:00 UTC of `text`.
+        let at = |text: &str, seconds: i64| {
+            day::parse(text)
+                .unwrap()
+                .midnight()
+                .assume_utc()
+                .unix_timestamp()
+                + seconds
+        };
+        let d = |text: &str| day::parse(text).unwrap();
+        assert_eq!(
+            german_date(at("2027-07-01", 22 * HOUR - 1)),
+            d("2027-07-01")
+        );
+        assert_eq!(
+            german_date(at("2027-07-01", 22 * HOUR)),
+            d("2027-07-02"),
+            "summer: +2"
+        );
+        assert_eq!(
+            german_date(at("2027-01-01", 23 * HOUR - 1)),
+            d("2027-01-01")
+        );
+        assert_eq!(
+            german_date(at("2027-01-01", 23 * HOUR)),
+            d("2027-01-02"),
+            "winter: +1"
+        );
     }
 }

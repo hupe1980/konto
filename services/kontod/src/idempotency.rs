@@ -69,7 +69,7 @@ fn own_reference(body: &[u8]) -> Option<String> {
 }
 
 fn db(error: &sqlx::Error) -> Response {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal.into_response()
 }
 

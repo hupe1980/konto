@@ -1,6 +1,6 @@
 [package]
 name = "kontod"
-description = "konto as an HTTP service: bills and their documents, delivery, the ledger, collections, payouts and customer sign-in with passkeys or the operator's OpenID Connect provider, one tenant per creditor."
+description = "konto as an HTTP service: bills and their documents, delivery, the ledger, direct debits and bank statements, collections, payouts and customer sign-in with passkeys or the operator's OpenID Connect provider, one tenant per creditor."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -33,6 +33,8 @@ sha2.workspace = true
 sqlx.workspace = true
 time.workspace = true
 tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 uuid.workspace = true
 webauthn-rs.workspace = true
 

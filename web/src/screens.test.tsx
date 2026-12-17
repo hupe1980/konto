@@ -311,7 +311,8 @@ describe("the Herleitung", () => {
     const { container } = render(<BillView answer={measured()} sources={SOURCES} />);
     fireEvent.click(screen.getByRole("button", { name: "Rechnung nachrechnen" }));
     await screen.findByText(/Nicht vollständig nachgerechnet\. Die Einzelwerte zu „Solarstrom“/);
-    expect(container.textContent).not.toMatch(/[✓✗]|Nachgerechnet in Ihrem Browser/);
+    expect(container.textContent).not.toMatch(/Nachgerechnet in Ihrem Browser/);
+    expect(container.querySelector("[data-status=done], [data-status=critical]")).toBeNull();
   });
 });
 
@@ -333,6 +334,12 @@ describe("the accounts of every company", () => {
           text_de: "Offen 42,83 €",
           due: "2027-01-18",
           hint_de: "fällig am 18.01.2027",
+          debit: null,
+          returned: null,
+          notice: {
+            status: "critical",
+            text_de: "Die Lastschrift kam am 18.01.2027 zurück: Konto erloschen.",
+          },
         },
         payment_de: "Per Überweisung auf DE12 …",
       },
@@ -348,6 +355,9 @@ describe("the accounts of every company", () => {
           text_de: "Ausgeglichen",
           due: null,
           hint_de: "Sie müssen nichts zahlen.",
+          debit: null,
+          returned: null,
+          notice: null,
         },
         payment_de: "Wird per SEPA-Lastschrift eingezogen.",
       },
@@ -370,12 +380,21 @@ describe("the accounts of every company", () => {
     if (second) fireEvent.click(second);
     expect(choose).toHaveBeenCalledWith(me.accounts[1]);
   });
+
+  it("leads an account whose debit came back with the critical note, as text", () => {
+    const { container } = render(
+      <Accounts me={me} chosen="gf/GF-1" onChoose={() => {}} onMe={() => {}} />,
+    );
+    const note = container.querySelector("[data-status=critical]");
+    expect(note?.textContent).toBe("Die Lastschrift kam am 18.01.2027 zurück: Konto erloschen.");
+    expect(container.textContent).not.toContain("fällig am 18.01.2027");
+  });
 });
 
 describe("payment and delivery", () => {
   const settings: SettingsData = {
     holder: "Erika Muster",
-    payment: { method: "transfer" },
+    payment: { method: "transfer", ended: null },
     delivery: { channel: "post", address: "Musterweg 1" },
     direct_debit_offered: true,
     mandate_text: "Mandat",
@@ -400,5 +419,28 @@ describe("payment and delivery", () => {
     );
     expect(await screen.findByText("Lastschrift einrichten")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Anmeldung bestätigen" })).toBeNull();
+  });
+
+  it("says why a bank return ended the mandate and opens the form for a new one", async () => {
+    const text =
+      "Ihr Lastschriftmandat endete am 04.03.2027, weil Ihre Bank „Konto erloschen“ meldete. Bis Sie ein neues Mandat erteilen, zahlen Sie per Überweisung.";
+    kontod({
+      "/v1/accounts/VK-1/settings": {
+        ...settings,
+        payment: {
+          method: "transfer",
+          ended: {
+            mandate: "VK-1-01",
+            on_de: "04.03.2027",
+            reason_de: "Konto erloschen (AC04)",
+            text_de: text,
+          },
+        },
+      },
+    });
+    const { container } = render(<Settings creditor="sw" account="VK-1" />);
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(container.querySelector("[data-status=critical]")?.textContent).toBe(text);
+    expect(container.querySelector("details")?.open).toBe(true);
   });
 });

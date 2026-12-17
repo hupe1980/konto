@@ -24,7 +24,6 @@ use konto_service::migrate::{self, Migration};
 use konto_service::ops::{self, Operations};
 use konto_service::webhook::Keys;
 use konto_service::{Problem, config};
-use sqlx::AnyPool;
 
 /// A demonstration key; kontod holds the same one for this subscriber.
 const DEMO_KEY: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -38,7 +37,7 @@ const MIGRATIONS: [Migration; 1] = [Migration {
 
 #[derive(Clone)]
 struct App {
-    pool: AnyPool,
+    db: migrate::Database,
     keys: Keys,
 }
 
@@ -74,7 +73,7 @@ async fn receive(
         return Ok(StatusCode::NO_CONTENT);
     };
     let digest = format!("{:016x}", digest(&body));
-    match inbox::seen(&app.pool, "kontod", event.source(), event.id(), &digest)
+    match inbox::seen(&app.db.pool, "kontod", event.source(), event.id(), &digest)
         .await
         .map_err(|e| db(&e))?
     {
@@ -92,7 +91,7 @@ async fn receive(
             .bind(&decided.suspension)
             .bind(&decided.account)
             .bind(decided.on.to_string())
-            .execute(&app.pool)
+            .execute(&app.db.pool)
             .await
             .map_err(|e| db(&e))?;
         "letter"
@@ -109,7 +108,7 @@ async fn receive(
         digest: &digest,
         outcome,
     };
-    inbox::record(&app.pool, &received, now())
+    inbox::record(&app.db.pool, &received, now())
         .await
         .map_err(|e| db(&e))?;
     Ok(StatusCode::NO_CONTENT)
@@ -124,12 +123,12 @@ fn digest(body: &[u8]) -> u64 {
 
 impl Operations for App {
     async fn ready(&self) -> bool {
-        sqlx::query("SELECT 1").execute(&self.pool).await.is_ok()
+        sqlx::query("SELECT 1").execute(&self.db.pool).await.is_ok()
     }
 
     async fn metrics(&self) -> String {
         let letters: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM letters")
-            .fetch_one(&self.pool)
+            .fetch_one(&self.db.pool)
             .await
             .unwrap_or_default();
         let mut out = String::new();
@@ -152,7 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .get("DUNNING_DATABASE_URL")
         .map_or("sqlite::memory:", String::as_str);
     let app = App {
-        pool: migrate::open(url, &MIGRATIONS).await?,
+        db: migrate::open(url, &MIGRATIONS).await?,
         keys: Keys::parse(&[key])?,
     };
 
@@ -204,7 +203,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let letters: Vec<(String, String, String)> =
         sqlx::query_as("SELECT suspension, account, on_day FROM letters")
-            .fetch_all(&app.pool)
+            .fetch_all(&app.db.pool)
             .await?;
     for (suspension, account, day) in &letters {
         let day = time::Date::parse(

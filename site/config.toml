@@ -1,6 +1,6 @@
 base_url = "http://localhost:1111"
 title = "konto"
-description = "Open-source customer account for multi-utilities: one bill and ledger across electricity, gas, water, broadband and charging, recomputed to the cent, with XRechnung, Gutschrift, SEPA payouts and DATEV export."
+description = "Open-source customer account for multi-utilities: one bill and ledger across electricity, gas, water, broadband and charging, recomputed to the cent, with XRechnung, SEPA direct debit, bank statement matching and DATEV export."
 
 default_language = "en"
 compile_sass = true
@@ -11,7 +11,7 @@ taxonomies = []
 
 [languages.de]
 title = "konto"
-description = "Open-Source-Kundenkonto für Stadtwerke und Multi-Utilities: eine Rechnung und ein Konto für Strom, Gas, Wasser, Glasfaser und Laden, auf den Cent nachrechenbar, mit XRechnung, Gutschrift, SEPA-Auszahlung und DATEV-Export."
+description = "Open-Source-Kundenkonto für Stadtwerke und Multi-Utilities: eine Rechnung und ein Konto für Strom, Gas, Wasser, Glasfaser und Laden, auf den Cent nachrechenbar, mit XRechnung, SEPA-Lastschrift, Kontoauszugsabgleich und DATEV-Export."
 build_search_index = true
 generate_feeds = false
 

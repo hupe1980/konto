@@ -18,6 +18,7 @@ it, and this page, equal to the router.
 | Route | Roles | Does |
 |---|---|---|
 | `GET /health` | none | liveness |
+| `GET /.well-known/security.txt` | none | where to report a vulnerability (RFC 9116), `Expires` a year ahead |
 | `GET /openapi.json` | none | the OpenAPI document |
 | `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction names the original line of the account with the same VAT and takes the next position of that line; it never takes the line past zero; a new price comes as Storno and new rating in one delivery |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | deliver the [evidence](@/docs/evidence.md) of a charge: accepted only under the digest the charge carries, when its intervals add up |
@@ -74,12 +75,23 @@ it, and this page, equal to the router.
 | `POST /v1/payouts/{id}/outcome` | clerk | what the bank did: `executed`, or `returned` (booked back as credit) |
 | `GET /v1/payout-runs/{run}` | clerk | a run and its transfers |
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | the run's SEPA credit transfer file |
+| `POST /v1/bank/files` | clerk | read a camt.053, camt.054 or pain.002 file of the own account and book what it reports |
+| `GET /v1/bank/lines` | clerk | the bank lines, newest first; `?state=open` is the queue |
+| `POST /v1/bank/lines/{id}/assign` | clerk | book an open incoming line as a payment for an account |
+| `POST /v1/bank/lines/{id}/dismiss` | clerk | close an open line without booking, with a reason |
+| `POST /v1/debits/review` | clerk | review a direct debit run: whom it debits, whom it skips and why |
+| `POST /v1/debits` | clerk | confirm it: book the debits on the collection day, keep the pain.008 file |
+| `GET /v1/debits` | clerk | the direct debits, of one account (`?account=`) or all |
+| `POST /v1/debits/{id}/return` | clerk | a return the bank reported outside a file: items open again, fee as its own item |
+| `GET /v1/debit-runs/{run}` | clerk | a run and its debits |
+| `GET /v1/debit-runs/{run}/pain.008` | clerk | the run's SEPA direct debit file |
 | `POST /v1/ledger/handovers` | accounting, clerk | cut the next [Übergabe](@/docs/general-ledger.md): 201 a new one, 200 the open one, 204 nothing new |
 | `GET /v1/ledger/handovers` | accounting, clerk | the Übergaben, newest first, without their lines (`before`, `limit` up to 100) |
 | `GET /v1/ledger/handovers/{number}` | accounting, clerk | one Übergabe with its postings, documents and totals |
 | `POST /v1/ledger/handovers/{number}/outcome` | accounting, clerk | what the general ledger did: `posted` with its reference and, optionally, its turnover per account; or `rejected` |
 | `GET /v1/ledger/handovers/{number}/datev/{month}` | accounting, clerk | one month of an Übergabe as a [DATEV booking batch](@/docs/general-ledger.md#datev) (`?lines=postings` summed, the default, or `documents`); the same bytes on every request |
 | `GET /v1/ledger/months/{month}` | accounting, clerk | the month per day, and whether it can close |
+| `POST /v1/ledger/imports` | clerk | take over another ledger: open items, balances and mandates, proven to the cent |
 | `GET /v1/feed` | subscriber, producer (its engine's), clerk | [konto's events](@/docs/subscribe.md) for the caller, by cursor (`after`, `limit` up to 500, `filter`) |
 | `GET /v1/subscriptions` | clerk | where the events are pushed and how far each subscriber got; never a key |
 | `GET /v1/event-types` | none | every event type konto emits and every document it takes |

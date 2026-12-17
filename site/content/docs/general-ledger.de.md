@@ -66,6 +66,7 @@ Konto von konto landet:
 | `expense` | `Expenses:{section}` | dem Aufwandskonto jedes Gutschriftabschnitts |
 | `vat` | `Liabilities:VAT:{category}-{rate}`, `Assets:VAT:Input:{category}-{rate}` | Umsatzsteuer aus Rechnungen, Vorsteuer aus Gutschriften |
 | `accounts_compute_no_tax` | | muss `true` sein: konto bucht die Umsatzsteuer selbst, und ein Konto, das Steuer errechnet (ein DATEV-Automatikkonto), würde sie ein zweites Mal buchen |
+| `opening` | `Equity:Opening` | optional: dem Saldenvortragskonto, gegen das eine [Übernahme](@/docs/bank.de.md#taking-over-another-ledger) bucht; nötig, sobald eine Übernahme gebucht ist |
 | `datev` | | optional: der Stapelkopf für [DATEV](#datev) |
 
 Eine Gutschrift ist der Einkauf des Gläubigers beim Erzeuger: konto bucht ihre Abschnitte

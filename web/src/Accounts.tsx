@@ -3,7 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { API, messageOf, send } from "./api.ts";
 import type { Me, MyAccount } from "./types.ts";
-import { Button, Field, Money, More, Status } from "./ui.tsx";
+import { Button, Field, Money, More, Note, Status } from "./ui.tsx";
 
 /** One account's key: the same number can exist at two companies. */
 export const keyOf = (a: Pick<MyAccount, "creditor" | "account">): string =>
@@ -59,7 +59,7 @@ export function Accounts({
                       aria-pressed={pressed}
                       data-key={keyOf(a)}
                       onClick={() => onChoose(a)}
-                      className={`focus-ring squircle grid w-full cursor-pointer gap-1 rounded-panel bg-surface p-4 text-left transition-colors hover:bg-fill ${
+                      className={`grid w-full cursor-pointer gap-1 rounded-panel bg-surface p-4 text-left transition-colors hover:bg-fill ${
                         owed ? "border-2 border-accent" : "border border-separator"
                       } ${pressed ? "outline-3 outline-offset-2 outline-accent" : ""}`}
                     >
@@ -71,7 +71,11 @@ export function Accounts({
                       <span className="text-figure">
                         {owed ? <Money value={a.open.amount} /> : a.open.text_de}
                       </span>
-                      <span>{a.open.hint_de}</span>
+                      {a.open.notice?.status === "critical" ? (
+                        <Note tone="critical">{a.open.notice.text_de}</Note>
+                      ) : (
+                        <span>{a.open.hint_de}</span>
+                      )}
                       <span className="text-sm text-text-2">{a.payment_de}</span>
                     </button>
                   </li>

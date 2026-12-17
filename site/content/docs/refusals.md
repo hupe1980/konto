@@ -102,6 +102,12 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `ledger_unmapped` | 422 | A booking is on an account the mapping does not name; the detail names every path, since when and an example. | Die genannten Konten in KONTO_LEDGER zuordnen, kontod neu starten und erneut übergeben. |
 | `handover_settled` | 409 | An Übergabe whose outcome cannot change this way: posted keeps its reference, a superseded one takes no report. | Eine gebuchte Übergabe behält ihre Belegnummer; eine ersetzte nimmt keine Meldung mehr an. |
 | `datev_refused` | 422 | DATEV would not import the booking batch; the detail names the line and field, never the value. | Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen. |
+| `statement_foreign` | 403 | The bank file belongs to another account than the creditor's own, or a status report names no run of konto. | Nur Auszüge und Meldungen des eigenen Kontos (IBAN aus der Konfiguration) hochladen. |
+| `statement_unbalanced` | 422 | The bank file cannot be read, or its balances or batch details do not add up. | Die Datei unverändert erneut bei der Bank abrufen; sie ist unvollständig oder verändert. |
+| `bank_file_changed` | 409 | Another file was read under the same message id of the bank. | Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank. |
+| `not_a_target_day` | 422 | The collection day is no TARGET business day after the run's day within 14 days; the subject names the next possible day. | Einen TARGET2-Geschäftstag wählen, frühestens den nächsten und höchstens 14 Tage im Voraus. |
+| `import_unbalanced` | 422 | An imported account's items do not add up to its balance, or the balances not to the total; the subject lists every account that differs. | Die genannten Konten im Altsystem abstimmen und die Übernahme vollständig erneut senden. |
+| `import_conflict` | 409 | An imported account already has bookings or a mandate in konto, or the import id was used for other data. | Konten mit Buchungen nicht erneut übernehmen; für eine neue Übernahme eine neue Kennung wählen. |
 
 kontod also answers without a refusal code in four cases: `400 bad_request` for a body
 that is not JSON, `422 unprocessable_body` for an unknown or invalid field (named in the

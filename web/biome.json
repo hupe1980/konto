@@ -1,7 +1,14 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!node_modules", "!dist", "!konto-wasm", "!src/design/mako-tokens.css"]
+    "includes": [
+      "**",
+      "!node_modules",
+      "!dist",
+      "!konto-wasm",
+      "!src/design/stack.css",
+      "!src/design/Icon.tsx"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

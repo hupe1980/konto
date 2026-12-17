@@ -207,7 +207,7 @@ impl Provider {
         let metadata = self
             .metadata(now)
             .await
-            .inspect_err(|e| eprintln!("kontod: sign-in provider: {e}"))
+            .inspect_err(|e| tracing::error!("sign-in provider: {e}"))
             .ok()?;
         let mut url = reqwest::Url::parse(metadata.end_session_endpoint.as_deref()?).ok()?;
         url.query_pairs_mut()
@@ -494,7 +494,7 @@ fn provider(state: &AppState) -> Result<&Provider, Problem> {
 }
 
 fn unavailable(error: &str) -> Problem {
-    eprintln!("kontod: sign-in provider: {error}");
+    tracing::error!("sign-in provider: {error}");
     Problem::Refused(konto_core::Refusal::new(
         RefusalKind::SigninUnavailable,
         "Der Kunden-Login ist gerade nicht erreichbar; bitte später erneut versuchen.",
@@ -638,13 +638,13 @@ pub(crate) async fn callback(
         None => None,
     };
     let Some((invitation, ceremony)) = taken else {
-        eprintln!("kontod: sign-in provider: a return without an open ceremony");
+        tracing::warn!("sign-in provider: a return without an open ceremony");
         return Ok(back(&origin, "/", vec![], Some(RefusalKind::SigninFailed)));
     };
     match finish(&state, provider, &headers, &answer, invitation, &ceremony).await {
         Ok(cookie) => Ok(back(&origin, &ceremony.path, vec![cookie], None)),
         Err(Failed(kind, why)) => {
-            eprintln!("kontod: sign-in provider: {why}");
+            tracing::warn!("sign-in provider: {why}");
             Ok(back(&origin, &ceremony.path, vec![], Some(kind)))
         }
     }

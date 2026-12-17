@@ -8,7 +8,7 @@ import { useLoad } from "./load.ts";
 import { confirmed, viaProvider } from "./oidc.ts";
 import { signIn } from "./passkey.ts";
 import type { Settings as Data, SigninState } from "./types.ts";
-import { Button, Check, Failure, Field, Loading, More, Status } from "./ui.tsx";
+import { Button, Check, Failure, Field, Loading, More, Note, Status } from "./ui.tsx";
 
 export function Settings({
   creditor,
@@ -131,12 +131,15 @@ function Payment({ settings: s, save, locked }: Part) {
           Per SEPA-Lastschrift von <strong>{p.iban}</strong> ({p.account_holder}), Mandat{" "}
           {p.mandate} vom {p.signed_de}.
         </p>
+      ) : p.ended ? (
+        <Note tone="critical">{p.ended.text_de}</Note>
       ) : (
         <p>Per Überweisung: Sie überweisen jede Rechnung selbst.</p>
       )}
       {s.direct_debit_offered && !locked && (
         <More
           summary={p.method === "direct_debit" ? "Andere IBAN verwenden" : "Lastschrift einrichten"}
+          open={p.method === "transfer" && p.ended !== null}
         >
           <form className="grid gap-3" noValidate onSubmit={submit}>
             <Field
@@ -171,7 +174,7 @@ function Payment({ settings: s, save, locked }: Part) {
             <Button type="submit" className="justify-self-start">
               {p.method === "direct_debit" ? "Neue IBAN verwenden" : "Lastschrift erteilen"}
             </Button>
-            {hint && <p className="text-critical">{hint}</p>}
+            {hint && <Failure>{hint}</Failure>}
           </form>
         </More>
       )}
@@ -248,7 +251,7 @@ function Delivery({ settings: s, save, locked }: Part) {
             <Button type="submit" className="justify-self-start">
               {d.channel === "email" ? "Adresse ändern" : "Per E-Mail erhalten"}
             </Button>
-            {hint && <p className="text-critical">{hint}</p>}
+            {hint && <Failure>{hint}</Failure>}
           </form>
         </More>
       )}

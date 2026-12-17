@@ -34,8 +34,9 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 79] = [
+pub const ROUTES: [(&str, &str); 91] = [
     ("GET", "/health"),
+    ("GET", "/.well-known/security.txt"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
     ("PUT", "/v1/charges/{charge}/evidence"),
@@ -105,12 +106,23 @@ pub const ROUTES: [(&str, &str); 79] = [
     ("POST", "/v1/payouts/{id}/outcome"),
     ("GET", "/v1/payout-runs/{run}"),
     ("GET", "/v1/payout-runs/{run}/pain.001"),
+    ("POST", "/v1/bank/files"),
+    ("GET", "/v1/bank/lines"),
+    ("POST", "/v1/bank/lines/{id}/assign"),
+    ("POST", "/v1/bank/lines/{id}/dismiss"),
+    ("POST", "/v1/debits/review"),
+    ("POST", "/v1/debits"),
+    ("GET", "/v1/debits"),
+    ("POST", "/v1/debits/{id}/return"),
+    ("GET", "/v1/debit-runs/{run}"),
+    ("GET", "/v1/debit-runs/{run}/pain.008"),
     ("POST", "/v1/ledger/handovers"),
     ("GET", "/v1/ledger/handovers"),
     ("GET", "/v1/ledger/handovers/{number}"),
     ("POST", "/v1/ledger/handovers/{number}/outcome"),
     ("GET", "/v1/ledger/handovers/{number}/datev/{month}"),
     ("GET", "/v1/ledger/months/{month}"),
+    ("POST", "/v1/ledger/imports"),
     ("GET", "/v1/feed"),
     ("GET", "/v1/subscriptions"),
     ("GET", "/v1/event-types"),
@@ -173,13 +185,33 @@ fn confirmation(c: Confirmation) -> Problem {
 }
 
 pub(crate) fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 
 /// `GET /health`.
 pub(crate) async fn health() -> Json<Value> {
     Json(json!({ "status": "ok" }))
+}
+
+/// `GET /.well-known/security.txt`: where to report a vulnerability [RFC 9116], with an
+/// `Expires` a year ahead of the request, so a running service never serves a stale one.
+pub(crate) async fn security_txt(State(state): State<AppState>) -> Response {
+    use std::fmt::Write as _;
+    let expires = state.now().date() + time::Duration::days(365);
+    let mut text = String::new();
+    for contact in &state.security.contact {
+        let _ = writeln!(text, "Contact: {contact}");
+    }
+    let _ = writeln!(text, "Expires: {}T00:00:00.000Z", day::format(expires));
+    let _ = writeln!(text, "Preferred-Languages: de, en");
+    if let Some(policy) = &state.security.policy {
+        let _ = writeln!(text, "Policy: {policy}");
+    }
+    if let Some(url) = &state.public_url {
+        let _ = writeln!(text, "Canonical: {url}/.well-known/security.txt");
+    }
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
 }
 
 /// `GET /openapi.json`: the published contract.
@@ -484,13 +516,16 @@ pub(crate) async fn statement(
     ))
 }
 
-/// What is open on an account: `{amount, text_de, due, hint_de}`, and its statement.
+/// What is open on an account: `{amount, text_de, due, hint_de}`, the announced debit or
+/// the last return with a `notice` the customer reads first, and the statement. `holder`
+/// (the holder, a clerk or a token) may see the payer's IBAN; a delegate never does.
 pub(crate) async fn open_on(
     state: &AppState,
     creditor: &konto_core::CreditorId,
     account: &AccountId,
+    holder: bool,
 ) -> Result<(Value, konto_ledger::Statement), Problem> {
-    let (statement, due) = {
+    let (statement, due, returned) = {
         let tenant = state.tenant(creditor).await?;
         let tenant = tenant.lock().await;
         let due = tenant
@@ -500,11 +535,12 @@ pub(crate) async fn open_on(
             .filter(|i| i.side == Side::Debit && i.open > rust_decimal::Decimal::ZERO)
             .map(|i| i.due)
             .min();
-        (tenant.books.statement(account)?, due)
+        let returned = tenant.books.has_returned(account)?;
+        (tenant.books.statement(account)?, due, returned)
     };
     let owed = statement.closing > rust_decimal::Decimal::ZERO;
     let due = due.filter(|_| owed);
-    let open = json!({
+    let mut open = json!({
         "amount": statement.closing.to_string(),
         "text_de": statement.closing_de,
         "due": due.map(day::format),
@@ -512,8 +548,102 @@ pub(crate) async fn open_on(
             || "Sie müssen nichts zahlen.".to_owned(),
             |d| format!("fällig am {}", konto_core::format_date_de(d)),
         ),
+        "debit": null,
+        "returned": null,
+        "notice": null,
     });
+    let store = &state.store;
+    // Once the customer has settled what came back, the return is history, not a notice.
+    if returned
+        && owed
+        && let Some((debit, on, reason, fee)) = store
+            .last_return(creditor.as_str(), account.as_str())
+            .await
+            .map_err(|e| db(&e))?
+    {
+        let seller = state.sellers.get(creditor).ok_or(Problem::Internal)?;
+        let (view, notice) = returned_view(
+            seller,
+            account,
+            statement.closing,
+            &debit,
+            &on,
+            &reason,
+            &fee,
+        );
+        open["returned"] = view;
+        open["notice"] = notice;
+    } else if let Some((collection, amount, iban)) = store
+        .announced_debit(
+            creditor.as_str(),
+            account.as_str(),
+            &day::format(state.today()),
+        )
+        .await
+        .map_err(|e| db(&e))?
+    {
+        let collection_de = day::parse(&collection)
+            .map(konto_core::format_date_de)
+            .unwrap_or(collection.clone());
+        let amount: rust_decimal::Decimal = amount.parse().unwrap_or_default();
+        let amount_de = konto_core::format_eur(amount);
+        let from = if holder {
+            format!(" von {}", crate::settings::masked(&iban))
+        } else {
+            String::new()
+        };
+        let text = format!("Wird am {collection_de}{from} abgebucht: {amount_de}.");
+        open["debit"] = json!({
+            "collection": collection,
+            "collection_de": collection_de,
+            "amount": amount.to_string(),
+            "amount_de": amount_de,
+            "iban": holder.then(|| crate::settings::masked(&iban)),
+        });
+        open["hint_de"] = json!(text);
+        open["notice"] = json!({ "status": "info", "text_de": text });
+    }
     Ok((open, statement))
+}
+
+/// A returned debit as the account shows it while it is open, and the critical notice
+/// that says what came back, why, what the bank charged and how to settle it.
+fn returned_view(
+    seller: &konto_bill::Seller,
+    account: &AccountId,
+    closing: rust_decimal::Decimal,
+    debit: &str,
+    on: &str,
+    reason: &str,
+    fee: &str,
+) -> (Value, Value) {
+    let on_de = day::parse(on).map_or_else(|| on.to_owned(), konto_core::format_date_de);
+    let fee: rust_decimal::Decimal = fee.parse().unwrap_or_default();
+    let iban = crate::access::grouped(&seller.iban);
+    let charged = if fee > rust_decimal::Decimal::ZERO {
+        format!(" Die Bank berechnet dafür {}.", konto_core::format_eur(fee))
+    } else {
+        String::new()
+    };
+    let text = format!(
+        "Die Lastschrift kam am {on_de} zurück: {}.{charged} Bitte überweisen Sie {} an {} auf {iban}, Verwendungszweck {account}.",
+        konto_core::reason_de(reason).unwrap_or("die Bank nannte keinen bekannten Grund"),
+        konto_core::format_eur(closing),
+        seller.name
+    );
+    (
+        json!({
+            "debit": debit,
+            "on": on,
+            "on_de": on_de,
+            "reason": reason,
+            "reason_de": konto_core::reason_label(reason),
+            "fee": fee.to_string(),
+            "fee_de": konto_core::format_eur(fee),
+            "transfer": { "iban": iban, "name": seller.name, "reference": account },
+        }),
+        json!({ "status": "critical", "text_de": text }),
+    )
 }
 
 /// `GET /v1/accounts/{account}/overview`: the account screen in one answer: what is open
@@ -524,7 +654,12 @@ pub(crate) async fn overview(
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
     caller.scope(&state.policy, &account)?;
-    let (open, statement) = open_on(&state, &caller.creditor, &account).await?;
+    let holder = caller.customer.as_ref().is_none_or(|c| {
+        c.grants
+            .iter()
+            .any(|g| g.holder && g.account == account && g.creditor == caller.creditor)
+    });
+    let (open, statement) = open_on(&state, &caller.creditor, &account, holder).await?;
     let bills = parse::<Bill>(
         &state
             .store
@@ -927,7 +1062,7 @@ fn parse<T: DeserializeOwned>(bodies: &[String]) -> Result<Vec<T>, Problem> {
         .iter()
         .map(|b| {
             serde_json::from_str(b).map_err(|e| {
-                eprintln!("kontod: stored row unreadable: {e}");
+                tracing::error!("stored row unreadable: {e}");
                 Problem::Internal
             })
         })

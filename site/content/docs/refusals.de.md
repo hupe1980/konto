@@ -102,6 +102,12 @@ die Texte sind für Menschen und können umformuliert werden. Ein Test hält die
 | `ledger_unmapped` | 422 | Eine Buchung liegt auf einem Konto, das die Kontierung nicht nennt; das Detail nennt jeden Pfad, seit wann und ein Beispiel. | Die genannten Konten in KONTO_LEDGER zuordnen, kontod neu starten und erneut übergeben. |
 | `handover_settled` | 409 | Eine Übergabe, deren Ergebnis sich so nicht ändern kann: gebucht behält ihre Referenz, eine ersetzte nimmt keine Meldung an. | Eine gebuchte Übergabe behält ihre Belegnummer; eine ersetzte nimmt keine Meldung mehr an. |
 | `datev_refused` | 422 | DATEV würde den Buchungsstapel nicht importieren; das Detail nennt Zeile und Feld, nie den Wert. | Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen. |
+| `statement_foreign` | 403 | Die Bankdatei gehört zu einem anderen Konto als dem eigenen, oder ein Statusbericht nennt keinen Lauf von konto. | Nur Auszüge und Meldungen des eigenen Kontos (IBAN aus der Konfiguration) hochladen. |
+| `statement_unbalanced` | 422 | Die Bankdatei ist nicht lesbar, oder ihre Salden oder Einzelumsätze gehen nicht auf. | Die Datei unverändert erneut bei der Bank abrufen; sie ist unvollständig oder verändert. |
+| `bank_file_changed` | 409 | Unter derselben Nachrichten-ID der Bank wurde eine andere Datei gelesen. | Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank. |
+| `not_a_target_day` | 422 | Der Einzugstag ist kein TARGET-Geschäftstag nach dem Tag des Laufs innerhalb von 14 Tagen; der Betreff nennt den nächsten möglichen Tag. | Einen TARGET2-Geschäftstag wählen, frühestens den nächsten und höchstens 14 Tage im Voraus. |
+| `import_unbalanced` | 422 | Die Posten eines übernommenen Kontos ergeben nicht seinen Saldo oder die Salden nicht die Summe; der Betreff nennt jedes abweichende Konto. | Die genannten Konten im Altsystem abstimmen und die Übernahme vollständig erneut senden. |
+| `import_conflict` | 409 | Ein übernommenes Konto hat in konto bereits Buchungen oder ein Mandat, oder die Kennung der Übernahme wurde für andere Daten verwendet. | Konten mit Buchungen nicht erneut übernehmen; für eine neue Übernahme eine neue Kennung wählen. |
 
 kontod antwortet außerdem in vier Fällen ohne Ablehnungscode: `400 bad_request` für einen Body,
 der kein JSON ist, `422 unprocessable_body` für ein unbekanntes oder ungültiges Feld (im

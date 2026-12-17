@@ -1,0 +1,43 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.debit.confirmed.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.debit.confirmed",
+  "description": "A reviewed direct debit run was confirmed and its collection file written.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "run": {
+      "description": "The run's id.",
+      "type": "string"
+    },
+    "count": {
+      "description": "How many direct debits it holds.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "collection": {
+      "description": "The collection day.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "run",
+    "count",
+    "collection"
+  ],
+  "$defs": {
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "konto-portal",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.13.0",
   "type": "module",
   "description": "konto's Kundenportal: sign-in with a passkey, the accounts of every company, the bill that recomputes itself in the browser, sharing, payment and delivery.",
   "engines": {
@@ -17,8 +17,9 @@
     "guards": "node scripts/guards.ts",
     "budget": "node scripts/budget.ts",
     "drift": "node scripts/drift.ts",
+    "design-lint": "node scripts/design-lint.ts",
     "e2e": "node e2e/portal.ts",
-    "check": "npm run typecheck && npm run lint && npm run guards && npm run test && npm run build && npm run budget && npm run drift"
+    "check": "npm run typecheck && npm run lint && npm run guards && npm run design-lint && npm run test && npm run build && npm run budget && npm run drift"
   },
   "dependencies": {
     "react": "19.3.1",

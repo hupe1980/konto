@@ -42,6 +42,10 @@ pub struct Mapping {
     pub receivables: String,
     /// The transit account for money received and paid out (Geldtransit).
     pub transit: String,
+    /// The opening-balance account an import of another ledger is booked against
+    /// (Saldenvorträge); needed only once an import exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<String>,
     /// Revenue per section key.
     #[serde(default, deserialize_with = "unique")]
     pub revenue: BTreeMap<String, String>,
@@ -124,6 +128,7 @@ impl Mapping {
             ("receivables", &self.receivables),
             ("transit", &self.transit),
         ];
+        accounts.extend(self.opening.iter().map(|a| ("opening", a)));
         for (family, map) in [("revenue", &self.revenue), ("expense", &self.expense)] {
             if map.len() > MAX_SECTIONS {
                 return wrong(format!(
@@ -164,6 +169,7 @@ impl Mapping {
     pub fn accounts(&self) -> impl Iterator<Item = &str> {
         [self.receivables.as_str(), self.transit.as_str()]
             .into_iter()
+            .chain(self.opening.as_deref())
             .chain(self.revenue.values().map(String::as_str))
             .chain(self.expense.values().map(String::as_str))
             .chain(
@@ -177,7 +183,11 @@ impl Mapping {
     #[must_use]
     pub fn digest(&self) -> Digest {
         let mut c = Canon::new("konto/mapping/v1");
-        c.text(&self.receivables).text(&self.transit);
+        c.text(&self.receivables)
+            .text(&self.transit)
+            .option(self.opening.as_deref(), |c, a| {
+                c.text(a);
+            });
         for map in [&self.revenue, &self.expense] {
             c.len(map.len());
             for (key, account) in map {
@@ -213,6 +223,8 @@ impl Mapping {
         };
         if path == BANK {
             Some(&self.transit)
+        } else if path == crate::import::OPENING {
+            self.opening.as_deref()
         } else if path.starts_with(&format!("{RECEIVABLES}:")) {
             Some(&self.receivables)
         } else if let Some(rest) = strip(path, INCOME) {

@@ -157,6 +157,7 @@ fn mapping() -> Mapping {
     Mapping {
         receivables: "1400".into(),
         transit: "1360".into(),
+        opening: None,
         revenue: map(&[("strom", "8400"), ("glasfaser", "8401"), ("wasser", "8402")]),
         expense: map(&[("strom", "3400")]),
         vat: [

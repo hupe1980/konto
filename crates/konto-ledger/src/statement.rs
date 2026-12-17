@@ -17,7 +17,7 @@ use crate::books::{Books, decimal, ledger};
 pub enum EntryKind {
     /// A sealed bill.
     Bill,
-    /// A payment received.
+    /// A payment received, a direct debit, or its return.
     Payment,
     /// A credit paid out by transfer, or its return.
     Payout,
@@ -138,45 +138,7 @@ impl Books {
                             .map(|(_, v)| v.as_str().to_owned())
                     })
             };
-            let (kind, reference, text_de) = match kind.as_str() {
-                "gutschrift" => {
-                    let bill = dim("bill");
-                    let text = format!("Gutschrift {}", bill.as_deref().unwrap_or_default());
-                    (EntryKind::Bill, bill, text)
-                }
-                "bill" | "statement" => {
-                    let bill = dim("bill");
-                    let title = if kind == "bill" {
-                        "Rechnung"
-                    } else {
-                        "Aufstellung"
-                    };
-                    let text = format!("{title} {}", bill.as_deref().unwrap_or_default());
-                    (EntryKind::Bill, bill, text)
-                }
-                "payment" => {
-                    let payment = dim("payment");
-                    let text = dim("text").map_or_else(
-                        || format!("Zahlung {}", payment.as_deref().unwrap_or_default()),
-                        |t| format!("Zahlung: {t}"),
-                    );
-                    (EntryKind::Payment, payment, text)
-                }
-                "payout" => {
-                    let id = dim("payout");
-                    let text = format!("Auszahlung {}", id.as_deref().unwrap_or_default());
-                    (EntryKind::Payout, id, text)
-                }
-                "payout-return" => {
-                    let id = dim("payout-return");
-                    let text = format!(
-                        "Auszahlung {} zurückgekommen",
-                        id.as_deref().unwrap_or_default()
-                    );
-                    (EntryKind::Payout, id, text)
-                }
-                _ => (EntryKind::Booking, None, "Buchung".to_owned()),
-            };
+            let (kind, reference, text_de) = describe(&kind, dim);
             lines.push(StatementLine {
                 date: line.booking_date,
                 kind,
@@ -191,5 +153,72 @@ impl Books {
             closing: balance,
             closing_de: closing_de(balance),
         })
+    }
+}
+
+/// The kind, reference and German text of a statement line, from its entry's kind and the
+/// dimensions `dim` reads from its posting.
+fn describe(
+    kind: &str,
+    dim: impl Fn(&str) -> Option<String>,
+) -> (EntryKind, Option<String>, String) {
+    match kind {
+        "gutschrift" => {
+            let bill = dim("bill");
+            let text = format!("Gutschrift {}", bill.as_deref().unwrap_or_default());
+            (EntryKind::Bill, bill, text)
+        }
+        "bill" | "statement" => {
+            let bill = dim("bill");
+            let title = if kind == "bill" {
+                "Rechnung"
+            } else {
+                "Aufstellung"
+            };
+            let text = format!("{title} {}", bill.as_deref().unwrap_or_default());
+            (EntryKind::Bill, bill, text)
+        }
+        "payment" => {
+            let payment = dim("payment");
+            let text = dim("text").map_or_else(
+                || format!("Zahlung {}", payment.as_deref().unwrap_or_default()),
+                |t| format!("Zahlung: {t}"),
+            );
+            (EntryKind::Payment, payment, text)
+        }
+        "payout" => {
+            let id = dim("payout");
+            let text = format!("Auszahlung {}", id.as_deref().unwrap_or_default());
+            (EntryKind::Payout, id, text)
+        }
+        "payout-return" => {
+            let id = dim("payout-return");
+            let text = format!(
+                "Auszahlung {} zurückgekommen",
+                id.as_deref().unwrap_or_default()
+            );
+            (EntryKind::Payout, id, text)
+        }
+        "debit" => {
+            let id = dim("debit");
+            let text = format!("Lastschrift {}", id.as_deref().unwrap_or_default());
+            (EntryKind::Payment, id, text)
+        }
+        "debit-return" => {
+            let id = dim("returned");
+            let reason = dim("reason").map(|c| konto_core::reason_label(&c));
+            let text = format!(
+                "Rücklastschrift {}{}",
+                id.as_deref().unwrap_or_default(),
+                reason.map(|r| format!(": {r}")).unwrap_or_default()
+            );
+            (EntryKind::Payment, id, text)
+        }
+        "import" => (
+            EntryKind::Booking,
+            dim("import"),
+            "Übernommene offene Posten".to_owned(),
+        ),
+        _ => (EntryKind::Booking, None, "Buchung".to_owned()),
     }
 }

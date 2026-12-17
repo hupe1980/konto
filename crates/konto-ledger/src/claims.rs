@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 
 use doubleentry::prelude::Side;
-use konto_collect::{Claim, ClaimState};
+use konto_collect::{Claim, ClaimState, ReturnedDebit};
 use konto_core::{AccountId, ClaimId, Refusal};
 
 use crate::books::Books;
 
 /// The key of a bill's receivable posting: the bill number and the posting's index in the
 /// bill's entry. Every other open item's key starts with a prefix (`payment/`,
-/// `payout-return/`, `entry/`), so a key reads back unambiguously.
+/// `payout-return/`, `debit-return/`, `import/`, `entry/`), so a key reads back unambiguously.
 pub(crate) fn bill_key(bill: &str, posting: u16) -> String {
     format!("{bill}#{posting}")
 }
@@ -19,9 +19,15 @@ pub(crate) fn bill_key(bill: &str, posting: u16) -> String {
 /// receivable. Read from the last `#`, since a bill number is the operator's text.
 #[must_use]
 pub fn bill_posting(key: &str) -> Option<(&str, u16)> {
-    if ["payment/", "payout-return/", "entry/"]
-        .iter()
-        .any(|p| key.starts_with(p))
+    if [
+        "payment/",
+        "payout-return/",
+        "entry/",
+        "debit-return/",
+        "import/",
+    ]
+    .iter()
+    .any(|p| key.starts_with(p))
     {
         return None;
     }
@@ -64,6 +70,11 @@ impl Books {
                     },
                     due: item.due,
                     state: states.get(&item.key).copied().unwrap_or(ClaimState::Open),
+                    returned: item.returned.as_ref().map(|r| ReturnedDebit {
+                        debit: r.debit.clone(),
+                        code: r.code.clone(),
+                        on: r.on,
+                    }),
                 })
             })
             .collect()

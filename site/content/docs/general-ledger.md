@@ -66,6 +66,7 @@ creditor, in `KONTO_LEDGER`:
 | `expense` | `Expenses:{section}` | the expense account of each Gutschrift section |
 | `vat` | `Liabilities:VAT:{category}-{rate}`, `Assets:VAT:Input:{category}-{rate}` | output VAT from bills, input VAT from Gutschriften |
 | `accounts_compute_no_tax` | | must be `true`: konto books the VAT itself, and an account that computes tax (a DATEV Automatikkonto) would book it a second time |
+| `opening` | `Equity:Opening` | optional: the opening balance account (Saldenvorträge) a [ledger import](@/docs/bank.md#taking-over-another-ledger) books against; needed once an import was booked |
 | `datev` | | optional: the batch header for [DATEV](#datev) |
 
 A Gutschrift is the creditor's purchase from the generator: konto books its sections as

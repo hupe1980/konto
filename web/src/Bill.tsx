@@ -13,7 +13,8 @@ import {
   type LineLabel,
   outOfScope,
 } from "./types.ts";
-import { Button, Card, Figure, Label, Money } from "./ui.tsx";
+import { Badge, Button, Card, Failure, Figure, Label, Money, Note } from "./ui.tsx";
+import { words } from "./words.ts";
 
 /** Where the bill's documents and the recompute module come from. */
 export type Sources = {
@@ -205,18 +206,13 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
         )}
         {check.state === "failed" && `Nicht vollständig nachgerechnet. ${check.why}`}
         {check.state === "done" && check.verdict && (
-          <span className={check.verdict.matches ? "text-done" : "text-critical"}>
-            <strong>{check.verdict.matches ? "✓ " : "✗ "}</strong>
+          <Note tone={check.verdict.matches ? "done" : "critical"}>
             {prose(check.verdict.message)}
             <span className="text-text-2"> Nachgerechnet in Ihrem Browser.</span>
-          </span>
+          </Note>
         )}
       </p>
-      {failed && (
-        <p role="alert" className="text-critical">
-          {failed}
-        </p>
-      )}
+      {failed && <Failure>{failed}</Failure>}
       {c.sections.map((total) => {
         const section = r.sections.find((s) => s.key === total.key);
         const title = section?.title ?? total.key;
@@ -331,7 +327,9 @@ function Line({
         <th scope="row" className="py-2 pr-3 font-normal">
           {what}
           {tag && (
-            <span className="ml-2 rounded-full bg-info-fill px-2 text-sm text-info">{tag}</span>
+            <span className="ml-2">
+              <Badge tone="info">{tag}</Badge>
+            </span>
           )}
           {label?.note && <span className="block text-sm text-text-2">{label.note}</span>}
           {charge && (
@@ -345,7 +343,7 @@ function Line({
               className="block text-sm"
               aria-expanded={open}
               aria-controls={panel}
-              aria-label={`Herleitung: ${what}`}
+              aria-label={words.derivation(what)}
               onClick={() => setOpen(!open)}
             >
               Herleitung

@@ -167,7 +167,8 @@ jobs:
       - name: The bill and the portal answer
         run: |
           curl -sf -H "Authorization: Bearer token-of-portal" http://localhost:8080/v1/bills/E-2026-000004 | jq -e .matches
-          curl -sf http://localhost:8080/portal/ | grep -q '<div id="root">'
+          page="$(curl -sf http://localhost:8080/portal/)"
+          grep -q '<div id="root">' <<< "$page"
 
   docs:
     name: Docs (-D warnings)
@@ -188,6 +189,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@70f81531115945ba6eb6b941ec9d39d063438eb9 # v2.1.2
+
+  # Breaking changes are allowed in a minor release and stated in CHANGELOG.md; this lists
+  # them against the last release, so none goes unstated.
+  api-diff:
+    name: HTTP API against the last release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The last release's contract
+        run: git show "$(git describe --tags --abbrev=0 --match 'v*')":services/kontod/openapi.json > "$RUNNER_TEMP/released.json"
+      - uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
+        with:
+          base: ${{ runner.temp }}/released.json
+          revision: services/kontod/openapi.json
 
   msrv:
     name: MSRV 1.96

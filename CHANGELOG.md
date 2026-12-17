@@ -3,6 +3,74 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.13.0
+
+The bank side: konto collects by direct debit, reads the bank's statements, books what
+comes back, and takes over another ledger.
+
+- **Direct debit runs:** `POST /v1/debits/review` proposes a run for a collection date and
+  `POST /v1/debits` confirms it, both on kontod's German today, so no run can be dated
+  back; `GET /v1/debit-runs/{run}/pain.008` is its one file, FRST and RCUR in their own
+  groups, the same bytes on every read. The sequence type follows the
+  mandate's use; the bill is the pre-notification, sent at least
+  `KONTO_PRENOTIFICATION_DAYS` (default 14) before the collection
+  [EPC016-06 2025 v1.1, §4.3.4 PT-04.02]; the date is a TARGET2 business day no earlier than
+  the next one [Guideline (EU) 2022/912 Annex I Appendix V para 2]. A review lists every
+  mandate it leaves out, with the reason.
+- **Bank statements:** `POST /v1/bank/files` takes a camt.053, camt.054 or pain.002 as it
+  came from the bank. konto checks the account and the balances, then matches each line by
+  end-to-end id, mandate, the reference in the remittance text and the IBAN. A line with
+  one candidate is booked as a payment; any other waits in `GET /v1/bank/lines` for a
+  person to assign or dismiss, with a German note why. A file read twice books nothing
+  twice; a changed file under the same message id is refused.
+- **Returns:** a return from camt or pain.002, or entered by hand
+  (`POST /v1/debits/{id}/return`), reverses its collection, books the bank's fee as its own
+  line as damages [BGB § 280 Abs. 1], and reaches dunning with the reason in German
+  („Rücklastschrift: Deckung unzureichend (AM04)“). An account with a returned item is not
+  collected again until that item is paid. A reason that says the mandate cannot serve
+  again (AC01, AC04, AC06, AG01, MD01, MD07, SL01 [EPC173-14 v8.0]) ends it in the same
+  booking, unless a newer mandate replaced it, and emits `de.konto.mandate.changed`
+  `ended`; the account pays by transfer from then on.
+- **The customer sees the debit:** the account's `open` carries the confirmed debit (day,
+  amount, the masked IBAN for the holder only), the return while it is open (reason, fee,
+  the transfer that settles it) and the `notice` the account leads with. The Kundenportal
+  shows it on „Ihr Konto“ and „Ihre Konten“; „Bezahlen“ says why a return ended the
+  mandate and opens the form for a new one.
+- **Taking over another ledger:** `POST /v1/ledger/imports` opens accounts with their open
+  items, balances and mandates against `Equity:Opening`, after proving every account's
+  items against its balance and all balances against the total; one wrong sum refuses the
+  whole import. The mandates keep their history, so the first collection is RCUR where
+  the old ledger had already used them.
+- **New events:** `de.konto.debit.confirmed` and `de.konto.debit.returned`.
+- **New refusals:** `statement_foreign`, `statement_unbalanced`, `bank_file_changed`,
+  `not_a_target_day`, `import_unbalanced`, `import_conflict`.
+- **One look with the stack:** the Kundenportal is built on the Open Utility Stack's
+  design (`stack.css`, `Icon.tsx`); mako's tokens are gone. A status is a word, an icon and
+  a tint; every accessible name comes from one catalogue. `?gallery` shows every component
+  in every state, and axe checks it in light, dark and more contrast; a design lint refuses
+  raw colours, durations and off-scale sizes.
+- **security.txt:** kontod serves `/.well-known/security.txt` (RFC 9116), expiring a year
+  ahead. `KONTO_SECURITY_CONTACT` names the operator's own contacts (`https:`, `mailto:`,
+  `tel:`, comma-separated) and `KONTO_SECURITY_POLICY` its policy; without them it names
+  konto's maintainers.
+- **Operations:** kontod logs through `RUST_LOG` (default `info`) as text or, with
+  `LOG_FORMAT=json`, one JSON object per line. CI lists the HTTP API's breaking changes
+  against the last release (oasdiff) and checks advisories every week. `just dev`,
+  `just db-up` and `just db-down` are the stack's common commands.
+- **Fixed:** an in-memory SQLite database (`sqlite::memory:`, as `just dev` uses) lost its
+  tables when the pool replaced a connection, failing a sign-in after ten idle minutes and,
+  now and then, the Kundenportal's browser check. The sandbox logs as kontod does.
+- **Dependencies:** `billing` 0.21, `en16931` and `en16931-formats` 0.14.
+- **Contributions** are licensed under the Platform Contributor License Agreement
+  (`CLA.md`, `CONTRIBUTING.md`).
+- **Breaking:** the schema has new tables (`debit_runs`, `debits`, `bank_files`,
+  `bank_lines`, `imports`) and `mandates.used` and `end_reason`; recreate the database.
+  `konto_service::migrate::open` returns a `Database` (its `pool`, and the connection that
+  keeps an in-memory database alive).
+  `konto_ledger::Item` has `returned` and `fee`, `Mapping` has `opening`,
+  `konto_collect::Claim` has `returned` and `ContractAssessment` has `returns`;
+  `konto_events::ALL` has twelve types.
+
 ## 0.12.2
 
 - **A retry after a timeout is a replay:** an engine that sends a delivery again while its

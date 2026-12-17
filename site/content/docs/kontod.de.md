@@ -23,6 +23,7 @@ Meldung, wenn etwas fehlt oder ungültig ist.
 | `KONTO_CREDITORS` | JSON-Map vom Gläubiger auf sein Rechnungsprofil, so wie Rechnungen es zeigen |
 | `KONTO_BIND` | Listen-Adresse, Standard `127.0.0.1:8080` |
 | `KONTO_YEARS` | die Jahre, die neue Bücher abdecken, Standard `2026-2030` |
+| `KONTO_PRENOTIFICATION_DAYS` | wie viele Tage vor dem Einzugstag eine Rechnung gestellt sein muss, damit ein [Lastschriftlauf](@/docs/bank.de.md#direct-debit-runs) sie einzieht, 1 bis 60, Standard 14 |
 | `KONTO_SIGNIN_ORIGIN` | der Origin, an dem sich Kunden anmelden, `https://…` (`http://localhost` für die Entwicklung); ohne ihn ist die Kundenanmeldung aus |
 | `KONTO_SIGNIN_NAME` | der Name, den der Passkey-Dialog zeigt, Standard „Kundenkonto“ |
 | `KONTO_SIGNIN_CREDITORS` | die Gläubiger, deren Kunden sich dort anmelden, kommagetrennt; bei mehreren Gläubigern Pflicht (siehe [mehrere Unternehmen](@/docs/several-creditors.de.md)) |
@@ -30,10 +31,14 @@ Meldung, wenn etwas fehlt oder ungültig ist.
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | kontos vertraulicher Client beim Provider; mit dem Issuer Pflicht |
 | `KONTO_SIGNIN_OIDC_NAME` | wie das Portal den Login nennt, Standard „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | wo kontod erreichbar ist, etwa `https://konto.example`: die `source` seiner [Events](@/docs/subscribe.de.md) und die Adresse, an der Engines eine Löschung bestätigen; mit Abonnenten Pflicht |
+| `KONTO_SECURITY_CONTACT` | wo eine Schwachstelle dieser Installation gemeldet wird, durch Kommas getrennte `https:`-, `mailto:`- oder `tel:`-Adressen, die bevorzugte zuerst; sonst die Maintainer von konto |
+| `KONTO_SECURITY_POLICY` | eine `https:`-Adresse der Meldeleitlinie des Betreibers; braucht `KONTO_SECURITY_CONTACT` |
 | `KONTO_SENDERS` | JSON-Liste der Engines, deren [signierte Events](@/docs/events.de.md) kontod annimmt: `{name, creditor, engine, source, keys}`, `source` eine https-URL oder eine URN, `keys` ein oder zwei `whsec_`-Schlüssel mit 24 bis 64 Bytes |
 | `KONTO_SUBSCRIBERS` | JSON-Liste der Ziele, an die kontod [seine Events pusht](@/docs/subscribe.de.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http nur zu diesem Rechner) |
 | `KONTO_LEDGER` | JSON-Map vom Gläubiger darauf, wo seine Buchungen im [Hauptbuch](@/docs/general-ledger.de.md#map-the-accounts) landen: `{receivables, transit, revenue, expense, vat, accounts_compute_no_tax, datev?}`; `datev` schaltet die [DATEV-Stapel](@/docs/general-ledger.de.md#datev) ein; ohne die Variable ist das Hauptbuch aus |
 | `KONTO_OPS_BIND` | der Betriebs-Listener, Standard `127.0.0.1:9090` |
+| `RUST_LOG` | welche Logs nach stderr gehen, Standard `info` (z. B. `kontod=debug,warn`) |
+| `LOG_FORMAT` | `text` (Standard) oder `json`, ein Objekt je Zeile für einen Log-Sammler |
 | `KONTO_PORTAL` | das Verzeichnis des gebauten [Kundenportals](@/docs/portal.de.md#serve-it); kontod liefert es dann unter `/portal/` aus |
 | `KONTO_ENVIRONMENT`, `KONTO_CLOCK` | [Entwicklungsmodus und seine Uhr](@/docs/demo.de.md#the-clock); in Produktion beide nicht setzen |
 
@@ -68,6 +73,8 @@ Log). `GET /metrics` liefert OpenMetrics-Text:
 Kein Label nennt einen Kunden, ein Konto oder eine Person. `kontod healthcheck` fragt `/readyz`
 ab und endet mit 0, wenn kontod bereit ist, für einen Container ohne Shell. `GET /health` auf
 der API antwortet, solange der Prozess läuft, für einen Load Balancer.
+
+`GET /.well-known/security.txt` nennt ohne Anmeldung, wo eine Schwachstelle gemeldet wird [RFC 9116]: die Kontakte aus `KONTO_SECURITY_CONTACT` oder die Maintainer von konto, mit einem `Expires` ein Jahr nach der Anfrage und, mit `KONTO_PUBLIC_URL`, seiner kanonischen Adresse.
 
 ## Tokens und Rollen {#tokens-and-roles}
 

@@ -69,6 +69,7 @@ prop_compose! {
             amount: Decimal::new(amount, 2),
             due: date(due),
             state: states[usize::from(state)],
+            returned: None,
         }).collect();
         let case = AccountCase {
             account,
@@ -188,6 +189,7 @@ fn a_thousand_claims_across_ten_contracts_are_instant() {
             amount: Decimal::new(1_234, 2),
             due: date(i % 60),
             state: ClaimState::Open,
+            returned: None,
         })
         .collect();
     let case = AccountCase {

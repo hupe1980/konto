@@ -24,6 +24,7 @@ no fact without its event. Your systems read them by cursor, or kontod pushes th
 | `de.konto.suspension.lifted` | operator, engine | a suspension was lifted, by payment or because its site left the account |
 | `de.konto.site.bound`, `de.konto.site.revoked` | operator, engine | a site of the engine's contract joined or left an account |
 | `de.konto.payout.confirmed`, `.executed`, `.returned` | operator | a payout run was confirmed; the bank executed or returned a transfer |
+| `de.konto.debit.confirmed`, `.returned` | operator | a direct debit run was confirmed; the bank rejected or returned a debit, with its reason code |
 | `de.konto.account.erased` | operator, every engine that held a site | an account's personal data was erased; `data` is the `erasure@1` document |
 
 `GET /v1/event-types` lists them with their `dataschema`. konto's own types carry ids,

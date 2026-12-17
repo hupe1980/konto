@@ -11,7 +11,7 @@ Das Kundenportal beantwortet die Fragen eines Kunden in der Reihenfolge, in der 
 stellt: was bis wann offen ist, bei welchem Unternehmen und wie es bezahlt wird; was sich
 gegenüber der letzten Rechnung geändert hat; was auf dem Konto geschehen ist. Ein Inhaber
 teilt außerdem das Konto, erteilt ein SEPA-Lastschriftmandat und wählt E-Mail oder Post.
-Es ist eine React-19-Anwendung, gestaltet mit Tailwind 4 auf den Design-Tokens von mako,
+Es ist eine React-19-Anwendung, gestaltet mit Tailwind 4 im Design des Open Utility Stack,
 wie die anderen Oberflächen des Open Utility Stack. Seine Rechnung sehen Sie auf der
 [Startseite](@/_index.de.md), das ganze Portal in der Sandbox (`just portal`).
 
@@ -67,10 +67,10 @@ Token der Rolle `portal`, wie es das Backend eines Betreibers tut; dann ändert 
 |---|---|
 | Anmelden | zuerst „Weiter mit {Login}“, wo der Login des Betreibers konfiguriert ist, dann „Mit Passkey anmelden“; mit einem Einladungscode oder einem `#invitation=`-Link (der die Adresszeile sofort verlässt) verknüpft es den Login oder richtet einen Passkey ein; eine abgelehnte oder abgebrochene Rückkehr zeigt ihre deutsche Meldung |
 | Ihre Konten | jedes Konto bei jedem Unternehmen, nach Unternehmen gruppiert: was offen ist, bis wann, wie es bezahlt wird; fügt die Einladung eines weiteren Unternehmens hinzu ([mehrere Unternehmen](@/docs/several-creditors.de.md)) |
-| Ihr Konto | was offen ist, die letzte Rechnung, „Was hat sich geändert?“ und der Verlauf; eine Rechnung im Verlauf öffnet sich daneben |
+| Ihr Konto | was offen ist, angeführt von einem Hinweis, wenn es einen gibt (Tag und maskierte IBAN einer bestätigten Lastschrift; eine Rücklastschrift, kritisch, mit der Überweisung, die sie ausgleicht), die letzte Rechnung, „Was hat sich geändert?“ und der Verlauf; eine Rechnung im Verlauf öffnet sich daneben |
 | Rechnung, Gutschrift | Betrag und Fälligkeit zuerst, „Rechnung nachrechnen“ im Browser, PDF und E-Rechnung, Abschnitte und Summen mit jedem abgezogenen Abschlag; eine Gutschrift aus Sicht des Erzeugers |
 | Herleitung | auf einer Zeile mit [Nachweisen](@/docs/evidence.de.md): die Regel, die Tage als Kalender, die Viertelstunden eines Tages mit dem, woraus sie berechnet wurden; bei einer Korrektur vorher und jetzt |
-| Bezahlen, Rechnungen erhalten | für den Inhaber: ein SEPA-Lastschriftmandat unter seinem Text oder Überweisung; E-Mail mit Zustimmung oder Post ([Zahlung und Versand](@/docs/self-service.de.md)) |
+| Bezahlen, Rechnungen erhalten | für den Inhaber: ein SEPA-Lastschriftmandat unter seinem Text oder Überweisung, und warum eine Rücklastschrift das Mandat beendet hat ([Rücklastschriften](@/docs/bank.de.md#returns)); E-Mail mit Zustimmung oder Post ([Zahlung und Versand](@/docs/self-service.de.md)) |
 | Zugang teilen | für den Inhaber: lesend bis zu einem Datum teilen, sehen, wer Zugang hat, widerrufen ([Anmeldung](@/docs/sign-in.de.md)) |
 
 Ein Browser ohne Passkeys sieht einen deutschen Hinweis statt einer Schaltfläche, die
@@ -80,12 +80,14 @@ Chrome 129, Safari 18 und Firefox 119.
 
 ## Gestaltung {#theme}
 
-Farben, Flächen, Status, Fokus und Bewegung sind die Tokens von mako
-(`web/src/design/mako-tokens.css`, wörtlich kopiert; `npm run drift` meldet, wenn sich die
-von mako ändern). Jede Farbe ist ein `light-dark()`-Paar, sodass das Portal dem
-Erscheinungsbild des Systems folgt; erhöhter Kontrast und reduzierte Bewegung werden
-beachtet. konto ergänzt in `web/src/design/tokens.css` eine Lesegröße für Kunden. Ihre
-Marke ist der eine Akzent:
+Farben, Flächen, Status, Fokus, Symbole und Bewegung sind das Design des Stack
+(`web/src/design/stack.css` und `Icon.tsx`, wörtlich kopiert mit ihrem Stempel;
+`npm run drift` meldet, wenn sich die des Stack ändern). Jede Farbe ist ein
+`light-dark()`-Paar, sodass das Portal dem Erscheinungsbild des Systems folgt; erhöhter
+Kontrast und reduzierte Bewegung werden beachtet. Ein Status ist immer Wort, Symbol und
+Tönung, nie Farbe allein, und jeder zugängliche Name kommt aus einem Katalog
+(`web/src/words.ts`). konto ergänzt in `web/src/design/tokens.css` eine Lesegröße für
+Kunden und die Größen für Beträge. Ihre Marke ist der eine Akzent:
 
 ```css
 :root { --accent: light-dark(#c4161c, #ff8a82); }
@@ -102,8 +104,15 @@ Marke ist der eine Akzent:
 - Vitest mit Testing Library: Geld und Daten, Markup als Text angezeigt, die Kontoliste,
   die Herleitung;
 - den Build und sein Budget: JavaScript und CSS des Portals unter 96 KB gzip-komprimiert
-  (etwa 83 KB, das meiste davon React);
-- die Abweichung von den Tokens von mako.
+  (etwa 85 KB, das meiste davon React);
+- die Design-Prüfung: keine rohe Farbe, Dauer oder Schriftgröße außerhalb der Skala und
+  kein `aria-label` außerhalb des Katalogs;
+- die Abweichung vom Design des Stack.
+
+Jede Komponente steht in jedem Status und in ihren Zuständen Laden, Leer und Fehler auf
+einer Seite: das Portal mit `?gallery` öffnen (`&theme=light` oder `dark`).
+`just portal-check` prüft sie mit axe in hell und dunkel, jeweils mit normalem und
+erhöhtem Kontrast.
 
 `just portal-check` führt jeden Ablauf in Chromium gegen die Sandbox mit Playwright aus:
 ein virtueller Authenticator als Telefon des Kunden, die Content-Security-Policy der

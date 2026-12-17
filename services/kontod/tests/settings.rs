@@ -70,7 +70,10 @@ async fn a_holder_grants_a_mandate_and_the_next_bill_debits_it() {
 
     let (status, before, _) = web(&app, "GET", &settings_path(), Some(&cookie), None, None).await;
     assert_eq!(status, StatusCode::OK, "{before}");
-    assert_eq!(before["payment"], json!({ "method": "transfer" }));
+    assert_eq!(
+        before["payment"],
+        json!({ "method": "transfer", "ended": null })
+    );
     assert_eq!(before["direct_debit_offered"], true);
     assert_eq!(before["next_mandate"], "VK-1000123-01");
     let text = before["mandate_text"].as_str().unwrap();
@@ -171,8 +174,17 @@ async fn a_new_iban_or_transfer_ends_the_mandate_and_a_sealed_bill_keeps_its_own
     assert_eq!(bill["matches"], true);
 
     // Transfer: no mandate; the next bill asks for a transfer.
-    let (_, transfer) = put(&app, &cookie, "payment", &json!({ "method": "transfer" })).await;
-    assert_eq!(transfer["payment"], json!({ "method": "transfer" }));
+    let (_, transfer) = put(
+        &app,
+        &cookie,
+        "payment",
+        &json!({ "method": "transfer", "ended": null }),
+    )
+    .await;
+    assert_eq!(
+        transfer["payment"],
+        json!({ "method": "transfer", "ended": null })
+    );
     assert_eq!(store.ended_mandates(A, ACCOUNT).await.unwrap().len(), 2);
 }
 
@@ -248,7 +260,10 @@ async fn an_invalid_or_unagreed_mandate_is_refused_and_nothing_changes() {
         assert_eq!(kind(&refused), expected, "{body}");
     }
     let (_, settings, _) = web(&app, "GET", &settings_path(), Some(&cookie), None, None).await;
-    assert_eq!(settings["payment"], json!({ "method": "transfer" }));
+    assert_eq!(
+        settings["payment"],
+        json!({ "method": "transfer", "ended": null })
+    );
     assert_eq!(
         settings["next_mandate"], "VK-1000123-01",
         "no reference was used up"

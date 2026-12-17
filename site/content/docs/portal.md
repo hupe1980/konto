@@ -10,8 +10,8 @@ topic = "Embed and integrate"
 The Kundenportal answers a customer's questions in the order they ask them: what is open
 and by when, with which company and how it is paid; what changed against the last bill;
 what happened on the account. A holder also shares the account, grants a SEPA mandate and
-chooses e-mail or post. It is a React 19 application, styled with Tailwind 4 on mako's
-design tokens, as the other open-utility-stack screens are. You can see its bill on the
+chooses e-mail or post. It is a React 19 application, styled with Tailwind 4 on the
+Open Utility Stack's design, as the other open-utility-stack screens are. You can see its bill on the
 [start page](@/_index.md) and all of it in the sandbox (`just portal`).
 
 ## Run it
@@ -63,10 +63,10 @@ script can read. With `#token=…&account=…` it reads one account with a token
 |---|---|
 | Anmelden | „Weiter mit {Login}“ first where the operator's login is configured, then „Mit Passkey anmelden“; with an invitation code or an `#invitation=` link (which leaves the address bar at once) it connects the login or sets up a passkey; a refused or cancelled return shows its German message |
 | Ihre Konten | every account at every company, grouped by company: what is open, when, how it is paid; adds another company's invitation ([several companies](@/docs/several-creditors.md)) |
-| Ihr Konto | what is open, the last bill, „Was hat sich geändert?“ and the Verlauf; a bill in the Verlauf opens beside it |
+| Ihr Konto | what is open, led by a note when there is one (a confirmed debit's day and masked IBAN; a returned debit, critical, with the transfer that settles it), the last bill, „Was hat sich geändert?“ and the Verlauf; a bill in the Verlauf opens beside it |
 | Rechnung, Gutschrift | amount and due date first, „Rechnung nachrechnen“ in the browser, PDF and e-invoice, sections and totals with every instalment deducted; a Gutschrift from the generator's side |
 | Herleitung | on a line with [evidence](@/docs/evidence.md): the rule, the days as a calendar, a day's quarter hours with what they were computed from; a correction before and now |
-| Bezahlen, Rechnungen erhalten | for the holder: a SEPA mandate under its text, or transfer; e-mail with consent, or post ([payment and delivery](@/docs/self-service.md)) |
+| Bezahlen, Rechnungen erhalten | for the holder: a SEPA mandate under its text, or transfer, and why a bank return ended the mandate ([returns](@/docs/bank.md#returns)); e-mail with consent, or post ([payment and delivery](@/docs/self-service.md)) |
 | Zugang teilen | for the holder: share read-only until a date, see who has access, revoke ([sign-in](@/docs/sign-in.md)) |
 
 A browser without passkeys sees a German note instead of a button that cannot work, and
@@ -75,11 +75,13 @@ are in Chrome 129, Safari 18 and Firefox 119 and later.
 
 ## Theme
 
-Colours, surfaces, status, focus and motion are mako's tokens
-(`web/src/design/mako-tokens.css`, copied verbatim; `npm run drift` reports when mako's
-change). Every colour is a `light-dark()` pair, so the portal follows the system's
-appearance, and more contrast and reduced motion are honoured. konto adds a customer's
-reading size in `web/src/design/tokens.css`. Your brand is the one accent:
+Colours, surfaces, status, focus, icons and motion are the stack's design
+(`web/src/design/stack.css` and `Icon.tsx`, copied verbatim with their stamp; `npm run
+drift` reports when the stack's change). Every colour is a `light-dark()` pair, so the
+portal follows the system's appearance, and more contrast and reduced motion are honoured.
+A status is always a word, an icon and a tint, never colour alone, and every accessible
+name comes from one catalogue (`web/src/words.ts`). konto adds a customer's reading size
+and the money sizes in `web/src/design/tokens.css`. Your brand is the one accent:
 
 ```css
 :root { --accent: light-dark(#c4161c, #ff8a82); }
@@ -95,8 +97,14 @@ reading size in `web/src/design/tokens.css`. Your brand is the one accent:
 - Vitest with Testing Library: money and dates, markup shown as text, the account list, the
   Herleitung;
 - the build and its budget: the portal's JavaScript and CSS under 96 KB gzipped (about
-  83 KB, most of it React);
-- the drift from mako's tokens.
+  85 KB, most of it React);
+- the design lint: no raw colour, duration or off-scale font size, and no `aria-label`
+  outside the catalogue;
+- the drift from the stack's design.
+
+Every component, in every status and in its loading, empty and error states, is on one
+page: open the portal with `?gallery` (`&theme=light` or `dark`). `just portal-check` runs
+axe on it in light and dark, each with normal and more contrast.
 
 `just portal-check` runs every flow in Chromium against the sandbox with Playwright: a
 virtual authenticator as the customer's phone, the sandbox's Content-Security-Policy, axe

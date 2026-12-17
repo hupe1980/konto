@@ -5,8 +5,9 @@
 // and revokes, signs out and in, grants a mandate, confirms with the passkey again, adds the
 // second company and opens its bill; every server text stays text. Then a customer with the
 // sandbox's demo login: unlinked, connected with a code, a change confirmed by a fresh
-// login, signed out through the provider. No console error, no axe violation. Last, the
-// landing page's bill demo with its forged line.
+// login, signed out through the provider. No console error, no axe violation. Then the design
+// gallery in light, dark and more contrast, and last the landing page's bill demo with its
+// forged line.
 //
 //   just portal-check                     (builds, starts the sandbox, runs this, stops it)
 //   node e2e/portal.ts http://localhost:8080 <invitation> <second company's code>
@@ -24,8 +25,12 @@ const portal = `${base}/portal/`;
 const browser = await chromium.launch({ headless: !process.env.KONTO_HEADED });
 const errors: string[] = [];
 
+// The page a failure happened on, so the report says what the browser showed.
+let current: Page | undefined;
+
 async function open(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
+  current = page;
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("response", (r) => r.status() === 404 && errors.push(`404 ${r.url()}`));
@@ -59,7 +64,7 @@ try {
   );
   await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
   await page.getByText("Nachgerechnet in Ihrem Browser.").waitFor();
-  assert.match(await page.locator("[aria-live=polite]").innerText(), /^✓ /);
+  await page.locator("[aria-live=polite] [data-status=done]").waitFor();
   await accessible(page, "the read-only account");
 
   // ── A member of the energy community: every quarter hour behind its bill. ──
@@ -146,7 +151,7 @@ try {
   await panel.getByText("Nachgerechnet in Ihrem Browser.").waitFor();
   assert.match(
     await panel.innerText(),
-    /^✓ 321,405423 kWh neu berechnet zu 0,318 statt bisher 0,312\s€\/kWh: Zeitraum lückenlos, Summe stimmt\./,
+    /^321,405423 kWh neu berechnet zu 0,318 statt bisher 0,312\s€\/kWh: Zeitraum lückenlos, Summe stimmt\./,
   );
   await accessible(page, "a reversal and its new rating");
 
@@ -369,6 +374,20 @@ try {
   await page.getByRole("button", { name: "Weiter mit Demo-Login" }).waitFor();
   await viaLogin.close();
 
+  // ── The design gallery: every part in every state, light and dark, with more contrast. ──
+  // Reduced motion settles every colour at once: axe measures a theme, not a transition
+  // between two.
+  const designer = await browser.newContext({ reducedMotion: "reduce" });
+  page = await open(designer);
+  for (const theme of ["light", "dark"])
+    for (const contrast of ["no-preference", "more"] as const) {
+      await page.emulateMedia({ contrast });
+      await page.goto(`${portal}?gallery&theme=${theme}`);
+      await page.getByRole("heading", { level: 1, name: "Galerie des Kundenportals" }).waitFor();
+      await accessible(page, `the gallery, ${theme}, contrast ${contrast}`);
+    }
+  await designer.close();
+
   // ── The landing page's bill: change one amount and the recompute finds it. ──
   const visitor = await browser.newContext();
   page = await open(visitor);
@@ -389,7 +408,7 @@ try {
   await page.getByRole("button", { name: "Change one amount" }).click();
   await page.getByRole("button", { name: "Rechnung nachrechnen" }).click();
   await page.getByText("Nachgerechnet in Ihrem Browser.").waitFor();
-  assert.match(await page.locator("[aria-live=polite]").innerText(), /^✗ /);
+  await page.locator("[aria-live=polite] [data-status=critical]").waitFor();
   await accessible(page, "the bill demo");
   await visitor.close();
 
@@ -398,8 +417,17 @@ try {
   const real = errors.filter((e) => !/status of (401|403)/.test(e));
   assert.deepEqual(real, [], "no console error, so no CSP violation either");
   process.stdout.write(
-    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, a community bill down to the quarter hour, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, demo, axe\n",
+    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, a community bill down to the quarter hour, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, the design gallery in light, dark and more contrast, demo, axe\n",
   );
+} catch (error) {
+  const shown = await current
+    // biome-ignore lint/performance/useDomNodeTextContent: what was rendered, not the DOM's text
+    ?.evaluate(() => [location.href, document.body.innerText.slice(0, 2000)])
+    .catch(() => ["(page closed)", ""]);
+  process.stderr.write(
+    `\n❌ ${shown?.[0] ?? "no page"}\n${shown?.[1] ?? ""}\nconsole: ${JSON.stringify(errors)}\n\n`,
+  );
+  throw error;
 } finally {
   await browser.close();
 }

@@ -5,7 +5,8 @@ import { messageOf } from "./api.ts";
 import { abs, formatQuantity, prose, unitLabel } from "./format.ts";
 import type { Verdict } from "./recompute.ts";
 import type { Day, Explanation } from "./types.ts";
-import { Failure, Loading } from "./ui.tsx";
+import { Failure, Loading, Note } from "./ui.tsx";
+import { words } from "./words.ts";
 
 /** A line's verdict with its days; `null` where no module could run. */
 export type Explained = (Verdict & { explanation?: Explanation }) | null;
@@ -29,7 +30,7 @@ export function Evidence({ load }: { load: () => Promise<Explained> }) {
   if (state.state === "busy") return <Loading>Einzelwerte werden nachgerechnet …</Loading>;
   if (state.state === "failed") return <Failure>{state.why}</Failure>;
   if (!state.line) return <Failure>Ihr Browser kann die Einzelwerte nicht nachrechnen.</Failure>;
-  if (!state.line.explanation) return <Failure>✗ {prose(state.line.message)}</Failure>;
+  if (!state.line.explanation) return <Failure>{prose(state.line.message)}</Failure>;
   return <Trace trace={state.line.explanation} />;
 }
 
@@ -42,11 +43,10 @@ function Trace({ trace }: { trace: Explanation }) {
     <div className="@container rounded-control bg-fill p-3 sm:p-4">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <p>
-          <span className="text-done">
-            <strong>✓ </strong>
-            {prose(trace.message)}
-          </span>{" "}
-          <span className="text-text-2">Nachgerechnet in Ihrem Browser.</span>
+          <Note tone="done">
+            {prose(trace.message)}{" "}
+            <span className="text-text-2">Nachgerechnet in Ihrem Browser.</span>
+          </Note>
         </p>
         {trace.rule && (
           <p>
@@ -127,7 +127,7 @@ function Calendar({
                 value={date}
                 checked={date === picked}
                 onChange={() => onPick(date)}
-                aria-label={`${day.label}: ${formatQuantity(day.quantity)} ${unit}`}
+                aria-label={words.dayTotal(day.label, formatQuantity(day.quantity), unit)}
                 className="absolute inset-0 size-full cursor-pointer opacity-0"
               />
               <span aria-hidden="true" className="text-text-2">
@@ -150,7 +150,7 @@ function Calendar({
 /** One day's intervals: the value, what it was computed from, and before a correction. */
 function Intervals({ trace, day }: { trace: Explanation; day: Day }) {
   const unit = unitLabel(trace.unit);
-  const title = `${day.label}: ${formatQuantity(day.quantity)} ${unit}`;
+  const title = words.dayTotal(day.label, formatQuantity(day.quantity), unit);
   const most = Math.max(...day.intervals.map((i) => Number(abs(i.value)))) || 1;
   const places = (column: (string | undefined)[]) =>
     Math.max(...column.map((v) => v?.split(".")[1]?.length ?? 0));
@@ -176,7 +176,7 @@ function Intervals({ trace, day }: { trace: Explanation; day: Day }) {
         aria-label={title}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard must reach what scrolls
         tabIndex={0}
-        className="focus-ring relative max-h-80 overflow-auto rounded-control border border-separator bg-surface"
+        className="relative max-h-80 overflow-auto rounded-control border border-separator bg-surface"
       >
         <table className="w-full border-separate border-spacing-0 text-left text-sm">
           <caption className="sr-only">Einzelwerte {title}</caption>

@@ -23,6 +23,7 @@ something is missing or invalid.
 | `KONTO_CREDITORS` | JSON map from creditor to its invoicing profile, as invoices show it |
 | `KONTO_BIND` | listen address, default `127.0.0.1:8080` |
 | `KONTO_YEARS` | the years new books cover, default `2026-2030` |
+| `KONTO_PRENOTIFICATION_DAYS` | how many days before the collection day a bill must have been issued for a [direct debit run](@/docs/bank.md#direct-debit-runs) to collect it, 1 to 60, default 14 |
 | `KONTO_SIGNIN_ORIGIN` | the origin customers sign in at, `https://…` (`http://localhost` for development); customer sign-in is off without it |
 | `KONTO_SIGNIN_NAME` | the name the passkey dialog shows, default „Kundenkonto“ |
 | `KONTO_SIGNIN_CREDITORS` | the creditors whose customers sign in there, comma-separated; required with several creditors (see [several companies](@/docs/several-creditors.md)) |
@@ -30,10 +31,14 @@ something is missing or invalid.
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | konto's confidential client at the provider; required with the issuer |
 | `KONTO_SIGNIN_OIDC_NAME` | what the portal calls the login, default „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | where kontod is reached, such as `https://konto.example`: the `source` of its [events](@/docs/subscribe.md), and where engines confirm an erasure; required with subscribers |
+| `KONTO_SECURITY_CONTACT` | where a vulnerability in this deployment is reported, comma-separated `https:`, `mailto:` or `tel:` addresses, in order of preference; default konto's maintainers |
+| `KONTO_SECURITY_POLICY` | an `https:` address of the operator's disclosure policy; needs `KONTO_SECURITY_CONTACT` |
 | `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `source` an https URL or a URN, `keys` one or two `whsec_` keys of 24 to 64 bytes |
 | `KONTO_SUBSCRIBERS` | JSON list of where kontod [pushes its events](@/docs/subscribe.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http only to this machine) |
 | `KONTO_LEDGER` | JSON map from creditor to where its bookings land in the [general ledger](@/docs/general-ledger.md#map-the-accounts): `{receivables, transit, revenue, expense, vat, accounts_compute_no_tax, datev?}`, `datev` turning on the [DATEV batches](@/docs/general-ledger.md#datev); the general ledger is off without it |
 | `KONTO_OPS_BIND` | the operations listener, default `127.0.0.1:9090` |
+| `RUST_LOG` | which logs are written to stderr, default `info` (e.g. `kontod=debug,warn`) |
+| `LOG_FORMAT` | `text` (default) or `json`, one object per line for a log collector |
 | `KONTO_PORTAL` | the directory of the built [Kundenportal](@/docs/portal.md#serve-it); kontod then serves it at `/portal/` |
 | `KONTO_ENVIRONMENT`, `KONTO_CLOCK` | [development mode and its clock](@/docs/demo.md#the-clock); leave both unset in production |
 
@@ -68,6 +73,8 @@ log). `GET /metrics` is OpenMetrics text:
 No label names a customer, an account or a person. `kontod healthcheck` asks `/readyz` and
 exits with 0 when it is ready, for a container without a shell. `GET /health` on the API
 answers while the process runs, for a load balancer.
+
+`GET /.well-known/security.txt` says, without a token, where to report a vulnerability [RFC 9116]: the contacts of `KONTO_SECURITY_CONTACT`, or konto's maintainers, with an `Expires` a year after the request and, with `KONTO_PUBLIC_URL`, its canonical address.
 
 ## Tokens and roles
 

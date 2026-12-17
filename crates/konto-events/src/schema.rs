@@ -3,8 +3,8 @@
 use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 
 use crate::payload::{
-    Booked, Bound, Confirmed, Decided, Delivered, Executed, Lifted, MandateChanged, Returned,
-    Revoked,
+    Booked, Bound, Confirmed, DebitConfirmed, DebitReturned, Decided, Delivered, Executed, Lifted,
+    MandateChanged, Returned, Revoked,
 };
 use crate::{EventType, find};
 
@@ -33,6 +33,8 @@ pub fn schema(name: &str) -> Option<Schema> {
         "de.konto.payout.confirmed" => of::<Confirmed>(kind),
         "de.konto.payout.executed" => of::<Executed>(kind),
         "de.konto.payout.returned" => of::<Returned>(kind),
+        "de.konto.debit.confirmed" => of::<DebitConfirmed>(kind),
+        "de.konto.debit.returned" => of::<DebitReturned>(kind),
         _ => return None,
     })
 }

@@ -66,6 +66,35 @@ pub struct Claim {
     pub due: Date,
     /// Where it stands.
     pub state: ClaimState,
+    /// The direct debit whose return reopened it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<ReturnedDebit>,
+}
+
+/// A direct debit the bank rejected or returned, as dunning names it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReturnedDebit {
+    /// The debit's id.
+    pub debit: String,
+    /// The bank's reason code, such as `AM04`.
+    pub code: String,
+    /// The day of the return.
+    #[serde(with = "day")]
+    pub on: Date,
+}
+
+impl ReturnedDebit {
+    /// „Lastschrift DD… am 04.01.2027 zurückgegeben: Deckung unzureichend (AM04).“
+    #[must_use]
+    pub fn text_de(&self) -> String {
+        format!(
+            "Lastschrift {} am {} zurückgegeben: {}.",
+            self.debit,
+            konto_core::format_date_de(self.on),
+            konto_core::reason_label(&self.code)
+        )
+    }
 }
 
 /// The dunning letters sent for a contract: the latest of each.

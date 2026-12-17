@@ -34,7 +34,10 @@ jobs:
           version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "konto") | .version')"
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, workspace $version"; exit 1; }
       - run: cargo test --workspace --all-features --locked
-      - run: cargo package --locked $CRATES   # each builds from its package alone
+      - name: Each crate builds from its package alone
+        run: |
+          # shellcheck disable=SC2086 # CRATES is a list of `-p <crate>` arguments
+          cargo package --locked $CRATES
 
   crates:
     name: Publish to crates.io

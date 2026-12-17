@@ -178,8 +178,25 @@ pub mod payout {
     );
 }
 
+/// `de.konto.debit.*`
+pub mod debit {
+    use crate::EventType;
+    #[cfg(feature = "serde")]
+    pub use crate::payload::{DebitConfirmed as Confirmed, DebitReturned as Returned};
+    /// A reviewed direct debit run was confirmed and its collection file written.
+    pub const CONFIRMED: EventType = own!(
+        "de.konto.debit.confirmed",
+        "A reviewed direct debit run was confirmed and its collection file written."
+    );
+    /// The bank returned a direct debit; its items are open again.
+    pub const RETURNED: EventType = own!(
+        "de.konto.debit.returned",
+        "The bank returned a direct debit; its items are open again."
+    );
+}
+
 /// Every own type, in catalogue order.
-pub const ALL: [&EventType; 10] = [
+pub const ALL: [&EventType; 12] = [
     &payment::BOOKED,
     &bill::DELIVERED,
     &suspension::DECIDED,
@@ -190,6 +207,8 @@ pub const ALL: [&EventType; 10] = [
     &payout::CONFIRMED,
     &payout::EXECUTED,
     &payout::RETURNED,
+    &debit::CONFIRMED,
+    &debit::RETURNED,
 ];
 
 /// The own type named `name`.

@@ -25,7 +25,7 @@ use konto_service::outbox::Outgoing;
 pub const MAX_EXTENSIONS: usize = 4_096;
 
 fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 

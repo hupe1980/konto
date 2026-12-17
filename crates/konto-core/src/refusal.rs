@@ -166,11 +166,23 @@ pub enum RefusalKind {
     HandoverSettled,
     /// DATEV would not import the booking batch.
     DatevRefused,
+    /// A bank file of an account that is not the creditor's.
+    StatementForeign,
+    /// A bank statement whose entries do not add up to its balances, or a line without amount or direction.
+    StatementUnbalanced,
+    /// A bank file whose message id was imported before with other content.
+    BankFileChanged,
+    /// A collection day that is no TARGET2 business day, or outside the presentation window.
+    NotATargetDay,
+    /// An import whose items do not add up to an account's balance, or whose balances miss the total.
+    ImportUnbalanced,
+    /// An import of an account that already holds items, or of an import id used with other content.
+    ImportConflict,
 }
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 77] = [
+    pub const ALL: [Self; 83] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -248,6 +260,12 @@ impl RefusalKind {
         Self::LedgerUnmapped,
         Self::HandoverSettled,
         Self::DatevRefused,
+        Self::StatementForeign,
+        Self::StatementUnbalanced,
+        Self::BankFileChanged,
+        Self::NotATargetDay,
+        Self::ImportUnbalanced,
+        Self::ImportConflict,
     ];
 
     /// The stable code, as serialised.
@@ -331,6 +349,12 @@ impl RefusalKind {
             Self::LedgerUnmapped => "ledger_unmapped",
             Self::HandoverSettled => "handover_settled",
             Self::DatevRefused => "datev_refused",
+            Self::StatementForeign => "statement_foreign",
+            Self::StatementUnbalanced => "statement_unbalanced",
+            Self::BankFileChanged => "bank_file_changed",
+            Self::NotATargetDay => "not_a_target_day",
+            Self::ImportUnbalanced => "import_unbalanced",
+            Self::ImportConflict => "import_conflict",
         }
     }
 
@@ -501,6 +525,24 @@ impl RefusalKind {
             }
             Self::DatevRefused => {
                 "Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen."
+            }
+            Self::StatementForeign => {
+                "Nur Auszüge und Meldungen des eigenen Kontos (IBAN aus der Konfiguration) hochladen."
+            }
+            Self::StatementUnbalanced => {
+                "Die Datei unverändert erneut bei der Bank abrufen; sie ist unvollständig oder verändert."
+            }
+            Self::BankFileChanged => {
+                "Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank."
+            }
+            Self::NotATargetDay => {
+                "Einen TARGET2-Geschäftstag wählen, frühestens den nächsten und höchstens 14 Tage im Voraus."
+            }
+            Self::ImportUnbalanced => {
+                "Die genannten Konten im Altsystem abstimmen und die Übernahme vollständig erneut senden."
+            }
+            Self::ImportConflict => {
+                "Konten mit Buchungen nicht erneut übernehmen; für eine neue Übernahme eine neue Kennung wählen."
             }
         }
     }

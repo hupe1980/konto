@@ -33,7 +33,9 @@
 
 pub mod access;
 pub mod auth;
+pub mod bank;
 pub mod config;
+pub mod debits;
 mod dev;
 mod emit;
 pub mod erasure;
@@ -41,6 +43,7 @@ pub mod events;
 pub mod evidence;
 pub mod feed;
 pub mod idempotency;
+pub mod import;
 pub mod ledger;
 pub mod oidc;
 pub mod operations;
@@ -72,6 +75,7 @@ pub const MAX_BODY: usize = 16 * 1024 * 1024;
 pub fn app(state: AppState) -> Router {
     let mut router = Router::new()
         .route("/health", get(routes::health))
+        .route("/.well-known/security.txt", get(routes::security_txt))
         .route("/openapi.json", get(routes::openapi))
         .route("/v1/bills/preview", post(routes::bill_preview))
         .route("/v1/charges", post(routes::deliver_charges))
@@ -184,6 +188,15 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/payouts/{id}/outcome", post(payouts::outcome))
         .route("/v1/payout-runs/{run}", get(payouts::run))
         .route("/v1/payout-runs/{run}/pain.001", get(payouts::file))
+        .route("/v1/bank/files", post(bank::upload))
+        .route("/v1/bank/lines", get(bank::lines))
+        .route("/v1/bank/lines/{id}/assign", post(bank::assign))
+        .route("/v1/bank/lines/{id}/dismiss", post(bank::dismiss))
+        .route("/v1/debits/review", post(debits::review))
+        .route("/v1/debits", get(debits::list).post(debits::confirm))
+        .route("/v1/debits/{id}/return", post(debits::returned))
+        .route("/v1/debit-runs/{run}", get(debits::run))
+        .route("/v1/debit-runs/{run}/pain.008", get(debits::file))
         .route("/v1/ledger/handovers", get(ledger::list).post(ledger::cut))
         .route("/v1/ledger/handovers/{number}", get(ledger::read))
         .route(
@@ -195,6 +208,7 @@ pub fn app(state: AppState) -> Router {
             get(ledger::datev),
         )
         .route("/v1/ledger/months/{month}", get(ledger::read_month))
+        .route("/v1/ledger/imports", post(import::import))
         .route("/v1/feed", get(feed::feed))
         .route("/v1/subscriptions", get(feed::subscriptions))
         .route("/v1/event-types", get(feed::event_types))
@@ -210,4 +224,29 @@ pub fn app(state: AppState) -> Router {
         router = router.merge(portal::router(dir.clone()));
     }
     router.with_state(state)
+}
+
+/// Logs to stderr: `RUST_LOG` filters (default `info`), `LOG_FORMAT` is `text` (default) or
+/// `json`, one object per line for a log collector.
+///
+/// # Errors
+///
+/// A German sentence naming the variable that is not understood.
+pub fn logging(filter: Option<&str>, format: Option<&str>) -> Result<(), String> {
+    let filter = tracing_subscriber::EnvFilter::try_new(filter.unwrap_or("info"))
+        .map_err(|e| format!("RUST_LOG ist ungültig: {e}"))?;
+    let builder = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
+    match format.unwrap_or("text") {
+        "text" | "" => builder.with_target(false).init(),
+        "json" => builder.json().flatten_event(true).init(),
+        other => {
+            return Err(format!(
+                "LOG_FORMAT ist „{other}“; erlaubt sind text und json."
+            ));
+        }
+    }
+    Ok(())
 }

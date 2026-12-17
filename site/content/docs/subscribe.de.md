@@ -25,6 +25,7 @@ pusht sie.
 | `de.konto.suspension.lifted` | Betreiber, Engine | eine Sperrung wurde aufgehoben, durch Zahlung oder weil ihre Lieferstelle das Konto verlassen hat |
 | `de.konto.site.bound`, `de.konto.site.revoked` | Betreiber, Engine | eine Lieferstelle des Engine-Vertrags kam zu einem Konto hinzu oder verließ es |
 | `de.konto.payout.confirmed`, `.executed`, `.returned` | Betreiber | ein Auszahlungslauf wurde bestätigt; die Bank hat eine Überweisung ausgeführt oder zurückgegeben |
+| `de.konto.debit.confirmed`, `.returned` | Betreiber | ein Lastschriftlauf wurde bestätigt; die Bank hat eine Lastschrift abgelehnt oder zurückgegeben, mit ihrem Rückgabegrund |
 | `de.konto.account.erased` | Betreiber, jede Engine, die eine Lieferstelle hielt | die personenbezogenen Daten eines Kontos wurden gelöscht; `data` ist das `erasure@1`-Dokument |
 
 `GET /v1/event-types` listet sie mit ihrem `dataschema`. kontos eigene Typen tragen IDs,

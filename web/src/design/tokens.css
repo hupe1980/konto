@@ -1,10 +1,11 @@
 /*
- * konto's additions to mako's tokens. mako's Desk is an operator's work surface at 13 px;
+ * konto's additions to the stack's tokens, which it never redefines. A desk reads at 13 px;
  * a customer reads their bill at 16 px, so the portal sets its own body size and two money
- * sizes. Colours, surfaces, status, focus and motion are mako's, unchanged. An operator's
- * brand is the one accent: set `--accent` (a light-dark() pair) after this file.
+ * sizes. An operator's brand is the one accent: set `--accent` (a light-dark() pair) after
+ * this file.
  */
-@import "./mako-tokens.css";
+@import "tailwindcss";
+@import "./stack.css";
 
 @theme inline {
   --text-amount: 32px;
@@ -13,17 +14,20 @@
   --text-figure: 22px;
   --text-figure--line-height: 28px;
   --text-figure--font-weight: 600;
+  /* A hover fades on the stack's fade, so reduced motion stills every transition at once. */
+  --default-transition-duration: var(--dur-fade);
+  --default-transition-timing-function: var(--ease-out);
 }
 
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
   body {
     font-size: 16px;
     line-height: 24px;
-  }
-  h1,
-  h2,
-  h3,
-  h4 {
-    text-wrap: balance;
+    font-variant-numeric: tabular-nums;
   }
 }

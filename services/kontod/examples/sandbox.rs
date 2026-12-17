@@ -122,6 +122,10 @@ async fn seal_fibre(api: &Router) {
 #[expect(clippy::disallowed_methods, reason = "a program reads its environment")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    kontod::logging(
+        std::env::var("RUST_LOG").ok().as_deref(),
+        std::env::var("LOG_FORMAT").ok().as_deref(),
+    )?;
     let port = match std::env::var("KONTO_SANDBOX_PORT") {
         Ok(port) => port.parse()?,
         Err(_) => 8080,

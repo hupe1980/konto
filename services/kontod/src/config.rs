@@ -194,6 +194,8 @@ pub struct Config {
     /// `KONTO_PUBLIC_URL`: where the contract engines reach kontod, such as
     /// `https://konto.example`; erasures then name where engines confirm.
     pub public_url: Option<String>,
+    /// `KONTO_SECURITY_CONTACT` and `KONTO_SECURITY_POLICY`: what `security.txt` names.
+    pub security: SecurityTxt,
     /// `KONTO_SENDERS`: the engines whose signed events the inbox accepts.
     pub senders: Vec<Sender>,
     /// `KONTO_SUBSCRIBERS`: where konto posts its events.
@@ -201,6 +203,10 @@ pub struct Config {
     /// `KONTO_LEDGER`: per creditor, where its bookings land in the general ledger. Only the
     /// operator sets it; no route changes it, so no token can redirect bookings.
     pub ledgers: BTreeMap<CreditorId, Mapping>,
+    /// `KONTO_PRENOTIFICATION_DAYS`, 1 to 60, default 14: how many calendar days before the
+    /// collection day the bill, which is the pre-notification, must have been issued. The
+    /// SEPA Core rulebook asks for 14 unless creditor and debtor agreed otherwise.
+    pub prenotification: u8,
     /// `KONTO_OPS_BIND`, default `127.0.0.1:9090`: `/livez`, `/readyz` and `/metrics`.
     pub ops_bind: String,
     /// `KONTO_PORTAL`: the directory of the built Kundenportal, served at `/portal/`.
@@ -257,6 +263,63 @@ fn portal(dir: &str) -> Result<std::path::PathBuf, ConfigError> {
         Err(ConfigError(
             "In KONTO_PORTAL liegt kein gebautes Kundenportal (index.html fehlt).".into(),
         ))
+    }
+}
+
+/// Where a vulnerability in this deployment is reported [RFC 9116 § 2.5.3, § 2.5.7].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecurityTxt {
+    /// The `Contact` lines, in order of preference.
+    pub contact: Vec<String>,
+    /// The `Policy` line.
+    pub policy: Option<String>,
+}
+
+impl Default for SecurityTxt {
+    /// konto's maintainers, for a deployment whose operator names no team of its own.
+    fn default() -> Self {
+        Self {
+            contact: vec!["https://github.com/hupe1980/konto/security/advisories/new".into()],
+            policy: Some("https://hupe1980.github.io/konto/docs/security/".into()),
+        }
+    }
+}
+
+impl SecurityTxt {
+    fn from_vars(contact: Option<&str>, policy: Option<&str>) -> Result<Self, ConfigError> {
+        // A web URI must use https [RFC 9116 § 2.5.3].
+        let web = |uri: &str| uri.starts_with("https://") && uri.len() > "https://".len();
+        let Some(contact) = contact else {
+            return match policy {
+                None => Ok(Self::default()),
+                Some(_) => Err(ConfigError(
+                    "KONTO_SECURITY_POLICY braucht KONTO_SECURITY_CONTACT.".into(),
+                )),
+            };
+        };
+        let contact: Vec<String> = contact
+            .split(',')
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if contact.is_empty()
+            || !contact
+                .iter()
+                .all(|c| web(c) || c.starts_with("mailto:") || c.starts_with("tel:"))
+        {
+            return Err(ConfigError(
+                "KONTO_SECURITY_CONTACT nennt durch Kommas getrennt https://-, mailto:- oder tel:-Adressen."
+                    .into(),
+            ));
+        }
+        let policy = policy.map(str::trim).map(str::to_owned);
+        if policy.as_deref().is_some_and(|p| !web(p)) {
+            return Err(ConfigError(
+                "KONTO_SECURITY_POLICY muss eine https://-Adresse sein.".into(),
+            ));
+        }
+        Ok(Self { contact, policy })
     }
 }
 
@@ -445,6 +508,7 @@ impl fmt::Debug for Config {
             .field("bind", &self.bind)
             .field("tokens", &self.tokens.len())
             .field("years", &self.years)
+            .field("prenotification", &self.prenotification)
             .field("sellers", &self.sellers.len())
             .field("signin", &self.signin.as_ref().map(|s| s.origin.as_str()))
             .field("oidc", &self.signin.as_ref().and_then(|s| s.oidc.as_ref()))
@@ -543,15 +607,30 @@ impl Config {
                     .into(),
             ));
         }
+        let security =
+            SecurityTxt::from_vars(get("KONTO_SECURITY_CONTACT"), get("KONTO_SECURITY_POLICY"))?;
+        let prenotification = match get("KONTO_PRENOTIFICATION_DAYS") {
+            None => 14,
+            Some(text) => match text.trim().parse::<u8>() {
+                Ok(days @ 1..=60) => days,
+                _ => {
+                    return Err(ConfigError(
+                        "KONTO_PRENOTIFICATION_DAYS muss eine Zahl von 1 bis 60 sein.".into(),
+                    ));
+                }
+            },
+        };
         Ok(Self {
             database_url,
             bind,
+            prenotification,
             review_key,
             tokens,
             years,
             sellers,
             signin,
             public_url,
+            security,
             senders,
             subscribers,
             ledgers,
@@ -852,6 +931,56 @@ mod tests {
                 .unwrap_err()
                 .0
                 .contains("KONTO_PUBLIC_URL")
+        );
+    }
+
+    #[test]
+    fn the_operator_names_its_own_security_contact() {
+        let mut v = vars(&"ab".repeat(32), TOKENS);
+        assert_eq!(
+            Config::from_vars(&v).unwrap().security,
+            SecurityTxt::default()
+        );
+        v.insert(
+            "KONTO_SECURITY_CONTACT".into(),
+            "mailto:security@stadtwerk.example, https://stadtwerk.example/sicherheit".into(),
+        );
+        let security = Config::from_vars(&v).unwrap().security;
+        assert_eq!(security.contact.len(), 2);
+        assert_eq!(security.policy, None);
+        for bad in [
+            "http://stadtwerk.example",
+            "security@stadtwerk.example",
+            " , ",
+        ] {
+            v.insert("KONTO_SECURITY_CONTACT".into(), bad.into());
+            let error = Config::from_vars(&v).unwrap_err();
+            assert!(
+                error.0.starts_with("KONTO_SECURITY_CONTACT"),
+                "{bad}: {error}"
+            );
+        }
+        v.insert("KONTO_SECURITY_CONTACT".into(), "tel:+49301234567".into());
+        v.insert(
+            "KONTO_SECURITY_POLICY".into(),
+            "http://stadtwerk.example".into(),
+        );
+        assert!(
+            Config::from_vars(&v)
+                .unwrap_err()
+                .0
+                .starts_with("KONTO_SECURITY_POLICY")
+        );
+        v.remove("KONTO_SECURITY_CONTACT");
+        v.insert(
+            "KONTO_SECURITY_POLICY".into(),
+            "https://stadtwerk.example/p".into(),
+        );
+        assert!(
+            Config::from_vars(&v)
+                .unwrap_err()
+                .0
+                .contains("KONTO_SECURITY_CONTACT")
         );
     }
 

@@ -32,7 +32,7 @@ use crate::store::{PayoutAccount, PayoutRow, RunRow};
 const MAX_NAME: usize = 70;
 
 fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 
@@ -423,7 +423,7 @@ fn transfer_file(
         .add_group(group)
         .build()
         .map_err(|e| {
-            eprintln!("kontod: pain.001: {e}");
+            tracing::error!("pain.001: {e}");
             Problem::Internal
         })
 }
@@ -682,6 +682,88 @@ pub(crate) enum Outcome {
     Returned,
 }
 
+/// Book a returned transfer back as an open credit, with the bank line that reported it,
+/// if any.
+pub(crate) async fn book_return(
+    state: &AppState,
+    caller: &Caller,
+    payout: &PayoutRow,
+    on: Date,
+    reason: Option<String>,
+    line: Option<crate::store::LineRow>,
+) -> Result<(), Problem> {
+    let creditor = caller.creditor.as_str();
+    let account = AccountId::new(payout.account.clone())?;
+    let amount: Decimal = payout.amount.parse().map_err(|_| Problem::Internal)?;
+    let tenant = state.tenant(&caller.creditor).await?;
+    let mut tenant = tenant.lock().await;
+    tenant
+        .books
+        .return_payout(&payout.id, &account, amount, on)?;
+    let command = Command::PayoutReturn {
+        payout: payout.id.clone(),
+        account,
+        amount,
+        on,
+    };
+    let returned = Fact::by(caller, &payout.id).own(
+        state,
+        &konto_events::payout::Returned {
+            creditor: creditor.to_owned(),
+            account: payout.account.clone(),
+            payout: payout.id.clone(),
+            run: payout.run.clone(),
+            on,
+        },
+        to(&[OPERATOR]),
+    )?;
+    state
+        .commit(
+            &caller.creditor,
+            &caller.actor,
+            &mut tenant,
+            &command,
+            |w| {
+                w.payout_return = Some((payout.id.clone(), day::format(on), reason));
+                w.bank_line = line;
+                w.events = vec![returned];
+            },
+        )
+        .await
+}
+
+/// Record that the bank executed a transfer, as a file or a clerk reports it; false when it
+/// is not `booked`.
+pub(crate) async fn executed(
+    state: &AppState,
+    caller: &Caller,
+    payout: &PayoutRow,
+    on: Date,
+) -> Result<bool, Problem> {
+    let creditor = caller.creditor.as_str();
+    state
+        .store
+        .payout_executed(
+            creditor,
+            &payout.id,
+            &day::format(on),
+            (&caller.actor, state.now().unix_timestamp()),
+            &[Fact::by(caller, &payout.id).own(
+                state,
+                &konto_events::payout::Executed {
+                    creditor: creditor.to_owned(),
+                    account: payout.account.clone(),
+                    payout: payout.id.clone(),
+                    run: payout.run.clone(),
+                    on,
+                },
+                to(&[OPERATOR]),
+            )?],
+        )
+        .await
+        .map_err(|e| db(&e))
+}
+
 /// The body of `POST /v1/payouts/{id}/outcome`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -723,28 +805,7 @@ pub(crate) async fn outcome(
             if payout.state == "executed" && payout.outcome_on.as_deref() == Some(on.as_str()) {
                 return Ok(Json(payout_json(&payout)));
             }
-            if !state
-                .store
-                .payout_executed(
-                    creditor,
-                    &id,
-                    &on,
-                    (&caller.actor, state.now().unix_timestamp()),
-                    &[Fact::by(&caller, &payout.id).own(
-                        &state,
-                        &konto_events::payout::Executed {
-                            creditor: creditor.to_owned(),
-                            account: payout.account.clone(),
-                            payout: payout.id.clone(),
-                            run: payout.run.clone(),
-                            on: body.on,
-                        },
-                        to(&[OPERATOR]),
-                    )?],
-                )
-                .await
-                .map_err(|e| db(&e))?
-            {
+            if !executed(&state, &caller, &payout, body.on).await? {
                 return Err(settled(&payout));
             }
         }
@@ -759,43 +820,7 @@ pub(crate) async fn outcome(
             if let Some(reason) = &body.reason {
                 crate::access::name(reason)?;
             }
-            let account = AccountId::new(payout.account.clone())?;
-            let amount: Decimal = payout.amount.parse().map_err(|_| Problem::Internal)?;
-            let tenant = state.tenant(&caller.creditor).await?;
-            let mut tenant = tenant.lock().await;
-            tenant
-                .books
-                .return_payout(&payout.id, &account, amount, body.on)?;
-            let command = Command::PayoutReturn {
-                payout: payout.id.clone(),
-                account,
-                amount,
-                on: body.on,
-            };
-            let returned = Fact::by(&caller, &payout.id).own(
-                &state,
-                &konto_events::payout::Returned {
-                    creditor: creditor.to_owned(),
-                    account: payout.account.clone(),
-                    payout: payout.id.clone(),
-                    run: payout.run.clone(),
-                    on: body.on,
-                },
-                to(&[OPERATOR]),
-            )?;
-            state
-                .commit(
-                    &caller.creditor,
-                    &caller.actor,
-                    &mut tenant,
-                    &command,
-                    |w| {
-                        w.payout_return =
-                            Some((payout.id.clone(), on.clone(), body.reason.clone()));
-                        w.events = vec![returned];
-                    },
-                )
-                .await?;
+            book_return(&state, &caller, &payout, body.on, body.reason.clone(), None).await?;
         }
     }
     Ok(Json(payout_json(&payout_of(&state, creditor, &id).await?)))

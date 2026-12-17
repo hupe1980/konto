@@ -1,7 +1,7 @@
 # kontod
 
 konto as an HTTP service: the bill, its documents and delivery, the ledger and its
-handover to the general ledger, payouts, collections and suspensions, the account screen,
+handover to the general ledger, payouts, direct debits and bank statements, collections and suspensions, the account screen,
 signed events in and out, and customer sign-in, one tenant per creditor, every route
 decided by a Cedar policy (`policy/konto.cedar`).
 
@@ -35,6 +35,7 @@ equal to the router.
 - [Collections](https://hupe1980.github.io/konto/docs/collections/): assessment, and a suspension from proposal to the engine's outcome
 - [To the general ledger](https://hupe1980.github.io/konto/docs/general-ledger/): the mapping, the Übergabe, DATEV batches, reconciliation, the month
 - [Feed-in and payouts](https://hupe1980.github.io/konto/docs/payouts/): Gutschrift, payout accounts, runs, returns
+- [The bank side](https://hupe1980.github.io/konto/docs/bank/): direct debit runs, bank statements, returns, taking over another ledger
 - [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): consent, the outbox, the courier
 - [Customer sign-in](https://hupe1980.github.io/konto/docs/sign-in/): passkeys, sharing, locking a lost device out
 - [Payment and delivery](https://hupe1980.github.io/konto/docs/self-service/): the SEPA mandate, e-mail or post

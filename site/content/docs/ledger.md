@@ -83,6 +83,16 @@ an entry `payout/<id>` (receivable to bank) clears the rest, so no credit is pai
 `return_payout` books a returned transfer back as an open credit. See
 [Feed-in and payouts](@/docs/payouts.md).
 
+## Direct debits and imports
+
+`review_collections` and `confirm_collections` collect, per account, its announced items
+due by the collection day less its open credits, in one reviewed run: the credits are
+cleared first, and an entry `debit/<id>` on the collection day (bank to receivable) clears
+the rest. `return_debit` reopens every item a debit cleared, each naming the bank's reason,
+and books the bank's fee as an item of its own; `claims` carry the reason on to collections.
+`prove` checks another ledger's accounts to the cent, and `open_account` books one as
+opening entries against `Equity:Opening`. See [The bank](@/docs/bank.md).
+
 ## To collections
 
 `claims` turns the open debit items into the claims `konto-collect` assesses, with the

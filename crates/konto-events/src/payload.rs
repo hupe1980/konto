@@ -315,6 +315,40 @@ payload! {
     }
 }
 
+payload! {
+    /// `de.konto.debit.confirmed`
+    DebitConfirmed: crate::debit::CONFIRMED, subject = run, partition = run {
+        /// The creditor.
+        creditor: String,
+        /// The run's id.
+        run: String,
+        /// How many direct debits it holds.
+        count: u32,
+        /// The collection day.
+        #[serde(with = "day")]
+        #[cfg_attr(feature = "schema", schemars(with = "Day"))]
+        collection: Date,
+    }
+}
+
+payload! {
+    /// `de.konto.debit.returned`
+    DebitReturned: crate::debit::RETURNED, subject = debit, partition = account {
+        /// The creditor.
+        creditor: String,
+        /// The contract account.
+        account: String,
+        /// The direct debit's id (its end-to-end reference).
+        debit: String,
+        /// The bank's reason code (ISO 20022 external code, e.g. `AM04`).
+        reason: String,
+        /// The day the bank returned it.
+        #[serde(with = "day")]
+        #[cfg_attr(feature = "schema", schemars(with = "Day"))]
+        on: Date,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

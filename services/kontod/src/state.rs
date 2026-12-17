@@ -70,6 +70,46 @@ pub enum Command {
         #[serde(with = "day")]
         on: Date,
     },
+    /// A direct debit run confirmed under its review.
+    Collect {
+        /// The booking date of the run.
+        #[serde(with = "day")]
+        on: Date,
+        /// The collection day.
+        #[serde(with = "day")]
+        collection: Date,
+        /// The accounts debited, with their mandate's revision and announced bills.
+        debtors: Vec<konto_ledger::Debtor>,
+        /// The review it was confirmed under; its id is the run's.
+        review: Review,
+    },
+    /// A debit the bank rejected or returned: its items open again, with the bank's fee.
+    DebitReturn {
+        /// The debit.
+        debit: String,
+        /// The account it debited.
+        account: AccountId,
+        /// The items it cleared.
+        cleared: Vec<konto_ledger::Cleared>,
+        /// The bank's return fee.
+        #[serde(with = "rust_decimal::serde::str")]
+        fee: rust_decimal::Decimal,
+        /// The bank's reason code.
+        code: String,
+        /// The day of the return.
+        #[serde(with = "day")]
+        on: Date,
+    },
+    /// Another ledger's open items, proven and booked as opening entries.
+    Import {
+        /// The import's id.
+        id: String,
+        /// The booking day.
+        #[serde(with = "day")]
+        on: Date,
+        /// The accounts and their items.
+        accounts: Vec<konto_ledger::OpeningAccount>,
+    },
 }
 
 /// The ledger's payees of a stored run.
@@ -94,6 +134,9 @@ impl Command {
             Self::Allocate { .. } => "allocate",
             Self::Payout { .. } => "payout",
             Self::PayoutReturn { .. } => "payout_return",
+            Self::Collect { .. } => "collect",
+            Self::DebitReturn { .. } => "debit_return",
+            Self::Import { .. } => "import",
         }
     }
 
@@ -134,6 +177,27 @@ impl Command {
             } => books
                 .return_payout(payout, account, *amount, *on)
                 .map(|_| ()),
+            Self::Collect {
+                on,
+                collection,
+                debtors,
+                review,
+            } => books
+                .confirm_collections(key, review, &review.actor, (*on, *collection), debtors)
+                .map(|_| ()),
+            Self::DebitReturn {
+                debit,
+                account,
+                cleared,
+                fee,
+                code,
+                on,
+            } => books
+                .return_debit(debit, account, cleared, (*fee, code), *on)
+                .map(|_| ()),
+            Self::Import { id, on, accounts } => accounts
+                .iter()
+                .try_for_each(|a| books.open_account(id, *on, a).map(|_| ())),
         }
     }
 }
@@ -144,6 +208,11 @@ impl Command {
 pub trait Clock: Send + Sync {
     /// Now, in UTC.
     fn now(&self) -> time::OffsetDateTime;
+
+    /// Today in Germany: the day a booking a person confirms now carries.
+    fn today(&self) -> time::Date {
+        konto_core::local::german_date(self.now().unix_timestamp())
+    }
 
     /// Now for what other machines judge: webhook signatures, delivery and its retries, the
     /// outbox's age, a provider's tokens. A simulated clock answers the real time here.
@@ -266,6 +335,8 @@ pub struct Inner {
     pub tokens: Vec<(Digest, TokenEntry)>,
     /// The year range for new books.
     pub years: (i32, i32),
+    /// How many days before a collection its bill must have been issued.
+    pub prenotification: u8,
     /// Each creditor's seller profile, from configuration only.
     pub sellers: std::collections::BTreeMap<CreditorId, konto_bill::Seller>,
     /// The clock, for expiry only.
@@ -280,6 +351,8 @@ pub struct Inner {
     pub signin: Option<Signin>,
     /// Where the contract engines reach kontod.
     pub public_url: Option<String>,
+    /// What `security.txt` names.
+    pub security: crate::config::SecurityTxt,
     /// The engines whose signed events the inbox accepts.
     pub senders: Vec<crate::config::Sender>,
     /// Where konto pushes its events.
@@ -303,7 +376,7 @@ impl Deref for AppState {
 }
 
 fn internal(error: &impl std::fmt::Display) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 
@@ -363,6 +436,7 @@ impl AppState {
             key: config.review_key,
             tokens: config.tokens,
             years: config.years,
+            prenotification: config.prenotification,
             sellers: config.sellers,
             clock,
             development: config.development,
@@ -370,6 +444,7 @@ impl AppState {
             portal: config.portal,
             signin,
             public_url: config.public_url,
+            security: config.security,
             senders: config.senders,
             subscribers: config.subscribers,
             ledgers: config.ledgers,
@@ -478,6 +553,11 @@ impl AppState {
             delivery: None,
             payout_run: None,
             payout_return: None,
+            debit_run: None,
+            debit_outcome: None,
+            mandate_end: None,
+            bank_line: None,
+            import: None,
             at: self.now().unix_timestamp(),
             events: Vec::new(),
         };

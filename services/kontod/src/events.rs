@@ -40,7 +40,7 @@ fn unsigned() -> Problem {
 }
 
 fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 

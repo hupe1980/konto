@@ -98,6 +98,9 @@ a = "The engine sends, in one delivery, the Storno of the line as it stands and 
 q = "What if a meter reading is revised several times?"
 a = "Every correction names the original line and moves it by what changed since the last one. konto numbers them in the line's history, calls the one that brings the line to zero its Storno, refuses any correction past zero or a second Storno, and explains each against the quarter hours of the one before. Readings of 10, 20, 10 and 0 kWh bill +10, −10 and −10 and net to zero."
 [[en.faq]]
+q = "Does konto collect by SEPA direct debit and read bank statements?"
+a = "Yes. A reviewed run writes one pain.008 file on a TARGET2 business day, with the bill as pre-notification. camt.053 and camt.054 statements are matched by end-to-end id, mandate, reference and IBAN; the rest waits for a clerk. A return reopens the bill with the bank's reason in German and its fee, ends the mandate when the reason says it cannot be used again, and shows the customer how to pay by transfer."
+[[en.faq]]
 q = "Does konto replace the general ledger?"
 a = "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."
 [[en.faq]]
@@ -200,6 +203,9 @@ a = "Die Engine sendet in einer Lieferung den Storno der Position, wie sie steht
 [[de.faq]]
 q = "Was passiert, wenn ein Zählerstand mehrmals korrigiert wird?"
 a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto nummeriert sie in der Geschichte der Position, nennt die, die sie auf null bringt, ihren Storno, lehnt jede Korrektur über null hinaus und einen zweiten Storno ab und erklärt jede gegen die Viertelstunden der vorigen. Zählerstände von 10, 20, 10 und 0 kWh ergeben +10, −10 und −10 und zusammen null."
+[[de.faq]]
+q = "Zieht konto per SEPA-Lastschrift ein und liest es Kontoauszüge?"
+a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei auf einen TARGET2-Geschäftstag, die Rechnung ist die Vorabankündigung. Kontoauszüge und Avise (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Mandat, Verwendungszweck und IBAN zugeordnet; der Rest wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit dem Grund der Bank auf Deutsch und ihrer Gebühr wieder, beendet das Mandat, wenn der Grund es unbrauchbar macht, und zeigt dem Kunden, wie er überweist."
 [[de.faq]]
 q = "Ersetzt konto das Hauptbuch?"
 a = "Nein. konto ist ein Nebenbuch: Offene Posten, Kundenkonten und Mahnwesen bleiben in konto. Es übergibt dem Hauptbuch eine nummerierte, per Digest versiegelte Übergabe summierter Buchungen, als JSON für SAP oder jedes ERP und als DATEV-EXTF-Buchungsstapel, vergleicht die Umsätze auf den Cent und sagt, ob der Monat schließen kann."

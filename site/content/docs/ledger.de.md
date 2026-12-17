@@ -85,6 +85,17 @@ Rest aus, sodass kein Guthaben doppelt ausgezahlt wird. `return_payout` bucht ei
 zurückgekommene Überweisung als offenes Guthaben zurück. Siehe
 [Einspeisung und Auszahlungen](@/docs/payouts.de.md).
 
+## Lastschriften und Übernahmen {#direct-debits-and-imports}
+
+`review_collections` und `confirm_collections` ziehen je Konto die angekündigten Posten ein,
+die bis zum Einzugstag fällig sind, abzüglich der offenen Guthaben, in einem geprüften Lauf:
+Die Guthaben werden zuerst verrechnet, und eine Buchung `debit/<id>` zum Einzugstag (Bank an
+Forderung) gleicht den Rest aus. `return_debit` öffnet jeden Posten wieder, den eine
+Lastschrift ausgeglichen hat, jeweils mit dem Grund der Bank, und bucht die Gebühr der Bank
+als eigenen Posten; `claims` tragen den Grund ins Mahnwesen. `prove` prüft die Konten eines
+anderen Nebenbuchs auf den Cent, und `open_account` bucht eines als Eröffnungsbuchungen gegen
+`Equity:Opening`. Siehe [Die Bank](@/docs/bank.de.md).
+
 ## An das Mahnwesen {#to-collections}
 
 `claims` macht aus den offenen Belastungsposten die Forderungen, die `konto-collect` bewertet,

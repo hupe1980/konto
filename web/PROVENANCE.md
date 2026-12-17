@@ -1,11 +1,14 @@
 # Provenance
 
-Files copied from mako's Desk (github.com/hupe1980/mako, `desk/`). `npm run drift` compares
-each copy with the sibling checkout when it exists and reports any difference.
+Files copied unchanged from the open-utility-stack's design system (the umbrella's
+`design/`, generated there by `design/build.py`). Each carries the stamp of the sources it
+came from on its first line. `npm run drift` fails on a copy without its stamp and compares
+each copy with the sibling checkout when it exists, reporting any difference.
 
-| Copy                         | Origin                       | mako commit                                |
-| ---------------------------- | ---------------------------- | ------------------------------------------ |
-| `src/design/mako-tokens.css` | `desk/src/design/tokens.css` | `129b9e6b2676251c27fe963d2a13640b86ec767b` |
+| Copy                   | Origin             | Stamp          |
+| ---------------------- | ------------------ | -------------- |
+| `src/design/stack.css` | `design/stack.css` | `4350c1cad9b1` |
+| `src/design/Icon.tsx`  | `design/Icon.tsx`  | `4350c1cad9b1` |
 
-konto's own additions live in `src/design/tokens.css`: the reading type scale a customer
-portal needs, and money.
+konto's own additions live in `src/design/tokens.css` and never redefine a stack token: the
+reading type scale a customer portal needs, and money.

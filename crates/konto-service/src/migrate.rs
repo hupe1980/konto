@@ -2,24 +2,68 @@
 //! version, refused when the database belongs to another schema line or a newer version.
 //! Portable SQL through `sqlx::AnyPool`, so one statement list runs on SQLite and PostgreSQL.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
 use sqlx::any::{AnyPoolOptions, install_default_drivers};
-use sqlx::{AnyPool, Row};
+use sqlx::{AnyConnection, AnyPool, Row};
+
+/// An opened database: its pool, and for an in-memory SQLite database the connection that
+/// keeps it alive. Clones share both; drop the last one to drop an in-memory database.
+#[derive(Clone)]
+pub struct Database {
+    /// The pool every query runs on.
+    pub pool: AnyPool,
+    // SQLite drops an in-memory database with its last connection, and a pool closes its
+    // connections when they idle or a request is cancelled mid-query: this one never is.
+    keeper: Option<Arc<Mutex<AnyConnection>>>,
+}
+
+impl std::fmt::Debug for Database {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Database")
+            .field("pool", &self.pool)
+            .field("in_memory", &self.keeper.is_some())
+            .finish()
+    }
+}
 
 /// Connect to `url` (`sqlite:` or `postgres:`) and bring it to the last of `migrations`.
 ///
 /// # Errors
 /// An [`OpenError`]: the database's error, a failed migration (rolled back), a database of
 /// another schema line, or one a newer version has migrated.
-pub async fn open(url: &str, migrations: &[Migration]) -> Result<AnyPool, OpenError> {
+pub async fn open(url: &str, migrations: &[Migration]) -> Result<Database, OpenError> {
     install_default_drivers();
-    // SQLite serialises writers anyway; one connection keeps an in-memory database whole.
-    let connections = if url.starts_with("sqlite:") { 1 } else { 8 };
+    let sqlite = url.starts_with("sqlite:");
+    // `:memory:` is a new database on every connection the pool opens. The `memdb` VFS
+    // shares one named `/…` database among all connections of the process instead.
+    let named;
+    let url = if matches!(url, "sqlite::memory:" | "sqlite://:memory:") {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        named = format!(
+            "sqlite:/konto-memory-{}-{}?vfs=memdb&mode=rwc",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        named.as_str()
+    } else {
+        url
+    };
+    let memory = sqlite && url.contains("vfs=memdb");
+    // SQLite serialises writers anyway.
     let pool = AnyPoolOptions::new()
-        .max_connections(connections)
+        .max_connections(if sqlite { 1 } else { 8 })
         .connect(url)
         .await?;
     migrate(&pool, migrations).await?;
-    Ok(pool)
+    // A memdb database ends with its last connection: one taken out of the pool holds it.
+    let keeper = if memory {
+        Some(Arc::new(Mutex::new(pool.acquire().await?.detach())))
+    } else {
+        None
+    };
+    Ok(Database { pool, keeper })
 }
 
 /// One step of the schema: its statements, applied together in one transaction with the
@@ -162,6 +206,23 @@ pub async fn migrate(pool: &AnyPool, migrations: &[Migration]) -> Result<i64, Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_in_memory_database_outlives_its_pooled_connection() {
+        let db = open("sqlite::memory:", TWO).await.unwrap();
+        sqlx::query("INSERT INTO a (x) VALUES (1)")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        // What a cancelled request or the idle timeout does to the pool's one connection.
+        db.pool.acquire().await.unwrap().close().await.unwrap();
+        let rows: i64 = sqlx::query("SELECT COUNT(*) FROM a")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(rows, 1);
+    }
 
     const TWO: &[Migration] = &[
         Migration {

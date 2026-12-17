@@ -18,6 +18,7 @@ ihn und diese Seite gleich mit dem Router.
 | Route | Rollen | Wirkung |
 |---|---|---|
 | `GET /health` | none | Lebendprüfung |
+| `GET /.well-known/security.txt` | none | wohin eine Schwachstelle gemeldet wird (RFC 9116), `Expires` ein Jahr voraus |
 | `GET /openapi.json` | none | das OpenAPI-Dokument |
 | `POST /v1/charges` | producer, clerk | `rated-charge@1`-Dokumente für ein Konto liefern; eine Korrektur nennt die ursprüngliche Position des Kontos mit derselben Umsatzsteuer und bekommt die nächste Stelle dieser Position; sie führt die Position nie über null; ein neuer Preis kommt als Storno und Neuberechnung in einer Lieferung |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | den [Nachweis](@/docs/evidence.de.md) einer Position liefern: angenommen nur unter dem Digest, den die Position trägt, und wenn sich ihre Intervalle aufsummieren |
@@ -74,12 +75,23 @@ ihn und diese Seite gleich mit dem Router.
 | `POST /v1/payouts/{id}/outcome` | clerk | was die Bank getan hat: `executed` oder `returned` (als Guthaben zurückgebucht) |
 | `GET /v1/payout-runs/{run}` | clerk | ein Lauf und seine Überweisungen |
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | die SEPA-Überweisungsdatei des Laufs |
+| `POST /v1/bank/files` | clerk | eine camt.053-, camt.054- oder pain.002-Datei des eigenen Kontos lesen und buchen, was sie meldet |
+| `GET /v1/bank/lines` | clerk | die Bankumsätze, neueste zuerst; `?state=open` ist die Klärungsliste |
+| `POST /v1/bank/lines/{id}/assign` | clerk | einen offenen Zahlungseingang einem Vertragskonto zuordnen und buchen |
+| `POST /v1/bank/lines/{id}/dismiss` | clerk | einen offenen Umsatz ohne Buchung erledigen, mit Grund |
+| `POST /v1/debits/review` | clerk | einen Lastschriftlauf prüfen: wer eingezogen wird, wer übersprungen wird und warum |
+| `POST /v1/debits` | clerk | ihn bestätigen: die Lastschriften zum Einzugstag buchen, die pain.008-Datei aufbewahren |
+| `GET /v1/debits` | clerk | die Lastschriften eines Kontos (`?account=`) oder aller |
+| `POST /v1/debits/{id}/return` | clerk | eine Rücklastschrift außerhalb einer Bankdatei: Posten wieder offen, Gebühr als eigener Posten |
+| `GET /v1/debit-runs/{run}` | clerk | ein Lauf und seine Lastschriften |
+| `GET /v1/debit-runs/{run}/pain.008` | clerk | die SEPA-Lastschriftdatei des Laufs |
 | `POST /v1/ledger/handovers` | accounting, clerk | die nächste [Übergabe](@/docs/general-ledger.de.md) schneiden: 201 eine neue, 200 die offene, 204 nichts Neues |
 | `GET /v1/ledger/handovers` | accounting, clerk | die Übergaben, neueste zuerst, ohne ihre Zeilen (`before`, `limit` bis 100) |
 | `GET /v1/ledger/handovers/{number}` | accounting, clerk | eine Übergabe mit ihren Buchungen, Belegen und Summen |
 | `POST /v1/ledger/handovers/{number}/outcome` | accounting, clerk | was das Hauptbuch getan hat: `posted` mit seiner Referenz und optional seinem Umsatz je Konto; oder `rejected` |
 | `GET /v1/ledger/handovers/{number}/datev/{month}` | accounting, clerk | ein Monat einer Übergabe als [DATEV-Buchungsstapel](@/docs/general-ledger.de.md#datev) (`?lines=postings` summiert, der Standard, oder `documents`); bei jeder Anfrage dieselben Bytes |
 | `GET /v1/ledger/months/{month}` | accounting, clerk | der Monat je Tag und ob er abgeschlossen werden kann |
+| `POST /v1/ledger/imports` | clerk | ein anderes Nebenbuch übernehmen: offene Posten, Salden und Mandate, auf den Cent bewiesen |
 | `GET /v1/feed` | subscriber, producer (its engine's), clerk | [die Events von konto](@/docs/subscribe.de.md) für den Aufrufer, per Cursor (`after`, `limit` bis 500, `filter`) |
 | `GET /v1/subscriptions` | clerk | wohin die Events gepusht werden und wie weit jeder Abonnent ist; nie ein Schlüssel |
 | `GET /v1/event-types` | none | jeder Event-Typ, den konto sendet, und jedes Dokument, das es annimmt |

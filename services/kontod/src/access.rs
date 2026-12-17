@@ -41,7 +41,7 @@ const MAX_DELEGATION_DAYS: i64 = 366;
 const MAX_NAME: usize = 100;
 
 fn db(error: &sqlx::Error) -> Problem {
-    eprintln!("kontod: {error}");
+    tracing::error!("{error}");
     Problem::Internal
 }
 
@@ -178,6 +178,11 @@ fn cleared_cookie() -> String {
 impl AppState {
     pub(crate) fn now(&self) -> OffsetDateTime {
         self.clock.now()
+    }
+
+    /// Today in Germany, on kontod's clock.
+    pub(crate) fn today(&self) -> time::Date {
+        self.clock.today()
     }
 
     /// The real time in Unix seconds, for what other machines judge.
@@ -442,7 +447,7 @@ async fn me(state: &AppState, caller: &Caller) -> Result<Value, Problem> {
     let mut accounts = Vec::with_capacity(c.all.len());
     for g in &c.all {
         let seller = state.sellers.get(&g.creditor).ok_or(Problem::Internal)?;
-        let (open, _) = crate::routes::open_on(state, &g.creditor, &g.account).await?;
+        let (open, _) = crate::routes::open_on(state, &g.creditor, &g.account, g.holder).await?;
         let mandate = match &seller.creditor_id {
             Some(_) => state
                 .store
@@ -487,7 +492,7 @@ async fn me(state: &AppState, caller: &Caller) -> Result<Value, Problem> {
 }
 
 /// `DE89370400440532013000` → `DE89 3704 0044 0532 0130 00`.
-fn grouped(iban: &str) -> String {
+pub(crate) fn grouped(iban: &str) -> String {
     let chars: Vec<char> = iban.chars().collect();
     chars
         .chunks(4)
@@ -561,7 +566,7 @@ pub(crate) async fn register_start(
         .webauthn
         .start_passkey_registration(person, &invitation.name, &invitation.name, None)
         .map_err(|e| {
-            eprintln!("kontod: passkey: {e}");
+            tracing::error!("passkey: {e}");
             Problem::Internal
         })?;
     let mut options = serde_json::to_value(options).map_err(|_| Problem::Internal)?;
@@ -607,7 +612,7 @@ pub(crate) async fn register_finish(
         .webauthn
         .finish_passkey_registration(&body.credential, &ceremony.registration)
         .map_err(|e| {
-            eprintln!("kontod: passkey registration: {e}");
+            tracing::warn!("passkey registration: {e}");
             failed()
         })?;
     let invitation = state
@@ -653,7 +658,7 @@ pub(crate) async fn signin_start(State(state): State<AppState>) -> Result<Json<V
         .webauthn
         .start_discoverable_authentication()
         .map_err(|e| {
-            eprintln!("kontod: passkey: {e}");
+            tracing::error!("passkey: {e}");
             Problem::Internal
         })?;
     let mut options = serde_json::to_value(options).map_err(|_| Problem::Internal)?;
@@ -690,7 +695,7 @@ pub(crate) async fn signin_finish(
         .webauthn
         .finish_discoverable_authentication_v2(&body.credential, authentication, &passkey)
         .map_err(|e| {
-            eprintln!("kontod: passkey sign-in: {e}");
+            tracing::warn!("passkey sign-in: {e}");
             failed()
         })?;
     passkey.update_credential(&result);

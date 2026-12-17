@@ -823,3 +823,48 @@ async fn the_access_path_on_postgres() {
         )
     );
 }
+
+/// The account screen announces a confirmed debit; the holder reads which IBAN it comes
+/// from, a delegate only the day and the amount.
+#[tokio::test]
+async fn an_announced_debit_shows_the_payers_iban_to_the_holder_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _, _) = signin_service(&sqlite(&dir)).await;
+    seal_december(&app).await;
+    let run = json!({ "collection": "2027-03-03" });
+    let review = ok(&app, "POST", "/v1/debits/review", Some(&run)).await;
+    let mut confirm = run.clone();
+    confirm["review"] = review["review"].clone();
+    ok(&app, "POST", "/v1/debits", Some(&confirm)).await;
+
+    let mut phone = Device::new();
+    let (holder, _, _) = register(&app, &mut phone, &invite(&app, ACCOUNT).await).await;
+    let (_, issued, _) = web(
+        &app,
+        "POST",
+        "/v1/me/delegations",
+        Some(&holder),
+        Some(ORIGIN),
+        Some(&json!({ "account": ACCOUNT, "name": "Petra Muster", "ends": "2027-12-31" })),
+    )
+    .await;
+    let mut petra = Device::new();
+    let (delegate, _, _) = register(&app, &mut petra, issued["code"].as_str().unwrap()).await;
+
+    let overview = format!("/v1/accounts/{ACCOUNT}/overview");
+    let (_, theirs) = read(&app, &holder, &overview).await;
+    let notice = theirs["open"]["notice"].clone();
+    assert_eq!(notice["status"], "info", "{theirs}");
+    let text = notice["text_de"].as_str().unwrap();
+    assert!(
+        text.starts_with("Wird am 03.03.2027 von DE02 … 2051 abgebucht: "),
+        "{text}"
+    );
+    assert_eq!(theirs["open"]["hint_de"], text);
+
+    let (_, shared) = read(&app, &delegate, &overview).await;
+    let text = shared["open"]["notice"]["text_de"].as_str().unwrap();
+    assert!(text.starts_with("Wird am 03.03.2027 abgebucht: "), "{text}");
+    assert_eq!(shared["open"]["debit"]["iban"], Value::Null);
+    assert!(!shared.to_string().contains("2051"), "{shared}");
+}

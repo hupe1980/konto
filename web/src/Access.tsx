@@ -5,7 +5,8 @@ import { API, messageOf, named, send } from "./api.ts";
 import { formatDate, isoDay } from "./format.ts";
 import { useLoad } from "./load.ts";
 import type { Delegation, Issued } from "./types.ts";
-import { Button, Card, Failure, Field, Label, Loading, Status } from "./ui.tsx";
+import { Badge, Button, Card, Failure, Field, Label, Loading, Status } from "./ui.tsx";
+import { words } from "./words.ts";
 
 export function Access({ creditor, account }: { creditor: string; account: string }) {
   const { loaded, reload } = useLoad<{ delegations: Delegation[] }>(`${API}/me/delegations`);
@@ -85,13 +86,17 @@ export function Access({ creditor, account }: { creditor: string; account: strin
               >
                 <span>
                   <strong>{d.name}</strong> · bis {d.ends ? formatDate(d.ends) : "—"} ·{" "}
-                  {d.status === "active"
-                    ? "aktiv"
-                    : `eingeladen, Code gültig bis ${d.expires ? formatDate(d.expires) : "—"}`}
+                  {d.status === "active" ? (
+                    <Badge tone="done">aktiv</Badge>
+                  ) : (
+                    <Badge tone="info">
+                      eingeladen, Code gültig bis {d.expires ? formatDate(d.expires) : "—"}
+                    </Badge>
+                  )}
                 </span>
                 <Button
                   variant="link"
-                  aria-label={`Zugang für ${d.name} entziehen`}
+                  aria-label={words.revokeAccess(d.name)}
                   onClick={() => revoke(d.id)}
                 >
                   Entziehen

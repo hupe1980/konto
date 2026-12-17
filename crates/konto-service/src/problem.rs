@@ -42,6 +42,7 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::ForeignContract
         | RefusalKind::RoleForbidden
         | RefusalKind::ForeignOrigin
+        | RefusalKind::StatementForeign
         | RefusalKind::ReauthRequired => StatusCode::FORBIDDEN,
         RefusalKind::NotSignedIn
         | RefusalKind::EventSignature
@@ -64,6 +65,8 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::ClockReal
         | RefusalKind::LedgerOff
         | RefusalKind::HandoverSettled
+        | RefusalKind::BankFileChanged
+        | RefusalKind::ImportConflict
         | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
         RefusalKind::IdempotencyKeyInvalid | RefusalKind::IdempotencyKeyMismatch => {
             StatusCode::BAD_REQUEST

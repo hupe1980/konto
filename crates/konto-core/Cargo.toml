@@ -1,6 +1,6 @@
 [package]
 name = "konto-core"
-description = "The vocabulary every konto crate shares: identifiers, periods, German money, refusals, canonical digests and review-then-confirm."
+description = "The vocabulary every konto crate shares: identifiers, periods, German money and days, TARGET2 business days, SEPA reason codes, refusals, canonical digests and review-then-confirm."
 keywords = ["billing", "invoice", "money", "sepa", "utility"]
 categories = ["finance"]
 readme = "README.md"

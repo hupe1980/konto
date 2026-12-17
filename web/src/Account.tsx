@@ -1,8 +1,9 @@
 // The account screen: what is open, the last bill and what changed, then the Verlauf.
+import { useId } from "react";
 import { formatDate, negate, prose } from "./format.ts";
 import type { Loaded } from "./load.ts";
-import type { Entry, Overview } from "./types.ts";
-import { Button, Card, Failure, Figure, Label, Loading, Money } from "./ui.tsx";
+import type { Entry, Open, Overview } from "./types.ts";
+import { Button, Card, Failure, Figure, Label, Loading, Money, Note } from "./ui.tsx";
 
 export function Account({
   overview,
@@ -11,6 +12,8 @@ export function Account({
   overview: Loaded<Overview>;
   onOpen: (number: string) => void;
 }) {
+  // Ids from React, so two accounts on one page (the gallery) never share one.
+  const title = useId();
   if (overview.state === "loading") return <Loading>Konto wird geladen …</Loading>;
   if (overview.state === "failed") return <Failure>{overview.error.message}</Failure>;
   const o = overview.data;
@@ -18,8 +21,8 @@ export function Account({
   const bill = o.last_bill;
   const credited = bill?.title_de === "Gutschrift";
   return (
-    <section className="grid gap-5" aria-labelledby="account-title">
-      <h2 id="account-title" className="text-title1 font-semibold">
+    <section className="grid gap-5" aria-labelledby={title}>
+      <h2 id={title} className="text-title1 font-semibold">
         Ihr Konto {o.account}
       </h2>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -30,8 +33,13 @@ export function Account({
               <Money value={o.open.amount} unsigned />
             </Figure>
           )}
-          <p>{o.open.hint_de}</p>
+          {o.open.notice ? (
+            <Note tone={o.open.notice.status}>{o.open.notice.text_de}</Note>
+          ) : (
+            <p>{o.open.hint_de}</p>
+          )}
         </Card>
+        {o.open.returned && owed && <Transfer open={o.open} returned={o.open.returned} />}
         {bill && (
           <Card>
             <Label>
@@ -60,10 +68,37 @@ export function Account({
   );
 }
 
-function Timeline({ entries, onOpen }: { entries: Entry[]; onOpen: (number: string) => void }) {
+/** The transfer that settles a returned debit, laid out as a banking app asks for it. */
+function Transfer({ open, returned }: { open: Open; returned: NonNullable<Open["returned"]> }) {
+  const rows: [string, string][] = [
+    ["Empfänger", returned.transfer.name],
+    ["IBAN", returned.transfer.iban],
+    ["Verwendungszweck", returned.transfer.reference],
+  ];
   return (
-    <section className="grid gap-2" aria-labelledby="timeline-title">
-      <h3 id="timeline-title" className="text-title2 font-semibold">
+    <Card>
+      <Label>Jetzt überweisen</Label>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {rows.map(([term, value]) => (
+          <div key={term} className="contents">
+            <dt className="text-text-2">{term}</dt>
+            <dd className="select-all font-semibold">{value}</dd>
+          </div>
+        ))}
+        <dt className="text-text-2">Betrag</dt>
+        <dd className="font-semibold">
+          <Money value={open.amount} unsigned />
+        </dd>
+      </dl>
+    </Card>
+  );
+}
+
+function Timeline({ entries, onOpen }: { entries: Entry[]; onOpen: (number: string) => void }) {
+  const title = useId();
+  return (
+    <section className="grid gap-2" aria-labelledby={title}>
+      <h3 id={title} className="text-title2 font-semibold">
         Verlauf
       </h3>
       {entries.length === 0 ? (

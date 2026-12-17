@@ -51,7 +51,7 @@ impl Ops {
             loop {
                 let before = pruning.transport() - KEEP;
                 if let Err(e) = outbox::prune(pruning.store.pool(), before).await {
-                    eprintln!("kontod: pruning the outbox: {e}");
+                    tracing::error!("pruning the outbox: {e}");
                 }
                 tokio::time::sleep(Duration::from_secs(3_600)).await;
             }
@@ -68,7 +68,7 @@ impl Operations for Ops {
         match self.state.store.ping().await {
             Ok(()) => true,
             Err(e) => {
-                eprintln!("kontod: not ready: {e}");
+                tracing::warn!("not ready: {e}");
                 false
             }
         }

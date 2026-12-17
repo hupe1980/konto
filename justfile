@@ -128,7 +128,7 @@ web-deps:
     fi
 
 # The Kundenportal (React, Tailwind, Vite): types, Biome, the guards (no HTML sink, exact
-# versions), Vitest, the build, the size budget and the drift from mako's tokens.
+# versions), Vitest, the build, the size budget, the design lint and the drift from the stack's design.
 #
 # 🧩 Check the Kundenportal
 web: web-deps
@@ -147,6 +147,29 @@ portal-dist: wasm web-deps
 # 🖥️  Run the sandbox
 portal: portal-dist
     cargo run -q -p kontod --example sandbox
+
+# The same command as on every platform of the stack: the sandbox, in memory.
+#
+# 🛠️  Run kontod for development
+dev: portal
+
+# A PostgreSQL for kontod on this machine, kept until `just db-down`; prints the URL.
+#
+# 🐘 Start a local database
+db-up:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker start konto-dev-pg >/dev/null 2>&1 || \
+      docker run -d --name konto-dev-pg -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=konto \
+        -v konto-dev-pg:/var/lib/postgresql/data postgres:17 >/dev/null
+    until docker exec konto-dev-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
+    port="$(docker port konto-dev-pg 5432/tcp | head -1 | sed 's/.*://')"
+    echo "export KONTO_DATABASE_URL='postgres://postgres:konto@127.0.0.1:$port/postgres'"
+
+# 🧹 Remove the local database and its data
+db-down:
+    docker rm -f konto-dev-pg >/dev/null 2>&1 || true
+    docker volume rm konto-dev-pg >/dev/null 2>&1 || true
 
 # The portal in Chromium against the sandbox, with a virtual authenticator and axe
 # (web/e2e/portal.ts).

@@ -81,6 +81,14 @@ erlauben, wird abgelehnt.
   anderer Sachbearbeiter genau diese Revision verifiziert hat; eine Änderung ist wieder
   unverifiziert. Ein Auszahlungslauf wird geprüft, dann bestätigt, und zahlt jedes Guthaben
   einmal; seine Überweisungsdatei wird byte-genau aus dem gespeicherten Lauf neu erzeugt.
+- **Die Dateien der Bank werden geprüft, bevor sie buchen.** Eine [Bankdatei](@/docs/bank.de.md)
+  eines anderen Kontos als der konfigurierten IBAN des Gläubigers wird abgelehnt, ein Auszug,
+  dessen Salden oder Einzelumsätze nicht aufgehen, ganz abgelehnt, und eine Datei wird in
+  festen Grenzen gelesen (16 MiB, 10.000 Umsätze). Ein Umsatz bucht nur, wenn genau ein Konto
+  passt; alles andere wartet auf einen Sachbearbeiter. Ein Lastschriftlauf zieht nur ein, was
+  eine Rechnung unter dem aktuellen Mandat angekündigt hat, und seine Datei entsteht, wie die
+  eines Auszahlungslaufs, aus dem gespeicherten Lauf. Eine Übernahme wird auf den Cent
+  bewiesen, bevor etwas davon gebucht wird.
 - **Das Hauptbuch erhält, was die Bücher enthalten, einmal.** Eine
   [Übergabe](@/docs/general-ledger.de.md) wird nur nach einem Beweis erstellt, dass das Journal
   den Head der vorigen fortsetzt; sie trägt einen Digest über ihren Inhalt, der bei jedem Lesen
@@ -170,3 +178,7 @@ Gegen Folgendes schützt konto nicht:
 Melden Sie sie vertraulich wie in
 [SECURITY.md](https://github.com/hupe1980/konto/blob/main/SECURITY.md) beschrieben, nicht in
 einem öffentlichen Issue.
+
+Ein laufender kontod nennt den Kontakt unter `/.well-known/security.txt` [RFC 9116]: die
+Maintainer von konto oder, mit `KONTO_SECURITY_CONTACT` und `KONTO_SECURITY_POLICY`, das
+eigene Team des Betreibers ([kontod betreiben](@/docs/kontod.de.md#configure)).

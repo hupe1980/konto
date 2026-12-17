@@ -1,0 +1,163 @@
++++
+title = "Die Bank"
+description = "SEPA-Lastschriftläufe als pain.008, Kontoauszüge und Avise (camt.053, camt.054) den Konten zugeordnet, Rücklastschriften mit Grund und Gebühr, und die Übernahme eines anderen Nebenbuchs."
+weight = 62
+
+[extra]
+topic = "Money"
++++
+
+konto spricht mit der Bank des Gläubigers in ISO-20022-Dateien. Es schreibt die
+Lastschriften, die es einzieht (pain.008), und liest, was die Bank gebucht (camt.053-Auszüge,
+camt.054-Avise) und abgelehnt hat (pain.002). Jede Datei entsteht aus dem, was konto
+gespeichert hat, und wird gegen das gelesen, was konto gebucht hat: Derselbe Lauf ergibt
+dieselben Bytes, und derselbe Auszug bucht nichts doppelt. konto spricht nicht selbst mit
+der Bank; der Bankkanal des Betreibers (EBICS, das Online-Banking) trägt die Dateien.
+
+## Lastschriftläufe {#direct-debit-runs}
+
+Die Rechnung ist die Vorabankündigung. Sie nennt Mandat, Gläubiger-ID, Betrag und den
+frühesten Einzugstag; das SEPA-Core-Regelwerk lässt das zu, wenn sie den Zahler 14
+Kalendertage vorher erreicht, sofern beide nichts anderes vereinbart haben [EPC016-06 2025
+v1.1, §4.3.4 PT-04.02]. Ein Lauf zieht einen Posten deshalb nur ein, wenn seine Rechnung
+das aktuelle Mandat des Kontos nennt und mindestens `KONTO_PRENOTIFICATION_DAYS` (Standard
+14) Tage vor dem Einzugstag gestellt wurde. Ein Sachbearbeiter prüft den Lauf und bestätigt
+ihn dann:
+
+```sh
+curl -s "${C[@]}" localhost:8080/v1/debits/review -d '{"collection":"2027-03-03"}'
+# {"run":"DD20270301…","debits":[{"id":"DD…-0001","account":"VK-1000123","amount":"27.71",
+#   "mandate":"VK-1000123-01","sequence":"FRST","bills":["R-2026-000001"],…}],
+#  "skipped":[{"account":"VK-1000456","reason":"not_announced",…}],"review":{…}}
+curl -s "${C[@]}" localhost:8080/v1/debits -d '{"collection":"2027-03-03","review":{…}}'
+curl -s "${C[@]}" -o run.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
+```
+
+- **Was eine Lastschrift einzieht:** die angekündigten Posten, die bis zum Einzugstag fällig
+  sind, abzüglich der offenen Guthaben des Kontos, wenn das mindestens einen Cent ergibt.
+  Guthaben werden zuerst verrechnet, die ältesten zuerst; die Lastschrift gleicht den Rest
+  aus. Aus einem anderen Nebenbuch übernommene Posten haben keine Rechnung; kein Lauf zieht
+  sie ein.
+- **Wer übersprungen wird:** `not_announced` (die Rechnung kam zu spät, um diesen Einzug
+  anzukündigen), `returned` (eine frühere Lastschrift kam zurück und ist noch nicht geklärt).
+- **Der Tag des Laufs** ist kontods heutiger Tag, der deutsche Kalendertag; eine Anfrage,
+  die einen nennt, wird abgelehnt. So lässt sich kein Lauf zurückdatieren, damit eine zu
+  spät gestellte Rechnung angekündigt erscheint, und eine Prüfung, die an einem späteren
+  Tag bestätigt wird, ist veraltet.
+- **Der Einzugstag** ist ein TARGET-Geschäftstag nach dem Tag des Laufs und höchstens 14
+  Tage voraus [EPC016-06 2025 v1.1, §4.3.4]. TARGET ist an Wochenenden, am 1. Januar,
+  Karfreitag, Ostermontag, 1. Mai, 25. und 26. Dezember geschlossen [Leitlinie (EU)
+  2022/912, Anhang I, Anlage V, Nr. 2]. Ein anderer Tag wird mit `422 not_a_target_day`
+  abgelehnt; der Betreff nennt den nächsten möglichen Tag.
+- **`FRST` oder `RCUR`:** Ein Mandat zieht mit `FRST` ein, bis eine Lastschrift darunter
+  nicht abgelehnt wurde, danach mit `RCUR`; ein als genutzt übernommenes Mandat beginnt mit
+  `RCUR`. Das Regelwerk erlaubt `RCUR` auch für den ersten Einzug [EPC016-06 2025 v1.1,
+  §4.8.7 AT-M006]; konto sagt trotzdem `FRST`, wo es stimmt, für Banken, die es prüfen.
+- **Die Bestätigung** bucht jede Lastschrift zum Einzugstag (Forderung an Bank) und bewahrt
+  die pain.008.001.08-Datei auf: ein Zahlungsblock je Sequenztyp (`{run}-FRST`,
+  `{run}-RCUR`), die Kennung der Lastschrift als Ende-zu-Ende-Referenz, die
+  Rechnungsnummern als Verwendungszweck. Ein geänderter Posten, eine geänderte Rechnung oder
+  ein geändertes Mandat ergibt `409 stale_evidence`; ein Gläubiger ohne Gläubiger-ID `422
+  direct_debit_unavailable`.
+
+## Bankdateien {#bank-files}
+
+```sh
+curl -s "${C[@]}" -H 'Content-Type: application/xml' --data-binary @auszug.xml \
+  localhost:8080/v1/bank/files
+# {"file":{"message":"STMT-0303","kind":"camt.053"},"booked":3,"open":1,"replayed":0,
+#  "lines":[{"id":"…","amount":"27.71","state":"booked","target":"debit:DD…-0001",…},…]}
+```
+
+Die Datei eines anderen Kontos wird mit `403 statement_foreign` abgelehnt; ein Auszug, dessen
+Anfangssaldo und Umsätze nicht seinen Endsaldo ergeben oder dessen Einzelumsätze nicht
+aufgehen, mit `422 statement_unbalanced`. Jeder gebuchte Umsatz wird nach der ersten Regel
+zugeordnet, die einen Kandidaten nennt:
+
+| Regel | Trifft | Wird |
+|---|---|---|
+| `end_to_end` | eine Lastschrift, die konto eingezogen hat | der Einzug (`debit:…`) oder seine Rückgabe |
+| `end_to_end` | eine Auszahlung von konto | ausgeführt, oder zurückgekommen und als Guthaben zurückgebucht |
+| `batch` | die Nachrichten-ID eines Laufs, ohne Einzelumsätze | der Lauf (`run:…`), nichts Neues zu buchen |
+| `mandate` | eine Mandatsreferenz | eine Zahlung für dessen Konto |
+| `remittance` | eine Rechnungsnummer oder ein Konto im Verwendungszweck | eine Zahlung für dieses Konto |
+| `iban` | die IBAN eines aktuellen Mandats oder Auszahlungskontos | eine Zahlung für dieses Konto |
+
+Genau ein Kandidat bucht eine Zahlung `bank-<Umsatz>`; keiner oder mehrere lassen den Umsatz
+`open`, mit einer Notiz, warum. Ein Umsatz ist an der Referenz der Bank erkennbar: Ein
+camt.054 und der camt.053, der ihn wiederholt, buchen einmal, und dieselbe Datei noch einmal
+antwortet mit `replayed`. Eine andere Datei unter einer schon gelesenen Nachrichten-ID wird
+mit `409 bank_file_changed` abgelehnt. Vorgemerkte und informative Umsätze werden gezählt,
+nicht gebucht.
+
+### Die offenen Umsätze {#the-open-lines}
+
+`GET /v1/bank/lines?state=open` ist die Klärungsliste. Ein Sachbearbeiter ordnet einen
+Zahlungseingang einem Konto zu (`POST /v1/bank/lines/{id}/assign` mit `{"account":…}`), was
+die Zahlung bucht, oder erledigt einen Umsatz mit Grund (`POST /v1/bank/lines/{id}/dismiss`
+mit `{"reason":…}`), was nichts bucht.
+
+## Rücklastschriften {#returns}
+
+Eine Lastschrift kann zurückkommen: vor der Verrechnung abgelehnt (pain.002), danach
+zurückgegeben (camt), oder auf Verlangen des Zahlers binnen acht Wochen erstattet, binnen 13
+Monaten, wenn sie nicht autorisiert war [BGB § 675x Abs. 2 und 4, § 676b Abs. 2]. konto
+
+- öffnet jeden Posten wieder, den die Lastschrift ausgeglichen hat, mit Vertrag,
+  Fälligkeit und dem Grund der Bank, damit das [Mahnwesen](@/docs/collections.de.md) ihn
+  sieht: „Lastschrift … am 03.03.2027 zurückgegeben: Deckung unzureichend (AM04).“;
+- bucht, was die Bank über den Einzug hinaus belastet hat, als eigenen Posten: den Schaden
+  des Gläubigers, den der Zahler schuldet [BGB § 280 Abs. 1], ohne Umsatzsteuer, weil er
+  keine Leistung bezahlt [UStAE 1.3 Abs. 1]. konto berechnet die tatsächliche Gebühr der
+  Bank, nie eine Pauschale, die in AGB unwirksam ist, wenn sie den zu erwartenden Schaden
+  übersteigt [BGB § 309 Nr. 5];
+- zeigt „Rücklastschrift …: Deckung unzureichend (AM04)“ im Kontoauszug und sendet
+  `de.konto.debit.returned`;
+- überspringt das Konto in späteren Läufen, bis die zurückgegebenen Posten geklärt sind;
+- beendet das Mandat in derselben Buchung, wenn der Grund sagt, dass es nicht mehr trägt:
+  AC01 (IBAN fehlerhaft), AC04 (Konto erloschen), AC06 (Konto gesperrt), AG01 (Lastschrift
+  auf diesem Konto nicht zulässig), MD01 (kein Mandat), MD07 (Zahler verstorben) und SL01
+  (die Bank des Zahlers lässt diesen Gläubiger nicht zu) [EPC173-14 v8.0]. Das Konto zahlt
+  dann per Überweisung, die nächste Rechnung sagt es, und das Ende des Mandats ist das
+  Event `de.konto.mandate.changed` mit `state: ended`. Jeder andere Grund, etwa AM04,
+  lässt das Mandat bestehen; ebenso jeder Grund, wenn der Inhaber seit dem Lauf ein neueres
+  Mandat erteilt hat.
+
+Der Kunde sieht all das im [Kundenportal](@/docs/portal.de.md): eine bestätigte Lastschrift
+als „Wird am 03.03.2027 von DE02 … 2051 abgebucht: 27,71 €.“ (die IBAN nur der Inhaber,
+nie jemand, mit dem er den Zugang teilt); eine Rücklastschrift als kritischen Hinweis mit
+Tag, Grund auf Deutsch, der Gebühr der Bank und der Überweisung, die sie ausgleicht
+(Empfänger, IBAN, Verwendungszweck, Betrag), bis sie bezahlt ist; ein beendetes Mandat
+unter „Bezahlen“ mit Tag und Grund, und das Formular für ein neues ist geöffnet.
+
+Ein pain.002, der die ganze Datei oder einen Zahlungsblock ablehnt, öffnet jede Lastschrift
+darin wieder. Eine Rückgabe, die die Bank außerhalb einer Datei meldet, wird mit
+`POST /v1/debits/{id}/return` und `{"on":…,"reason":"AM04","fee":"3.00"}` erfasst. Die
+Rückgabegründe sind die des EPC [EPC173-14 v8.0]; konto nennt sie auf Deutsch.
+
+## Ein anderes Nebenbuch übernehmen {#taking-over-another-ledger}
+
+```sh
+curl -s "${C[@]}" localhost:8080/v1/ledger/imports -d '{
+  "id":"altsystem-2027-02","on":"2027-02-28","total":"40.00",
+  "accounts":[
+    {"account":"VK-2000001","balance":"50.00",
+     "items":[{"key":"OP-1","contract":"mako:vertrag/V-91","due":"2027-01-15","amount":"30.00","text":"Abschlag Januar"},
+              {"key":"OP-2","contract":"mako:vertrag/V-91","due":"2027-02-15","amount":"20.00"}],
+     "mandate":{"reference":"ALT-4711","iban":"DE75512108001245126199","account_holder":"Max Müller","signed":"2024-05-02","used":true}},
+    {"account":"VK-2000002","balance":"-10.00",
+     "items":[{"key":"OP-3","due":"2027-02-01","amount":"-10.00","text":"Guthaben Schlussrechnung"}]}]}'
+# {"import":"altsystem-2027-02","accounts":2,"items":3,"total":"40.00","total_de":"40,00 €","mandates":1,"replayed":false}
+```
+
+Die Übernahme wird bewiesen, bevor etwas gebucht wird: Die Posten jedes Kontos ergeben
+seinen Saldo, die Salden `total`, auf den Cent. Eine Abweichung lehnt die ganze Übernahme mit
+`422 import_unbalanced` ab; der Betreff nennt jedes abweichende Konto. Eine bewiesene
+Übernahme bucht die Posten jedes Kontos in einem Schritt als Eröffnungsbuchungen gegen
+`Equity:Opening`, mit Vertrag und Fälligkeit, sodass Mahnwesen und Kontoauszug sie wie
+die eigenen behandeln; ein negativer Posten ist ein Guthaben, das der nächste
+Auszahlungslauf auszahlt. Die Mandate kommen mit ihrer Referenz mit; `used: true` sagt, dass
+das bisherige System darunter eingezogen hat. Ein Konto mit Buchungen oder einem Mandat in
+konto wird mit `409 import_conflict` abgelehnt; dieselbe Übernahme noch einmal antwortet mit
+`replayed: true`. Mit `opening` in `KONTO_LEDGER` gehen die Eröffnungsbuchungen an das
+[Hauptbuch](@/docs/general-ledger.de.md).

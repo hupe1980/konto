@@ -28,15 +28,21 @@
 mod allocate;
 mod books;
 mod claims;
+mod collect;
 pub mod extf;
 pub mod handover;
+mod import;
 mod items;
 mod payout;
 mod statement;
 
 pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
-pub use books::{ALLOCATE, Books, Item, Posted};
+pub use books::{ALLOCATE, Books, Item, Posted, Returned};
 pub use claims::bill_posting;
+pub use collect::{COLLECT, Cleared, Debit, Debtor, MAX_DEBITS};
+pub use import::{
+    Difference, MAX_IMPORT_ACCOUNTS, MAX_IMPORT_ITEMS, Opening, OpeningAccount, Proof, prove,
+};
 pub use items::{ItemDraft, bill_items};
 pub use payout::{MAX_PAYOUTS, PAYOUT, Payee, Payout};
 pub use statement::{EntryKind, Statement, StatementLine};

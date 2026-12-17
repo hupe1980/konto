@@ -1,0 +1,46 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.debit.returned.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.debit.returned",
+  "description": "The bank returned a direct debit; its items are open again.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "debit": {
+      "description": "The direct debit's id (its end-to-end reference).",
+      "type": "string"
+    },
+    "reason": {
+      "description": "The bank's reason code (ISO 20022 external code, e.g. `AM04`).",
+      "type": "string"
+    },
+    "on": {
+      "description": "The day the bank returned it.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "debit",
+    "reason",
+    "on"
+  ],
+  "$defs": {
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}

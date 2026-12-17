@@ -60,7 +60,22 @@ pub struct Item {
     pub original: Decimal,
     /// What is still open, positive.
     pub open: Decimal,
+    /// The returned debit that reopened this item, with the bank's reason code.
+    pub returned: Option<Returned>,
+    /// Whether the item is the bank's fee for a returned debit.
+    pub fee: bool,
     pub(crate) posting: PostingRef,
+}
+
+/// The debit whose return reopened an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Returned {
+    /// The debit's id.
+    pub debit: String,
+    /// The bank's reason code, such as `AM04`.
+    pub code: String,
+    /// The day of the return.
+    pub on: Date,
 }
 
 /// One creditor's books.
@@ -186,7 +201,7 @@ impl Books {
         Ok(())
     }
 
-    fn ensure(&mut self, path: &str, kind: AccountKind) -> Result<(), Refusal> {
+    pub(crate) fn ensure(&mut self, path: &str, kind: AccountKind) -> Result<(), Refusal> {
         if self.journal.account(path).is_none() {
             self.journal
                 .open(path, kind, self.first)
@@ -446,6 +461,12 @@ impl Books {
         })
     }
 
+    /// Whether `account` was ever booked.
+    #[must_use]
+    pub fn knows(&self, account: &AccountId) -> bool {
+        self.journal.account(receivable(account).as_str()).is_some()
+    }
+
     /// The account's open items, debit and credit, in log order.
     ///
     /// # Errors
@@ -470,12 +491,27 @@ impl Books {
                     .collect();
                 let bill = dims.get("bill").map(|b| (*b).to_owned());
                 let payment = dims.get("payment").and_then(|p| PaymentId::new(*p).ok());
-                let key = match (&bill, &payment, dims.get("payout-return")) {
-                    (Some(b), _, _) => claims::bill_key(b, o.posting),
-                    (None, Some(p), _) => format!("payment/{p}"),
-                    (None, None, Some(r)) => format!("payout-return/{r}"),
-                    (None, None, None) => format!("entry/{}#{}", o.entry, o.posting),
+                let returned = dims.get("returned").map(|debit| Returned {
+                    debit: (*debit).to_owned(),
+                    code: dims
+                        .get("reason")
+                        .map(|c| (*c).to_owned())
+                        .unwrap_or_default(),
+                    on: o.value_date,
+                });
+                let key = if let Some(r) = &returned {
+                    format!("debit-return/{}#{}", r.debit, o.posting)
+                } else if let Some(import) = dims.get("import") {
+                    format!("import/{import}#{}", o.posting)
+                } else {
+                    match (&bill, &payment, dims.get("payout-return")) {
+                        (Some(b), _, _) => claims::bill_key(b, o.posting),
+                        (None, Some(p), _) => format!("payment/{p}"),
+                        (None, None, Some(r)) => format!("payout-return/{r}"),
+                        (None, None, None) => format!("entry/{}#{}", o.entry, o.posting),
+                    }
                 };
+                let bill = bill.or_else(|| dims.get("of").map(|b| (*b).to_owned()));
                 Item {
                     key,
                     bill,
@@ -488,6 +524,8 @@ impl Books {
                     side: o.side,
                     original: decimal(o.original),
                     open: decimal(o.residual),
+                    fee: dims.contains_key("fee"),
+                    returned,
                     posting: o.posting_ref(),
                 }
             })

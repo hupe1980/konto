@@ -89,7 +89,7 @@ impl<'a> Fact<'a> {
             actor: actor(self.actor),
         };
         let event = build(&Emitter::new(source(state, self.creditor)), &context).map_err(|e| {
-            eprintln!("kontod: event not built: {e}");
+            tracing::error!("event not built: {e}");
             Problem::Internal
         })?;
         debug_assert!(catalogued(event.ty()), "{} is not catalogued", event.ty());

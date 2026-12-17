@@ -1,7 +1,33 @@
 // What kontod answers, as far as the portal reads it. Money is a decimal string throughout.
 
 /** What is open on an account. */
-export type Open = { amount: string; text_de: string; due: string | null; hint_de: string };
+export type Open = {
+  amount: string;
+  text_de: string;
+  due: string | null;
+  hint_de: string;
+  /** A confirmed debit still to be collected; `iban` is masked, and null for a delegate. */
+  debit: {
+    collection: string;
+    collection_de: string;
+    amount: string;
+    amount_de: string;
+    iban: string | null;
+  } | null;
+  /** A debit the bank sent back, while its amount is still open. */
+  returned: {
+    debit: string;
+    on: string;
+    on_de: string;
+    reason: string;
+    reason_de: string;
+    fee: string;
+    fee_de: string;
+    transfer: { iban: string; name: string; reference: string };
+  } | null;
+  /** The one sentence the account leads with, when there is one. */
+  notice: { status: "info" | "critical"; text_de: string } | null;
+};
 
 /** One account of the signed-in person, at one company. */
 export type MyAccount = {
@@ -147,7 +173,11 @@ export type Issued = { id: string; name: string; code: string; expires: string }
 export type Settings = {
   holder: string;
   payment:
-    | { method: "transfer" }
+    | {
+        method: "transfer";
+        /** The mandate a bank return ended, and why. */
+        ended: { mandate: string; on_de: string; reason_de: string; text_de: string } | null;
+      }
     | {
         method: "direct_debit";
         mandate: string;

@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version      = "0.12.2"
+version      = "0.13.0"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
@@ -24,19 +24,19 @@ rust-version = "1.96"
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.12.2" }
-konto-bill = { path = "crates/konto-bill", version = "0.12.2" }
-konto-collect = { path = "crates/konto-collect", version = "0.12.2" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.12.2" }
-konto-render = { path = "crates/konto-render", version = "0.12.2" }
-konto-events = { path = "crates/konto-events", version = "0.12.2" }
-konto-service = { path = "crates/konto-service", version = "0.12.2" }
+konto-core = { path = "crates/konto-core", version = "0.13.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.13.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.13.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.13.0" }
+konto-render = { path = "crates/konto-render", version = "0.13.0" }
+konto-events = { path = "crates/konto-events", version = "0.13.0" }
+konto-service = { path = "crates/konto-service", version = "0.13.0" }
 clap          = { version = "4.6", features = ["derive"] }
 
-billing    = { version = "0.20", default-features = false, features = ["serde"] }
+billing    = { version = "0.21", default-features = false, features = ["serde"] }
 # The e-invoice: the EN 16931 model with its business rules, and its CII and UBL syntaxes.
-en16931         = { version = "0.13", default-features = false, features = ["billing", "time"] }
-en16931-formats = { version = "0.13", default-features = false, features = ["cii", "ubl", "zugferd"] }
+en16931         = { version = "0.14", default-features = false, features = ["billing", "time"] }
+en16931-formats = { version = "0.14", default-features = false, features = ["cii", "ubl", "zugferd"] }
 # The PDF: typeset by Typst as PDF/A-3b and PDF/UA-1, as in the sibling platforms.
 typst           = "0.15.1"
 typst-layout    = "0.15.1"
@@ -66,6 +66,8 @@ time       = { version = "0.3.47", default-features = false }
 axum       = "0.8"
 sqlx       = { version = "0.9", default-features = false, features = ["any", "sqlite", "postgres", "runtime-tokio"] }
 tokio      = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync"] }
+tracing    = { version = "0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["std", "fmt", "env-filter", "json", "ansi"] }
 # Customer sign-in: the passkey ceremonies, and randomness for codes and session tokens.
 webauthn-rs = { version = "0.6", default-features = false, features = ["danger-allow-state-serialisation", "conditional-ui"] }
 # Sign-in with the operator's OpenID Connect provider: the ID token's signature on the RustCrypto
