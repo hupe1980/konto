@@ -316,9 +316,11 @@ describe("the portal", () => {
 
     kontod({ ...desk, "GET /v1/me": anna });
     render(<Portal />);
-    await screen.findByRole("searchbox");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Arbeitsplatz · Stadtwerke Musterstadt GmbH",
-    );
+    // The Desk names its company after it has rendered.
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Arbeitsplatz · Stadtwerke Musterstadt GmbH",
+    });
+    expect(screen.getByRole("searchbox")).toBeTruthy();
   });
 });

@@ -46,13 +46,25 @@ async fn seed(url: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if there.status() != StatusCode::OK {
         let send = async |who: Who, method: &'static str, path: String, body: Value| {
-            let answer = client
+            let mut request = client
                 .request(
                     Method::from_bytes(method.as_bytes()).unwrap_or_default(),
                     format!("{url}{path}"),
                 )
                 .bearer_auth(who.token())
-                .json(&body)
+                .json(&body);
+            // A change of a conditional resource names the tag it read first.
+            if let Some(source) = common::tag_source(method, &path)
+                && let Ok(read) = client
+                    .get(format!("{url}{source}"))
+                    .bearer_auth(who.token())
+                    .send()
+                    .await
+                && let Some(tag) = read.headers().get(reqwest::header::ETAG)
+            {
+                request = request.header(reqwest::header::IF_MATCH, tag);
+            }
+            let answer = request
                 .send()
                 .await
                 .unwrap_or_else(|e| panic!("{method} {path}: {e}"));
