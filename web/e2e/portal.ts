@@ -1,22 +1,26 @@
 // The portal in a real Chromium against the sandbox (Playwright + axe): the read-only token
-// mode, „Rechnung nachrechnen“ under the sandbox's CSP and its fallback, a community
-// member's bill followed to its quarter hours on a desktop and a phone, then a customer who
+// mode with the operator's legal texts, „Rechnung nachrechnen“ under the sandbox's CSP and
+// its fallback, a community member's bill followed to its quarter hours on a desktop and a phone, then a customer who
 // sets up a passkey from an invitation link (a virtual authenticator as the phone), shares
 // and revokes, signs out and in, grants a mandate, confirms with the passkey again, adds the
 // second company and opens its bill; every server text stays text. Then a customer with the
 // sandbox's demo login: unlinked, connected with a code, a change confirmed by a fresh
 // login, signed out through the provider. No console error, no axe violation. Then the design
-// gallery in light, dark and more contrast, and last the landing page's bill demo with its
-// forged line.
+// gallery in light, dark and more contrast; a colleague at the Desk who finds an account,
+// invites its customer and settles the worklist, light and dark; and last the landing page's
+// bill demo with its forged line.
 //
 //   just portal-check                     (builds, starts the sandbox, runs this, stops it)
-//   node e2e/portal.ts http://localhost:8080 <invitation> <second company's code>
+//   node e2e/portal.ts http://localhost:8080 <invitation> <second company's code> <colleague's code>
 import { strict as assert } from "node:assert";
 import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, chromium, type Page } from "playwright";
 
-const [base = "http://localhost:8080", invitation, second] = process.argv.slice(2);
-assert.ok(invitation && second, "pass the sandbox's invitation and the second company's code");
+const [base = "http://localhost:8080", invitation, second, colleague] = process.argv.slice(2);
+assert.ok(
+  invitation && second && colleague,
+  "pass the sandbox's invitation, the second company's code and the colleague's code",
+);
 const TOKEN = "token-of-portal";
 const SUPPLIER = "token-of-portal-nord";
 const CLERK = "token-of-anna";
@@ -66,6 +70,20 @@ try {
   await page.getByText("Nachgerechnet in Ihrem Browser.").waitFor();
   await page.locator("[aria-live=polite] [data-status=done]").waitFor();
   await accessible(page, "the read-only account");
+
+  // ── The operator's legal texts, at the foot of every screen, in a dialog. ──
+  await page.getByRole("button", { name: "Impressum" }).click();
+  const legal = page.getByRole("dialog", { name: "Impressum" });
+  await legal.getByText("Stadtwerke Musterstadt GmbH").waitFor();
+  await accessible(page, "the imprint");
+  await legal.getByRole("button", { name: "Schließen" }).click();
+  await legal.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Barrierefreiheit" }).click();
+  await page
+    .getByRole("dialog", { name: "Barrierefreiheit" })
+    .getByRole("link", { name: /Marktüberwachungsstelle/ })
+    .waitFor();
+  await page.keyboard.press("Escape");
 
   // ── A member of the energy community: every quarter hour behind its bill. ──
   await page.goto("about:blank");
@@ -294,6 +312,8 @@ try {
       body: JSON.stringify({
         person: "p",
         name: evil,
+        staff: [],
+        working_at: null,
         accounts: [
           {
             creditor: "stadtwerke-musterstadt",
@@ -388,6 +408,73 @@ try {
     }
   await designer.close();
 
+  // ── A colleague at the Desk: finds, opens, invites, and settles what waits. ──
+  const desk = await browser.newContext({ reducedMotion: "reduce" });
+  page = await open(desk);
+  const deskCdp = await desk.newCDPSession(page);
+  await deskCdp.send("WebAuthn.enable");
+  await deskCdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await page.goto(`${portal}#invitation=${colleague}`);
+  await page.getByRole("button", { name: "Passkey einrichten" }).click();
+  await page.getByRole("heading", { level: 2, name: /^Arbeitsliste/ }).waitFor();
+  assert.match(
+    (await page.getByRole("heading", { level: 1 }).textContent()) ?? "",
+    /^Arbeitsplatz · /,
+  );
+  for (const kind of [
+    "Zahlung ohne Zuordnung",
+    "Auszahlungskonto prüfen",
+    "Rechnung nicht zugestellt",
+  ])
+    await page.getByRole("heading", { level: 3, name: kind }).waitFor();
+  await accessible(page, "the Desk");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await accessible(page, "the Desk, dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // A name typed as the customer says it, umlauts and case aside; Enter opens the first.
+  const find = page.getByRole("searchbox", { name: /^Konto finden/ });
+  await find.fill("MUSTER");
+  await page.getByText(/(Konto|Konten) gefunden\./).waitFor();
+  await find.press("Enter");
+  await page.getByRole("heading", { level: 2, name: /^Konto / }).waitFor();
+  await page.getByRole("button", { name: "Einladungscode erzeugen" }).click();
+  assert.match(await page.locator("[data-code]").innerText(), /^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
+  await page.getByRole("button", { name: "Drucken" }).waitFor();
+  await accessible(page, "an account at the Desk");
+  // The browser's Back returns to the worklist.
+  await page.goBack();
+  await page.getByRole("heading", { level: 2, name: "Arbeitsliste" }).waitFor();
+
+  // Each item settles in place and leaves the list.
+  await page.getByRole("button", { name: /^Auszahlungskonto von .* freigeben$/ }).click();
+  await page.getByText(/^Auszahlungskonto von .* freigegeben\.$/).waitFor();
+  await page.getByRole("button", { name: /^Rechnung .* per Post senden$/ }).click();
+  await page.getByText(/geht per Post\.$/).waitFor();
+  await page.getByRole("button", { name: /^Zuordnen: / }).click();
+  // The search starts from the payer; this one is no customer, so the clerk types the number.
+  const payee = page.getByRole("searchbox", { name: "Konto für diese Zahlung" });
+  assert.equal(await payee.inputValue(), "Max Fremd");
+  await payee.fill("1000123");
+  await page
+    .getByRole("button", { name: /für diese Zahlung wählen/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Zuordnen bestätigen" }).click();
+  await page.getByText(/^Zahlung dem Konto .* zugeordnet\.$/).waitFor();
+  await page.getByText("Alles erledigt").waitFor();
+  await accessible(page, "the settled worklist");
+  await desk.close();
+
   // ── The landing page's bill: change one amount and the recompute finds it. ──
   const visitor = await browser.newContext();
   page = await open(visitor);
@@ -417,7 +504,7 @@ try {
   const real = errors.filter((e) => !/status of (401|403)/.test(e));
   assert.deepEqual(real, [], "no console error, so no CSP violation either");
   process.stdout.write(
-    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, a community bill down to the quarter hour, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, the design gallery in light, dark and more contrast, demo, axe\n",
+    "🧭 browser: token mode, Nachrechnen under CSP and its fallback, a community bill down to the quarter hour, passkey sign-in, sharing, mandate, step-up, two companies, markup as text, the operator's login, the design gallery in light, dark and more contrast, the Desk, demo, axe\n",
   );
 } catch (error) {
   const shown = await current

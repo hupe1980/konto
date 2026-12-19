@@ -10,6 +10,10 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one story from the inbox to a confirmation sent twice"
+)]
 async fn the_household_money_path_over_the_inbox() {
     let dir = tempfile::tempdir().unwrap();
     let (app, store) = service(&sqlite(&dir)).await;
@@ -62,12 +66,30 @@ async fn the_household_money_path_over_the_inbox() {
         )
     );
 
-    // the same confirmation again: already used, nothing booked
-    let (status, problem, kind) = call(
+    // The same confirmation again, as after a crash past its commit: the bill it sealed, once.
+    let (status, again, _) = call(
         &app,
         "POST",
         &format!("/v1/accounts/{ACCOUNT}/bills/confirm"),
         Some(TOKEN_A),
+        Some(&confirm),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["status"]["number"]["sequence"], 1, "{again}");
+    let review_id = confirm["review"]["id"].as_str().unwrap();
+    let used = store.used_review(review_id).await.unwrap().unwrap();
+    assert_eq!(
+        (used.actor.as_str(), used.action.as_str()),
+        ("clerk:anna", "seal")
+    );
+    assert_eq!(serde_json::from_str::<Value>(&used.outcome).unwrap(), again);
+    // Another clerk cannot reuse the review.
+    let (status, problem, kind) = call(
+        &app,
+        "POST",
+        &format!("/v1/accounts/{ACCOUNT}/bills/confirm"),
+        Some(TOKEN_D),
         Some(&confirm),
     )
     .await;
@@ -76,11 +98,6 @@ async fn the_household_money_path_over_the_inbox() {
         (StatusCode::CONFLICT, "application/problem+json")
     );
     assert_eq!(problem["type"], "urn:konto:refusal:review_already_used");
-    let review_id = confirm["review"]["id"].as_str().unwrap();
-    assert_eq!(
-        store.review_record(review_id).await.unwrap(),
-        Some(("clerk:anna".to_owned(), "seal".to_owned()))
-    );
 
     // a replayed payment changes nothing
     assert_eq!(
@@ -656,7 +673,8 @@ async fn a_restart_changes_nothing() {
     drop(app);
     let (restarted, _) = service(&url).await;
     assert_eq!(read(restarted.clone()).await, before);
-    let (status, problem, _) = call(
+    // The confirmation retried after the restart answers the bill it sealed, and books nothing.
+    let (status, bill, _) = call(
         &restarted,
         "POST",
         &format!("/v1/accounts/{ACCOUNT}/bills/confirm"),
@@ -664,13 +682,8 @@ async fn a_restart_changes_nothing() {
         Some(&confirm),
     )
     .await;
-    assert_eq!(
-        (status, problem["type"].clone()),
-        (
-            StatusCode::CONFLICT,
-            json!("urn:konto:refusal:review_already_used")
-        )
-    );
+    assert_eq!(status, StatusCode::OK, "{bill}");
+    assert_eq!(read(restarted.clone()).await, before);
 }
 
 #[tokio::test]
@@ -854,6 +867,11 @@ async fn the_contract_lists_exactly_the_routes() {
     for (method, path) in ROUTES {
         let concrete = path.replace("{number}", "R-1").replace("{account}", "VK-1");
         let (status, _, _) = call(&app, method, &concrete, None, None).await;
+        // Without a configured file security.txt is rightly 404.
+        if path == "/.well-known/security.txt" {
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            continue;
+        }
         assert!(
             status != StatusCode::NOT_FOUND && status != StatusCode::METHOD_NOT_ALLOWED,
             "{method} {path}: {status}"
@@ -1375,7 +1393,7 @@ async fn a_bill_and_its_delivery_commit_together() {
     // A stray delivery under the next number makes the sealing transaction fail at its end.
     sqlx::any::install_default_drivers();
     let pool = sqlx::AnyPool::connect(&url).await.unwrap();
-    sqlx::query("INSERT INTO deliveries (creditor, number, seq, account, channel, address, document, subject, text, status) VALUES ($1, 'R-2027-000001', 0, 'x', 'post', 'x', 'pdf', 'x', 'x', 'sent')")
+    sqlx::query("INSERT INTO deliveries (creditor, number, seq, account, channel, address, document, subject, text, status, updated) VALUES ($1, 'R-2027-000001', 0, 'x', 'post', 'x', 'pdf', 'x', 'x', 'sent', 0)")
         .bind(A)
         .execute(&pool)
         .await

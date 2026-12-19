@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 pub mod community;
+pub mod desk;
 pub mod idp;
 
 pub const A: &str = "stadtwerke-musterstadt";
@@ -560,6 +561,46 @@ pub fn sqlite(dir: &tempfile::TempDir) -> String {
     )
 }
 
+/// Where the entity tag a change of `path` must name is read: an account's settings for its
+/// payment, delivery and payout account, the holder for itself.
+pub fn tag_source(method: &str, path: &str) -> Option<String> {
+    if !matches!(method, "PUT" | "DELETE") {
+        return None;
+    }
+    let (account, rest) = path.strip_prefix("/v1/accounts/")?.split_once('/')?;
+    let rest = rest.split('?').next()?;
+    let query = path
+        .split_once('?')
+        .map(|(_, q)| format!("?{q}"))
+        .unwrap_or_default();
+    match rest {
+        "payment" | "delivery" | "payout-account" => {
+            Some(format!("/v1/accounts/{account}/settings{query}"))
+        }
+        "holder" => Some(format!("/v1/accounts/{account}/holder{query}")),
+        _ => None,
+    }
+}
+
+/// The current `ETag` of `path`, read with `token`, if it has one.
+pub async fn current_tag(app: &Router, path: &str, token: Option<&str>) -> Option<String> {
+    let mut req = Request::get(path);
+    if let Some(t) = token {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    let response = app
+        .clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    response
+        .headers()
+        .get(header::ETAG)
+        .map(|v| v.to_str().unwrap().to_owned())
+}
+
+/// A call as a well-behaved client makes it: a change of a conditional resource names the
+/// tag it reads first (`tests/conditional.rs` sends the ill-behaved ones by hand).
 pub async fn call(
     app: &Router,
     method: &str,
@@ -570,6 +611,11 @@ pub async fn call(
     let mut req = Request::builder().method(method).uri(path);
     if let Some(t) = token {
         req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    if let Some(source) = tag_source(method, path)
+        && let Some(tag) = current_tag(app, &source, token).await
+    {
+        req = req.header(header::IF_MATCH, tag);
     }
     let req = match body {
         Some(b) => req

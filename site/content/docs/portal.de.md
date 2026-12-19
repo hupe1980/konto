@@ -32,8 +32,10 @@ Sie den Dev-Server mit einem `#token=`-Link. `KONTO_SANDBOX_PORT` wählt einen a
 ## Ausliefern {#serve-it}
 
 kontod liefert das Portal selbst aus, wenn `KONTO_PORTAL` sein Verzeichnis nennt, wie im
-[Container-Image](@/docs/demo.de.md#the-image): unter `/portal/`, mit der Richtlinie unten,
-und aus diesem Verzeichnis nur die Seiten, das Modul und die Assets des Builds.
+[Container-Image](@/docs/demo.de.md#the-image): unter `/portal/`, und aus diesem
+Verzeichnis nur die Seiten, das Modul und die Assets des Builds. Seine Seite bekommt dann
+eine strengere Richtlinie als die unten: bei jedem Laden eine neue Nonce mit
+`'strict-dynamic'`, und Trusted Types ([Seiten und Header](@/docs/security.de.md#pages-and-headers)).
 
 Oder Sie liefern es selbst aus. `npm run build` in `web/` schreibt `web/dist/`:
 `index.html`, `demo.html` (die Seite, die diese Website einbettet; lassen Sie sie weg) und
@@ -61,6 +63,27 @@ Das Portal liest kontod als angemeldeter Kunde: Die Sitzung ist ein HttpOnly-Coo
 kein Skript lesen kann. Mit `#token=…&account=…` liest es stattdessen ein Konto mit einem
 Token der Rolle `portal`, wie es das Backend eines Betreibers tut; dann ändert es nichts.
 
+## Pflichttexte {#legal-texts}
+
+Jede Seite endet mit dem Impressum [DDG § 5 Abs. 1], der Datenschutzerklärung
+[DSGVO Art. 13] und der Erklärung zur Barrierefreiheit [BFSG § 14 Abs. 1, Anlage 3] des
+Betreibers; jeder Text öffnet sich in einem Dialog. kontod liefert sie unter `GET /v1/legal`
+aus dem Verzeichnis, das `KONTO_LEGAL` nennt:
+
+```text
+impressum.txt         das Impressum
+datenschutz.txt       die Datenschutzerklärung
+barrierefreiheit.txt  die Erklärung zur Barrierefreiheit
+```
+
+Einfacher UTF-8-Text, je höchstens 64 KiB, gezeigt wie geschrieben, mit seinen
+Zeilenumbrüchen. Nach der Erklärung zur Barrierefreiheit folgt die
+Marktüberwachungsbehörde, an die sich Kunden wenden können, die MLBF
+[BFSG Anlage 3 Nr. 1]. konto schreibt keinen dieser Texte:
+Was darin stehen muss, hängt vom Betreiber ab. Ein fehlender Text wird weggelassen, und
+`/readyz` warnt, solange das Portal ausgeliefert wird. Die Demo bringt erfundene Texte in
+`deploy/demo/legal/` mit.
+
 ## Was es zeigt {#what-it-shows}
 
 | Ansicht | Aufgabe |
@@ -72,6 +95,7 @@ Token der Rolle `portal`, wie es das Backend eines Betreibers tut; dann ändert 
 | Herleitung | auf einer Zeile mit [Nachweisen](@/docs/evidence.de.md): die Regel, die Tage als Kalender, die Viertelstunden eines Tages mit dem, woraus sie berechnet wurden; bei einer Korrektur vorher und jetzt |
 | Bezahlen, Rechnungen erhalten | für den Inhaber: ein SEPA-Lastschriftmandat unter seinem Text oder Überweisung, und warum eine Rücklastschrift das Mandat beendet hat ([Rücklastschriften](@/docs/bank.de.md#returns)); E-Mail mit Zustimmung oder Post ([Zahlung und Versand](@/docs/self-service.de.md)) |
 | Zugang teilen | für den Inhaber: lesend bis zu einem Datum teilen, sehen, wer Zugang hat, widerrufen ([Anmeldung](@/docs/sign-in.de.md)) |
+| Arbeitsplatz | für Mitarbeitende statt der Konten: Suche, die Arbeitsliste mit ihren Aktionen, ein Konto wie die Kundin es sieht mit „Kunden einladen“, Kollegen ([Arbeitsplatz](@/docs/desk.de.md)) |
 
 Ein Browser ohne Passkeys sieht einen deutschen Hinweis statt einer Schaltfläche, die
 nicht funktionieren kann, und den Login des Betreibers, wo es einen gibt. Die JSON-Formen

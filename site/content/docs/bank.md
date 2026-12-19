@@ -55,6 +55,17 @@ curl -s "${C[@]}" -o run.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
   (`{run}-FRST`, `{run}-RCUR`), the debit id as end-to-end id, the bill numbers as
   Verwendungszweck. A changed item, bill or mandate refuses `409 stale_evidence`; a
   creditor without a creditor id `422 direct_debit_unavailable`.
+- **Confirming again** after a crash, a timeout or a lost answer, by the clerk who
+  confirmed, answers the run as it was confirmed, with `Idempotent-Replayed: true`, and
+  books nothing. Another clerk gets `409 review_already_used`.
+- **Two runs in one week** are two runs. After an outage the November debits may go on
+  Wednesday and the December debits on Friday. Each run collects only items in no
+  confirmed run, from bills issued in time to announce its own day. Each has its own file,
+  and a return reopens only its own debit's items.
+- **What the bank says:** `GET /v1/debit-runs/{run}` has `bank`. It is `booked` (with `on`)
+  once a statement books the run as a batch or books every debit. Until two TARGET days
+  after the collection day it is `pending`, and `unconfirmed` (with `since`) after that.
+  Check `bank` before sending a file again.
 
 ## Bank files
 

@@ -1,7 +1,8 @@
-//! Who is calling: a bearer token (one creditor and one actor each), or a customer's
-//! session cookie (one person and the accounts of their current grants, at every creditor
-//! of the sign-in). A request names its creditor with `?creditor=`; a session whose grants
-//! are at one creditor may leave it out.
+//! Who is calling: a bearer token (one creditor and one actor each), or a person's session
+//! cookie: a customer (the accounts of their current grants, at every creditor of the
+//! sign-in), or a staff member acting as clerk where they hold a staff grant. A request
+//! names its creditor with `?creditor=`; a session whose grants are at one creditor may
+//! leave it out.
 
 use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, COOKIE, ORIGIN};
@@ -29,8 +30,26 @@ pub struct Caller {
     pub role: Role,
     /// The engine a producer token speaks for.
     pub engine: Option<String>,
-    /// A signed-in customer's scope; `None` for a token, which reaches every account.
+    /// A signed-in customer's scope; `None` for a token or a staff member, who reach every
+    /// account of the creditor.
     pub customer: Option<Customer>,
+    /// The signed-in staff member behind a clerk session; `None` for a token or a customer.
+    pub staff: Option<Staff>,
+}
+
+/// A signed-in staff member, acting as clerk at the caller's creditor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Staff {
+    /// The person's id.
+    pub person: String,
+    /// The person's name.
+    pub name: String,
+    /// The session token's hash, to sign out.
+    pub session: String,
+    /// How the session signed in: `passkey` or `oidc`.
+    pub method: String,
+    /// The creditors where the person holds a current staff grant.
+    pub creditors: Vec<CreditorId>,
 }
 
 /// A signed-in person and what they may read now.
@@ -54,6 +73,8 @@ pub struct Customer {
     pub all: Vec<Access>,
     /// The grants are at several creditors and the request named none.
     pub unchosen: bool,
+    /// The creditors where the person holds a current staff grant, for their overview.
+    pub staff: Vec<CreditorId>,
 }
 
 /// One current grant.
@@ -152,6 +173,8 @@ impl Caller {
     pub fn may(&self, policy: &Policy, action: Action) -> Result<(), Problem> {
         if policy.allows(self, action, Resource::Creditor(self.creditor.as_str())) {
             Ok(())
+        } else if self.customer.as_ref().is_some_and(|c| c.unchosen) {
+            self.chosen()
         } else if self.creditor == self.home {
             Err(self.forbidden())
         } else {
@@ -259,6 +282,7 @@ impl AppState {
                     role: entry.role,
                     engine: entry.engine.clone(),
                     customer: None,
+                    staff: None,
                 });
             }
         }
@@ -285,6 +309,7 @@ enum Credential {
         token: String,
         changes: bool,
         origin: Option<String>,
+        site: Option<String>,
     },
     Nothing,
 }
@@ -333,9 +358,27 @@ fn credential(parts: &Parts) -> Credential {
                 .get(ORIGIN)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned),
+            site: parts
+                .headers
+                .get("sec-fetch-site")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned),
         },
         None => Credential::Nothing,
     }
+}
+
+/// Whether a change with a session comes from the portal's own pages: `Sec-Fetch-Site`
+/// `same-origin` or `none` where the browser sends it, and an `Origin` equal to the sign-in
+/// origin, which a browser sends with every change; without `Origin`, Fetch Metadata alone
+/// must vouch for it.
+fn same_origin(site: Option<&str>, origin: Option<&str>, expected: Option<&str>) -> bool {
+    let site_ok = site.is_none_or(|s| s == "same-origin" || s == "none");
+    let origin_ok = match origin {
+        Some(origin) => Some(origin) == expected,
+        None => site.is_some(),
+    };
+    site_ok && origin_ok
 }
 
 impl Caller {
@@ -356,12 +399,13 @@ impl Caller {
                 token,
                 changes,
                 origin,
+                site,
             } => {
                 let caller = state.session_caller(&token, named.as_deref()).await?;
                 let expected = state.signin.as_ref().map(|s| s.origin.as_str());
-                // SameSite=Strict keeps the cookie off cross-site requests; the origin check
-                // also refuses a same-site page of another origin.
-                if changes && origin.as_deref() != expected {
+                // SameSite=Strict keeps the cookie off cross-site requests; Fetch Metadata and
+                // the origin also refuse a same-site page of another origin.
+                if changes && !same_origin(site.as_deref(), origin.as_deref(), expected) {
                     return Err(Problem::Refused(Refusal::new(
                         RefusalKind::ForeignOrigin,
                         "Diese Aktion ist nur auf der Seite des Kundenkontos möglich.",
@@ -445,8 +489,12 @@ action_extractor!(
     Documents: DocumentRead
 );
 action_extractor!(
-    /// A signed-in customer, about their own access.
+    /// A signed-in person, customer or staff, about their own access.
     Person: MeUse
+);
+action_extractor!(
+    /// The Desk: search and worklist; a clerk.
+    Desk: DeskUse
 );
 action_extractor!(
     /// Payment and delivery settings; the route also asks [`Caller::manages`].
@@ -469,3 +517,28 @@ action_extractor!(
     /// accounting integration, or a clerk.
     Accountant: BooksHandover
 );
+
+#[cfg(test)]
+mod tests {
+    use super::same_origin;
+
+    #[test]
+    fn a_session_changes_only_from_its_own_pages() {
+        let home = Some("https://kunden.example");
+        assert!(same_origin(Some("same-origin"), home, home));
+        assert!(
+            same_origin(None, home, home),
+            "a browser without Fetch Metadata"
+        );
+        assert!(same_origin(Some("same-origin"), None, home));
+        for (site, origin) in [
+            (Some("cross-site"), home),
+            (Some("same-site"), home),
+            (Some("same-origin"), Some("https://shop.kunden.example")),
+            (None, Some("https://evil.example")),
+            (None, None),
+        ] {
+            assert!(!same_origin(site, origin, home), "{site:?} {origin:?}");
+        }
+    }
+}

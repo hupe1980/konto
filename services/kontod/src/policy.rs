@@ -39,8 +39,10 @@ pub enum Action {
     AccessManage,
     /// The payment and delivery settings pages.
     SettingsUse,
-    /// A signed-in customer's own pages.
+    /// A signed-in person's own pages.
     MeUse,
+    /// The Desk: search and worklist.
+    DeskUse,
     /// Read one account.
     AccountRead,
     /// Change one account's payment and delivery.
@@ -63,7 +65,7 @@ pub enum Action {
 
 impl Action {
     /// Every action.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::ChargeDeliver,
         Self::BillSeal,
         Self::AccountsRead,
@@ -74,6 +76,7 @@ impl Action {
         Self::AccessManage,
         Self::SettingsUse,
         Self::MeUse,
+        Self::DeskUse,
         Self::AccountRead,
         Self::AccountManage,
         Self::OrderPull,
@@ -99,6 +102,7 @@ impl Action {
             Self::AccessManage => "access.manage",
             Self::SettingsUse => "settings.use",
             Self::MeUse => "me.use",
+            Self::DeskUse => "desk.use",
             Self::AccountRead => "account.read",
             Self::AccountManage => "account.manage",
             Self::OrderPull => "order.pull",
@@ -244,6 +248,12 @@ impl Policy {
                 ),
                 ("accounts".to_owned(), set(accounts)),
                 ("holds".to_owned(), set(holds)),
+                (
+                    "signed".to_owned(),
+                    RestrictedExpression::new_bool(
+                        caller.customer.is_some() || caller.staff.is_some(),
+                    ),
+                ),
             ]),
             HashSet::new(),
         );

@@ -6,8 +6,9 @@
 //! change needs a sign-in within the last 15 minutes, so an unattended or stolen session
 //! cannot point the debits at another account. Every change is logged.
 
-use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use konto_bill::Buyer;
 use konto_core::{AccountId, Refusal, RefusalKind, day, format_date_de};
 use serde::Deserialize;
@@ -16,6 +17,7 @@ use time::Date;
 
 use crate::access::{name, stamp};
 use crate::auth::{Caller, Settings};
+use crate::conditional::{check, etag, tagged};
 use crate::emit::{Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::routes::{Body, Channel, postal};
@@ -172,7 +174,11 @@ async fn ended(state: &AppState, creditor: &str, account: &AccountId) -> Result<
 }
 
 /// The settings as the caller may see them.
-async fn view(state: &AppState, caller: &Caller, account: &AccountId) -> Result<Value, Problem> {
+pub(crate) async fn view(
+    state: &AppState,
+    caller: &Caller,
+    account: &AccountId,
+) -> Result<Value, Problem> {
     let creditor = caller.creditor.as_str();
     let (buyer, channel) = holder(state, caller, account).await?;
     let seller = state
@@ -259,9 +265,24 @@ pub(crate) async fn settings(
     State(state): State<AppState>,
     Settings(caller): Settings,
     Path(account): Path<AccountId>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     caller.manages(&state.policy, &account)?;
-    Ok(Json(view(&state, &caller, &account).await?))
+    Ok(tagged(view(&state, &caller, &account).await?))
+}
+
+/// Hold the tenant while a change of `account`'s settings runs, after checking that it names
+/// the settings as they are now; one change cannot overwrite another unseen.
+pub(crate) async fn unchanged(
+    state: &AppState,
+    caller: &Caller,
+    account: &AccountId,
+    headers: &HeaderMap,
+) -> Result<tokio::sync::OwnedMutexGuard<crate::state::Tenant>, Problem> {
+    let tenant = state.tenant(&caller.creditor).await?;
+    let guard = tenant.lock_owned().await;
+    let current = etag(&view(state, caller, account).await?);
+    check(headers, Some(&current))?;
+    Ok(guard)
 }
 
 /// How the holder pays.
@@ -288,10 +309,12 @@ pub(crate) async fn payment(
     State(state): State<AppState>,
     Settings(caller): Settings,
     Path(account): Path<AccountId>,
+    headers: HeaderMap,
     Body(choice): Body<PaymentChoice>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     caller.manages(&state.policy, &account)?;
     recent(&state, &caller)?;
+    let _unchanged = unchanged(&state, &caller, &account, &headers).await?;
     let creditor = caller.creditor.as_str();
     holder(&state, &caller, &account).await?;
     let now = state.now();
@@ -376,7 +399,7 @@ pub(crate) async fn payment(
             }
         }
     }
-    Ok(Json(view(&state, &caller, &account).await?))
+    Ok(tagged(view(&state, &caller, &account).await?))
 }
 
 /// A mandate granted or ended, for the operator.
@@ -497,10 +520,12 @@ pub(crate) async fn delivery(
     State(state): State<AppState>,
     Settings(caller): Settings,
     Path(account): Path<AccountId>,
+    headers: HeaderMap,
     Body(choice): Body<DeliveryChoice>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     caller.manages(&state.policy, &account)?;
     recent(&state, &caller)?;
+    let _unchanged = unchanged(&state, &caller, &account, &headers).await?;
     let (mut buyer, _) = holder(&state, &caller, &account).await?;
     let now = state.now();
     let channel = match choice {
@@ -531,7 +556,7 @@ pub(crate) async fn delivery(
         )
         .await
         .map_err(|e| db(&e))?;
-    Ok(Json(view(&state, &caller, &account).await?))
+    Ok(tagged(view(&state, &caller, &account).await?))
 }
 
 #[cfg(test)]

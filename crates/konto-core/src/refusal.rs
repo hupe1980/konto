@@ -150,6 +150,15 @@ pub enum RefusalKind {
     IdempotencyKeyReused,
     /// An `Idempotency-Key` whose first request is still running.
     IdempotencyKeyInFlight,
+    /// A change of an existing resource without `If-Match` [RFC 6585 § 3].
+    PreconditionRequired,
+    /// A change whose `If-Match` names a state the resource is no longer in
+    /// [RFC 9110 § 13.1.1].
+    PreconditionFailed,
+    /// Ending the last current staff grant of a creditor from a staff session.
+    StaffLast,
+    /// A search shorter than 2 or longer than 100 characters.
+    QueryTooShort,
     /// An evidence document whose digest is not the one the charge carries.
     EvidenceForeign,
     /// An evidence trace that does not cover the charge's period or add up to its quantity.
@@ -182,7 +191,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 87] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -252,6 +261,10 @@ impl RefusalKind {
         Self::IdempotencyKeyMismatch,
         Self::IdempotencyKeyReused,
         Self::IdempotencyKeyInFlight,
+        Self::PreconditionRequired,
+        Self::PreconditionFailed,
+        Self::StaffLast,
+        Self::QueryTooShort,
         Self::EvidenceForeign,
         Self::EvidenceInvalid,
         Self::EvidenceMissing,
@@ -341,6 +354,10 @@ impl RefusalKind {
             Self::IdempotencyKeyMismatch => "idempotency_key_mismatch",
             Self::IdempotencyKeyReused => "idempotency_key_reused",
             Self::IdempotencyKeyInFlight => "idempotency_key_in_flight",
+            Self::PreconditionRequired => "precondition_required",
+            Self::PreconditionFailed => "precondition_failed",
+            Self::StaffLast => "staff_last",
+            Self::QueryTooShort => "query_too_short",
             Self::EvidenceForeign => "evidence_foreign",
             Self::EvidenceInvalid => "evidence_invalid",
             Self::EvidenceMissing => "evidence_missing",
@@ -506,6 +523,16 @@ impl RefusalKind {
             Self::IdempotencyKeyInFlight => {
                 "Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch."
             }
+            Self::PreconditionRequired => {
+                "Den Stand zuerst lesen und seinen ETag als If-Match mitsenden."
+            }
+            Self::PreconditionFailed => {
+                "Der Stand wurde inzwischen geändert: neu lesen, prüfen und mit dem neuen ETag erneut senden."
+            }
+            Self::StaffLast => {
+                "Zuerst eine Kollegin oder einen Kollegen einladen; der letzte Zugang am Arbeitsplatz bleibt."
+            }
+            Self::QueryTooShort => "Mindestens 2 und höchstens 100 Zeichen eingeben.",
             Self::EvidenceForeign => {
                 "Genau das Dokument senden, dessen Prüfsumme die Position nennt; nach einer Änderung die Position korrigieren."
             }

@@ -15,6 +15,11 @@ pub trait Operations: Clone + Send + Sync + 'static {
     /// Its metrics in OpenMetrics text, without the final `# EOF`. Names start with the
     /// service's prefix; no label names a customer, an account or a person.
     fn metrics(&self) -> impl Future<Output = String> + Send;
+    /// What the operator should fix but that does not stop the service, one German sentence
+    /// each: `/readyz` lists them and stays ready.
+    fn warnings(&self) -> impl Future<Output = Vec<String>> + Send {
+        std::future::ready(Vec::new())
+    }
 }
 
 /// The operations router.
@@ -27,11 +32,21 @@ pub fn router<O: Operations>(ops: O) -> Router {
             get(move || {
                 let ops = ready.clone();
                 async move {
-                    if ops.ready().await {
-                        (StatusCode::OK, "ok")
-                    } else {
-                        (StatusCode::SERVICE_UNAVAILABLE, "not ready")
+                    if !ops.ready().await {
+                        return (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            [(header::RETRY_AFTER, "5")],
+                            "not ready\n",
+                        )
+                            .into_response();
                     }
+                    let mut text = "ok\n".to_owned();
+                    for warning in ops.warnings().await {
+                        text.push_str("Warnung: ");
+                        text.push_str(&warning);
+                        text.push('\n');
+                    }
+                    text.into_response()
                 }
             }),
         )
@@ -132,6 +147,10 @@ mod tests {
         assert_eq!(
             get(router(Fake(false)), "/readyz").await.0,
             StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            get(router(Fake(true)), "/readyz").await,
+            (StatusCode::OK, "ok\n".to_owned())
         );
         let (_, text) = get(router(Fake(true)), "/metrics").await;
         assert!(

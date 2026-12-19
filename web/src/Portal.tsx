@@ -1,31 +1,37 @@
 // The Kundenportal: sign in, pick an account of any company, read it and its bill, and,
 // as its holder, manage payment, delivery and who else may read it.
-import { useEffect, useRef, useState } from "react";
-import { Access } from "./Access.tsx";
-import { Account } from "./Account.tsx";
+import { useEffect, useState } from "react";
 import { Accounts, keyOf } from "./Accounts.tsx";
-import { API, messageOf, named, Problem, send, tokenMode } from "./api.ts";
-import { BillView, documentUrl } from "./Bill.tsx";
-import { useLoad } from "./load.ts";
-import { Settings } from "./Settings.tsx";
+import { AccountView } from "./AccountView.tsx";
+import { API, messageOf, Problem, send, tokenMode } from "./api.ts";
+import { Desk } from "./Desk.tsx";
+import { Legal } from "./Legal.tsx";
 import { Signin } from "./Signin.tsx";
-import type { BillAnswer, Me, MyAccount, Overview, SigninState } from "./types.ts";
+import type { Me, MyAccount } from "./types.ts";
 import { Button, Failure, Loading } from "./ui.tsx";
 
-/** The recompute module, next to the page. */
-const WASM = `${import.meta.env.BASE_URL}konto_wasm.wasm`;
-
 export function Portal() {
+  // A colleague signed in at the Desk reads „Arbeitsplatz“, a customer their account.
+  const [desk, setDesk] = useState<string | null>(null);
+  const title = desk ? `Arbeitsplatz · ${desk}` : "Ihr Kundenkonto";
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
   return (
-    <div className="min-h-full">
-      <header className="material sticky top-0 z-10 border-b border-separator">
+    <div className="flex min-h-full flex-col">
+      <header
+        className={`material sticky top-0 z-10 border-b border-separator ${desk ? "print:hidden" : ""}`}
+      >
         <div className="mx-auto flex max-w-6xl items-center px-4 py-3 sm:px-6">
-          <h1 className="text-title2 font-semibold">Ihr Kundenkonto</h1>
+          <h1 className="text-title2 font-semibold">{title}</h1>
         </div>
       </header>
-      <main className="mx-auto grid max-w-6xl gap-10 px-4 py-6 sm:px-6">
-        {tokenMode ? <ReadOnly /> : <Customer />}
+      <main className="mx-auto grid w-full max-w-6xl flex-1 content-start gap-10 px-4 py-6 sm:px-6">
+        {tokenMode ? <ReadOnly /> : <Customer onDesk={setDesk} />}
       </main>
+      <div className={desk ? "print:hidden" : ""}>
+        <Legal />
+      </div>
     </div>
   );
 }
@@ -40,7 +46,7 @@ function ReadOnly() {
   return <AccountView creditor={null} account={account} holder={false} />;
 }
 
-function Customer() {
+function Customer({ onDesk }: { onDesk: (company: string | null) => void }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [message, setMessage] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState<string | null>(null);
@@ -51,6 +57,12 @@ function Customer() {
       error instanceof Problem && error.status === 401 ? setMe(null) : setFailed(messageOf(error)),
     );
   }, []);
+
+  const staff = me ? me.staff.length > 0 : false;
+  // The Desk names the company it works for; a customer's portal names none.
+  useEffect(() => {
+    if (!staff) onDesk(null);
+  }, [staff, onDesk]);
 
   // The chosen account, kept across a refreshed list; the first one otherwise.
   const current =
@@ -72,7 +84,7 @@ function Customer() {
   if (me === null) return <Signin onSignedIn={setMe} {...(message ? { message } : {})} />;
   return (
     <>
-      <p className="flex flex-wrap items-baseline gap-x-4" data-signed-in>
+      <p className="flex flex-wrap items-baseline gap-x-4 print:hidden" data-signed-in>
         <span>
           Angemeldet als <strong>{me.name}</strong>
         </span>
@@ -80,12 +92,14 @@ function Customer() {
           Abmelden
         </Button>
       </p>
-      {me.accounts.length === 0 ? (
+      {staff ? (
+        <Desk me={me} onMe={setMe} onCompany={onDesk} />
+      ) : me.accounts.length === 0 ? (
         <p>Zu Ihrem Zugang gehört gerade kein Konto.</p>
       ) : (
         <Accounts me={me} chosen={current && keyOf(current)} onChoose={setChosen} onMe={setMe} />
       )}
-      {current && (
+      {!staff && current && (
         <AccountView
           key={keyOf(current)}
           creditor={current.creditor}
@@ -93,65 +107,6 @@ function Customer() {
           holder={current.kind === "holder"}
           signin={me.signin}
         />
-      )}
-    </>
-  );
-}
-
-/** One account with its bill beside it, and for the holder what they manage. */
-function AccountView({
-  creditor,
-  account,
-  holder,
-  signin,
-}: {
-  creditor: string | null;
-  account: string;
-  holder: boolean;
-  signin?: SigninState;
-}) {
-  const overview = useLoad<Overview>(
-    named(`${API}/accounts/${encodeURIComponent(account)}/overview`, creditor),
-  );
-  const [picked, setPicked] = useState<string | null>(null);
-  const billRef = useRef<HTMLDivElement>(null);
-  const number =
-    picked ??
-    (overview.loaded.state === "done" ? (overview.loaded.data.last_bill?.number ?? null) : null);
-  const src = number ? named(`${API}/bills/${encodeURIComponent(number)}`, creditor) : null;
-  const bill = useLoad<BillAnswer>(src);
-
-  function open(n: string) {
-    setPicked(n);
-    billRef.current?.focus({ preventScroll: true });
-    billRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  return (
-    <>
-      <div className="grid items-start gap-10 lg:grid-cols-[5fr_6fr]">
-        <Account overview={overview.loaded} onOpen={open} />
-        <div ref={billRef} tabIndex={-1} className="outline-none">
-          {src && bill.loaded.state === "loading" && <Loading>Rechnung wird geladen …</Loading>}
-          {bill.loaded.state === "failed" && <Failure>{bill.loaded.error.message}</Failure>}
-          {src && bill.loaded.state === "done" && (
-            <BillView
-              answer={bill.loaded.data}
-              sources={{
-                pdf: documentUrl(src, "pdf"),
-                xml: documentUrl(src, "xrechnung"),
-                wasm: WASM,
-                evidence: (charge) => documentUrl(src, `evidence/${encodeURIComponent(charge)}`),
-              }}
-            />
-          )}
-        </div>
-      </div>
-      {holder && creditor && (
-        <>
-          <Settings creditor={creditor} account={account} {...(signin ? { signin } : {})} />
-          <Access creditor={creditor} account={account} />
-        </>
       )}
     </>
   );

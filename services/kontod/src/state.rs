@@ -351,8 +351,12 @@ pub struct Inner {
     pub signin: Option<Signin>,
     /// Where the contract engines reach kontod.
     pub public_url: Option<String>,
-    /// What `security.txt` names.
-    pub security: crate::config::SecurityTxt,
+    /// The operator's signed security.txt.
+    pub security_txt: Option<std::path::PathBuf>,
+    /// The operator's legal texts for the Kundenportal.
+    pub legal: Option<std::path::PathBuf>,
+    /// The operator's additions to `Strict-Transport-Security`.
+    pub hsts: Option<String>,
     /// The engines whose signed events the inbox accepts.
     pub senders: Vec<crate::config::Sender>,
     /// Where konto pushes its events.
@@ -444,7 +448,9 @@ impl AppState {
             portal: config.portal,
             signin,
             public_url: config.public_url,
-            security: config.security,
+            security_txt: config.security_txt,
+            legal: config.legal,
+            hsts: config.hsts,
             senders: config.senders,
             subscribers: config.subscribers,
             ledgers: config.ledgers,

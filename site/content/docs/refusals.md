@@ -90,10 +90,14 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `self_billing_missing` | 422 | A Gutschrift without the generator's agreement, tax identification or verified payout account. | Gutschriftsvereinbarung mit Datum, Steuernummer oder USt-IdNr. und ein geprüftes Auszahlungskonto hinterlegen. |
 | `payout_account_unverified` | 409 | A payout to an account no second person has verified, or that changed since. | Das Auszahlungskonto von einer zweiten Person prüfen lassen und neu prüfen. |
 | `four_eyes` | 409 | The same person entered and would verify a payout account. | Eine andere Person prüft das Auszahlungskonto. |
+| `staff_last` | 409 | A staff member would end the last current staff grant of the company. | Zuerst eine Kollegin oder einen Kollegen einladen; der letzte Zugang am Arbeitsplatz bleibt. |
+| `query_too_short` | 422 | A search under 2 or over 100 characters. | Mindestens 2 und höchstens 100 Zeichen eingeben. |
 | `idempotency_key_invalid` | 400 | An `Idempotency-Key` that is empty, too long or not printable ASCII. | Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden. |
 | `idempotency_key_mismatch` | 400 | An `Idempotency-Key` that differs from the body's own reference. | Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen. |
 | `idempotency_key_reused` | 422 | An `Idempotency-Key` used before for another request. | Für eine andere Anfrage einen neuen Idempotency-Key verwenden. |
 | `idempotency_key_in_flight` | 409 | An `Idempotency-Key` whose first request is still running. | Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch. |
+| `precondition_required` | 428 | A change of an existing resource without `If-Match` [RFC 6585 § 3]. | Den Stand zuerst lesen und seinen ETag als If-Match mitsenden. |
+| `precondition_failed` | 412 | A change whose `If-Match` names a state the resource is no longer in [RFC 9110 § 13.1.1]. | Der Stand wurde inzwischen geändert: neu lesen, prüfen und mit dem neuen ETag erneut senden. |
 | `evidence_foreign` | 422 | An evidence document whose digest is not the one the charge carries. | Genau das Dokument senden, dessen Prüfsumme die Position nennt; nach einer Änderung die Position korrigieren. |
 | `evidence_invalid` | 422 | An evidence trace that does not cover the charge's period or add up to its quantity. | Die Reihe muss den Leistungszeitraum lückenlos abdecken und genau die Menge der Position ergeben. |
 | `evidence_missing` | 409 | The evidence of the charge a correction corrects is not there. | Zuerst den Nachweis der korrigierten Position senden. |

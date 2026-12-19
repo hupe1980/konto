@@ -589,6 +589,28 @@ impl Store {
         Ok(rows.iter().map(line).collect())
     }
 
+    /// The booking days of the bank lines naming debit run `run`: as a batch (`run:`) or as
+    /// one of its debits (`debit:`), with the debits named.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn run_lines(
+        &self,
+        creditor: &str,
+        run: &str,
+    ) -> Result<Vec<(String, String)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT target, booked FROM bank_lines WHERE creditor = $1 AND state = 'booked' AND (target = $2 OR target LIKE $3) ORDER BY booked",
+        )
+        .bind(creditor)
+        .bind(format!("run:{run}"))
+        .bind(format!("debit:{run}-%"))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+    }
+
     /// Store a line that books nothing; false when a line of this id is stored already.
     ///
     /// # Errors

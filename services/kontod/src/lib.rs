@@ -34,17 +34,22 @@
 pub mod access;
 pub mod auth;
 pub mod bank;
+pub mod catalog;
+pub mod conditional;
 pub mod config;
 pub mod debits;
+pub mod desk;
 mod dev;
 mod emit;
 pub mod erasure;
 pub mod events;
 pub mod evidence;
 pub mod feed;
+pub mod headers;
 pub mod idempotency;
 pub mod import;
 pub mod ledger;
+pub mod legal;
 pub mod oidc;
 pub mod operations;
 pub mod payouts;
@@ -53,6 +58,7 @@ pub mod portal;
 pub mod problem;
 pub mod profiles;
 pub mod routes;
+pub mod security_txt;
 pub mod settings;
 pub mod sites;
 pub mod state;
@@ -75,8 +81,11 @@ pub const MAX_BODY: usize = 16 * 1024 * 1024;
 pub fn app(state: AppState) -> Router {
     let mut router = Router::new()
         .route("/health", get(routes::health))
-        .route("/.well-known/security.txt", get(routes::security_txt))
+        .route(security_txt::PATH, get(security_txt::serve))
+        .route("/security.txt", get(security_txt::legacy))
+        .route(catalog::PATH, get(catalog::serve))
         .route("/openapi.json", get(routes::openapi))
+        .route("/v1/legal", get(legal::read))
         .route("/v1/bills/preview", post(routes::bill_preview))
         .route("/v1/charges", post(routes::deliver_charges))
         .route(
@@ -119,7 +128,10 @@ pub fn app(state: AppState) -> Router {
             "/v1/deliveries/{number}/requeue",
             post(routes::delivery_requeue),
         )
-        .route("/v1/accounts/{account}/holder", put(routes::holder))
+        .route(
+            "/v1/accounts/{account}/holder",
+            get(routes::holder_read).put(routes::holder),
+        )
         .route("/v1/payments", post(routes::payment))
         .route(
             "/v1/accounts/{account}/allocations/review",
@@ -155,6 +167,11 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/signin/register/finish", post(access::register_finish))
         .route("/v1/signout", post(access::signout))
         .route("/v1/me", get(access::me_read))
+        .route("/v1/staff", get(access::staff))
+        .route("/v1/staff/invitations", post(access::invite_staff))
+        .route("/v1/staff/{id}", delete(access::end_staff))
+        .route("/v1/search", get(desk::search))
+        .route("/v1/worklist", get(desk::worklist))
         .route("/v1/me/invitations", post(access::redeem))
         .route(
             "/v1/me/delegations",
@@ -223,7 +240,12 @@ pub fn app(state: AppState) -> Router {
     if let Some(dir) = &state.portal {
         router = router.merge(portal::router(dir.clone()));
     }
-    router.with_state(state)
+    router
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            headers::layer,
+        ))
+        .with_state(state)
 }
 
 /// Logs to stderr: `RUST_LOG` filters (default `info`), `LOG_FORMAT` is `text` (default) or

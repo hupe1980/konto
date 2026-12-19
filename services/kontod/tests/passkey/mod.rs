@@ -170,6 +170,21 @@ pub async fn web(
     if let Some(o) = origin {
         req = req.header(header::ORIGIN, o);
     }
+    // As the portal does: a change names the tag of the state it read.
+    if let Some(source) = crate::common::tag_source(method, path) {
+        let mut read = Request::get(&source);
+        if let Some(c) = cookie {
+            read = read.header(header::COOKIE, c);
+        }
+        let answer = app
+            .clone()
+            .oneshot(read.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        if let Some(tag) = answer.headers().get(header::ETAG) {
+            req = req.header(header::IF_MATCH, tag.clone());
+        }
+    }
     let req = match body {
         Some(b) => req
             .header(header::CONTENT_TYPE, "application/json")

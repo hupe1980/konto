@@ -1,0 +1,10 @@
+Beispiel – die Erklärung eines erfundenen Anbieters für die Demo.
+
+Das Kundenportal ist mit der Tastatur und mit Bildschirmlesern bedienbar, passt sich der
+Textgröße und dem hellen oder dunklen Modus Ihres Geräts an und hält die Kontraste der
+WCAG 2.2 in Stufe AA ein. Rechnungen gibt es zusätzlich als PDF und als XRechnung.
+
+Bekannte Einschränkungen: keine.
+
+Hinweise auf Barrieren senden Sie bitte an
+barrierefreiheit@stadtwerke-musterstadt.example; wir antworten innerhalb von zwei Wochen.

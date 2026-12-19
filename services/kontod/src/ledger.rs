@@ -338,7 +338,7 @@ pub(crate) async fn outcome(
     Accountant(caller): Accountant,
     Path(n): Path<u64>,
     Body(body): Body<OutcomeBody>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     let datev = mapping(&state, &caller)?.datev.is_some();
     let n = number(n)?;
     let creditor = caller.creditor.as_str();
@@ -353,7 +353,11 @@ pub(crate) async fn outcome(
         Outcome::Rejected => rejected(&row, status, body, &caller.actor, at)?,
     };
     let Some(report) = report else {
-        return Ok(Json(view(&row, Some(&handover), datev)?));
+        // The same report again: the Übergabe already holds it.
+        return Ok(crate::idempotency::marked(
+            Json(view(&row, Some(&handover), datev)?),
+            true,
+        ));
     };
     if !state
         .store
@@ -364,7 +368,7 @@ pub(crate) async fn outcome(
         return Err(settled(n, status));
     }
     let row = row_of(&state, &caller, n).await?;
-    Ok(Json(view(&row, Some(&handover), datev)?))
+    Ok(Json(view(&row, Some(&handover), datev)?).into_response())
 }
 
 /// The report of a posting, or `None` when it changes nothing. A posted Übergabe keeps its

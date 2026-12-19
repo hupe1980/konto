@@ -36,16 +36,31 @@ export function request(url: string, init: RequestInit = {}): Promise<Response> 
   return fetch(url, { credentials: "same-origin", ...init, headers });
 }
 
-/** A JSON call; anything but 2xx throws a [`Problem`]. */
-export async function send<T>(url: string, method = "GET", body?: unknown): Promise<T> {
+/** The last `ETag` kontod gave for a resource, by the URL it is read at. */
+const tags = new Map<string, string>();
+
+/**
+ * A JSON call; anything but 2xx throws a [`Problem`]. `resource` names the URL a change
+ * belongs to (`…/settings` for `…/payment`): its last tag goes as `If-Match`, so a change
+ * never overwrites one made since, and the answer's tag replaces it.
+ */
+export async function send<T>(
+  url: string,
+  method = "GET",
+  body?: unknown,
+  resource?: string,
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const tag = resource && tags.get(resource);
+  if (tag) headers["If-Match"] = tag;
   const response = await request(url, {
     method,
-    headers:
-      body === undefined
-        ? { Accept: "application/json" }
-        : { Accept: "application/json", "Content-Type": "application/json" },
+    headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  const fresh = response.headers.get("ETag");
+  if (fresh && response.ok) tags.set(resource ?? url, fresh);
   if (response.status === 204) return null as T;
   const value = await response.json().catch(() => ({}));
   if (!response.ok) {

@@ -470,3 +470,52 @@ async fn each_clerk_sees_only_its_own_grants_and_removes_only_its_peoples_passke
         (StatusCode::UNAUTHORIZED, "urn:konto:refusal:not_signed_in")
     );
 }
+
+#[tokio::test]
+async fn staff_of_both_creditors_name_the_one_they_work_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = group(&sqlite(&dir)).await;
+    let staff_code = async |token: &str| {
+        let (status, issued, _) = call(
+            &app,
+            "POST",
+            "/v1/staff/invitations",
+            Some(token),
+            Some(&json!({ "name": "Anna Beispiel" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        issued["code"].as_str().unwrap().to_owned()
+    };
+
+    // Anna works for A; signed in, she joins B's staff too.
+    let mut phone = Device::new();
+    let (cookie, _, _) = register(&app, &mut phone, &staff_code(TOKEN_A).await).await;
+    let (status, me, _) = web(
+        &app,
+        "POST",
+        "/v1/me/invitations",
+        Some(&cookie),
+        Some(ORIGIN),
+        Some(&json!({ "invitation": staff_code(TOKEN_B).await })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["staff"].as_array().unwrap().len(), 2, "{me}");
+
+    // Her worklist is one company's: without a creditor nothing is guessed.
+    let (status, body) = read(&app, &cookie, "/v1/worklist").await;
+    assert_eq!(
+        (status, kind(&body)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:konto:refusal:creditor_required"
+        ),
+        "{body}"
+    );
+    for creditor in [A, B] {
+        let (status, body) =
+            read(&app, &cookie, &format!("/v1/worklist?creditor={creditor}")).await;
+        assert_eq!(status, StatusCode::OK, "{creditor}: {body}");
+    }
+}

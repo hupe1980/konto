@@ -28,6 +28,8 @@ services:
       postgres:
         condition: service_healthy
     read_only: true
+    volumes:
+      - ./legal:/etc/konto/legal:ro
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports:
@@ -40,6 +42,8 @@ services:
       KONTO_YEARS: 2026-2030
       KONTO_SIGNIN_ORIGIN: http://localhost:${KONTO_DEMO_PORT:-8080}
       KONTO_SIGNIN_NAME: Stadtwerke Musterstadt
+      # The operator's imprint, privacy notice and accessibility statement, invented.
+      KONTO_LEGAL: /etc/konto/legal
       # The residual supplier's customers do not sign in here; they read with its portal token.
       KONTO_SIGNIN_CREDITORS: stadtwerke-musterstadt
       # token-of-anna and token-of-dora are clerks, token-of-mako delivers, token-of-portal

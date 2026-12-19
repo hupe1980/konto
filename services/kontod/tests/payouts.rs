@@ -332,14 +332,18 @@ async fn a_generator_is_credited_and_paid_once_on(url: &str) {
     let entered = payout_account(&app, PAYEE).await;
     verify(&app, TOKEN_D, &entered["payout_account"]["revision"]).await;
 
-    // Confirmed once: one transfer, a stable file, a second confirmation refused.
+    // Confirmed once: one transfer, a stable file; the same clerk confirming again gets
+    // the run back, another clerk is refused.
     let review = ok(&app, "POST", "/v1/payouts/review", Some(&run())).await;
     let confirm = with(&run(), &json!({ "review": review["review"] }));
     let paid = ok(&app, "POST", "/v1/payouts", Some(&confirm)).await;
     let id = paid["payouts"][0]["id"].as_str().unwrap().to_owned();
     assert_eq!(paid["payouts"][0]["remittance"], "Gutschrift G-2027-000001");
-    let (status, problem, _) =
+    let (status, replayed, _) =
         call(&app, "POST", "/v1/payouts", Some(TOKEN_A), Some(&confirm)).await;
+    assert_eq!((status, &replayed["id"]), (StatusCode::OK, &paid["id"]));
+    let (status, problem, _) =
+        call(&app, "POST", "/v1/payouts", Some(TOKEN_D), Some(&confirm)).await;
     assert_eq!(
         (status, kind(&problem)),
         (StatusCode::CONFLICT, "review_already_used".into())

@@ -187,9 +187,28 @@ portal-check: portal-dist
     sandbox=$!
     trap 'kill $sandbox 2>/dev/null; rm -f "$log"' EXIT
     for _ in $(seq 1 100); do curl -sf -o /dev/null "http://127.0.0.1:$port/health" && break; sleep 0.1; done
-    invitation="$(sed -n 's/.*#invitation=//p' "$log")"
+    invitation="$(sed -n 's/.*Als Kundin:.*#invitation=//p' "$log")"
     second="$(sed -n 's/.*hinzufügen“: //p' "$log")"
-    cd web && node e2e/portal.ts "http://localhost:$port" "$invitation" "$second"
+    colleague="$(sed -n 's/.*Am Arbeitsplatz:.*#invitation=//p' "$log")"
+    cd web && node e2e/portal.ts "http://localhost:$port" "$invitation" "$second" "$colleague"
+
+# The account screen and the Desk as pictures, light and dark at 1600×1000, on the sandbox's
+# invented household: site/static/screenshots/konto-{account,desk}-{light,dark}.png.
+#
+# 🖼️  Take the portal's screenshots
+screenshots: portal-dist
+    #!/usr/bin/env bash
+    set -euo pipefail
+    (cd web && npx playwright install chromium >/dev/null)
+    cargo build -q -p kontod --example sandbox
+    port="$(node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+    log="$(mktemp)"
+    KONTO_SANDBOX_PORT="$port" target/debug/examples/sandbox > "$log" &
+    sandbox=$!
+    trap 'kill $sandbox 2>/dev/null; rm -f "$log"' EXIT
+    for _ in $(seq 1 100); do curl -sf -o /dev/null "http://127.0.0.1:$port/health" && break; sleep 0.1; done
+    colleague="$(sed -n 's/.*Am Arbeitsplatz:.*#invitation=//p' "$log")"
+    cd web && node e2e/screenshots.ts "http://localhost:$port" ../site/static/screenshots "$colleague"
 
 # The site's generated files: the live bill of the start page from the household example,
 # the bill demo and the recompute module, the OpenAPI document, llms.txt and Markdown copies.

@@ -90,10 +90,14 @@ die Texte sind für Menschen und können umformuliert werden. Ein Test hält die
 | `self_billing_missing` | 422 | Eine Gutschrift ohne die Vereinbarung des Erzeugers, seine Steueridentifikation oder ein geprüftes Auszahlungskonto. | Gutschriftsvereinbarung mit Datum, Steuernummer oder USt-IdNr. und ein geprüftes Auszahlungskonto hinterlegen. |
 | `payout_account_unverified` | 409 | Eine Auszahlung auf ein Konto, das keine zweite Person geprüft hat oder das sich seitdem geändert hat. | Das Auszahlungskonto von einer zweiten Person prüfen lassen und neu prüfen. |
 | `four_eyes` | 409 | Dieselbe Person hat ein Auszahlungskonto erfasst und würde es prüfen. | Eine andere Person prüft das Auszahlungskonto. |
+| `staff_last` | 409 | Eine Mitarbeiterin oder ein Mitarbeiter würde den letzten aktuellen Zugang am Arbeitsplatz des Unternehmens beenden. | Zuerst eine Kollegin oder einen Kollegen einladen; der letzte Zugang am Arbeitsplatz bleibt. |
+| `query_too_short` | 422 | Eine Suche mit weniger als 2 oder mehr als 100 Zeichen. | Mindestens 2 und höchstens 100 Zeichen eingeben. |
 | `idempotency_key_invalid` | 400 | Ein `Idempotency-Key`, der leer, zu lang oder kein druckbares ASCII ist. | Einen Idempotency-Key aus 1 bis 255 druckbaren ASCII-Zeichen senden. |
 | `idempotency_key_mismatch` | 400 | Ein `Idempotency-Key`, der von der eigenen Referenz im Body abweicht. | Den Idempotency-Key gleich der Referenz im Inhalt (client_reference oder id) setzen. |
 | `idempotency_key_reused` | 422 | Ein `Idempotency-Key`, der zuvor für eine andere Anfrage verwendet wurde. | Für eine andere Anfrage einen neuen Idempotency-Key verwenden. |
 | `idempotency_key_in_flight` | 409 | Ein `Idempotency-Key`, dessen erste Anfrage noch läuft. | Kurz warten und dieselbe Anfrage erneut senden; die erste läuft noch. |
+| `precondition_required` | 428 | Eine Änderung einer bestehenden Ressource ohne `If-Match` [RFC 6585 § 3]. | Den Stand zuerst lesen und seinen ETag als If-Match mitsenden. |
+| `precondition_failed` | 412 | Eine Änderung, deren `If-Match` einen Stand nennt, den die Ressource nicht mehr hat [RFC 9110 § 13.1.1]. | Der Stand wurde inzwischen geändert: neu lesen, prüfen und mit dem neuen ETag erneut senden. |
 | `evidence_foreign` | 422 | Ein Nachweisdokument, dessen Digest nicht der ist, den die Position trägt. | Genau das Dokument senden, dessen Prüfsumme die Position nennt; nach einer Änderung die Position korrigieren. |
 | `evidence_invalid` | 422 | Eine Nachweisreihe, die den Zeitraum der Position nicht abdeckt oder nicht ihre Menge ergibt. | Die Reihe muss den Leistungszeitraum lückenlos abdecken und genau die Menge der Position ergeben. |
 | `evidence_missing` | 409 | Der Nachweis der Position, die eine Korrektur korrigiert, liegt nicht vor. | Zuerst den Nachweis der korrigierten Position senden. |

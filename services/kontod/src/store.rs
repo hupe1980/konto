@@ -11,6 +11,7 @@ use serde::Serialize;
 use sqlx::{AnyPool, Row};
 
 mod bank;
+mod desk;
 mod handovers;
 mod payouts;
 mod profiles;
@@ -32,13 +33,15 @@ pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow
 /// digest (a test keeps it so), so an older database is refused by name instead of failing on
 /// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod baseline 508960170ea8",
+    name: "kontod baseline aac072623d02",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
         "CREATE TABLE series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
         "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, context TEXT NOT NULL, PRIMARY KEY (creditor, number))",
-        "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL)",
+        // A confirmed review with the answer it was confirmed with, written with its effect, so a
+        // retry after a crash past the commit gets that answer instead of a refusal.
+        "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL, outcome TEXT NOT NULL)",
         // A correction names its line in `corrects` and takes the next `position`, unique per
         // creditor and line, so two deliveries that race on one line cannot both land.
         "CREATE TABLE charges (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, bill TEXT, zone TEXT NOT NULL, corrects TEXT, position BIGINT, engine TEXT, PRIMARY KEY (creditor, reference))",
@@ -48,8 +51,8 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE evidence (creditor TEXT NOT NULL, charge TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, charge))",
         "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
         "CREATE TABLE payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
-        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, PRIMARY KEY (creditor, account))",
-        "CREATE TABLE deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, PRIMARY KEY (creditor, number))",
+        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, folded TEXT NOT NULL, PRIMARY KEY (creditor, account))",
+        "CREATE TABLE deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, number))",
         "CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
         "CREATE TABLE passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
         "CREATE TABLE identities (id TEXT PRIMARY KEY, person TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT, UNIQUE (issuer, subject))",
@@ -174,6 +177,19 @@ pub struct StoredCommand {
     pub head: String,
 }
 
+/// A confirmed review: who confirmed it, as which action, and the JSON answer they got.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsedReview {
+    /// The review's id.
+    pub id: String,
+    /// Who confirmed it.
+    pub actor: String,
+    /// What it confirmed: `seal`, `allocate`, `collect` or `payout`.
+    pub action: String,
+    /// The answer of the confirmation, as JSON.
+    pub outcome: String,
+}
+
 /// Everything one booking writes, in one transaction.
 #[derive(Debug, Clone)]
 pub struct Write {
@@ -193,8 +209,8 @@ pub struct Write {
     pub series: Option<(String, u64, u64)>,
     /// A sealed bill.
     pub bill: Option<BillRow>,
-    /// `(review id, action)` of the confirmed review.
-    pub review: Option<(String, String)>,
+    /// The confirmed review, with the answer it is confirmed with.
+    pub review: Option<UsedReview>,
     /// `(id, account, body)` of a received payment.
     pub payment: Option<(String, String, String)>,
     /// `(bill number, charge references)`: charges this bill takes from the inbox.
@@ -365,7 +381,7 @@ async fn queue(
     w: &Write,
     d: &Delivery,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO deliveries (creditor, number, seq, account, channel, address, document, subject, text, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+    sqlx::query("INSERT INTO deliveries (creditor, number, seq, account, channel, address, document, subject, text, status, updated) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
         .bind(&w.creditor)
         .bind(&d.number)
         .bind(int(w.seq))
@@ -376,6 +392,7 @@ async fn queue(
         .bind(&d.subject)
         .bind(&d.text)
         .bind(&d.status)
+        .bind(w.at)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -536,33 +553,23 @@ impl Store {
         Ok(rows.into_iter().map(|r| r.get(0)).collect())
     }
 
-    /// Whether a review was confirmed before.
+    /// A review confirmed before: who confirmed it, as what, and the answer they got.
     ///
     /// # Errors
     ///
     /// The database's error.
-    pub async fn review_used(&self, review_id: &str) -> Result<bool, sqlx::Error> {
-        let row = sqlx::query("SELECT 1 FROM used_reviews WHERE review_id = $1")
-            .bind(review_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.is_some())
-    }
-
-    /// The actor and action recorded for a used review.
-    ///
-    /// # Errors
-    ///
-    /// The database's error.
-    pub async fn review_record(
-        &self,
-        review_id: &str,
-    ) -> Result<Option<(String, String)>, sqlx::Error> {
-        let row = sqlx::query("SELECT actor, action FROM used_reviews WHERE review_id = $1")
-            .bind(review_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| (r.get(0), r.get(1))))
+    pub async fn used_review(&self, review_id: &str) -> Result<Option<UsedReview>, sqlx::Error> {
+        let row =
+            sqlx::query("SELECT actor, action, outcome FROM used_reviews WHERE review_id = $1")
+                .bind(review_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|r| UsedReview {
+            id: review_id.to_owned(),
+            actor: r.get(0),
+            action: r.get(1),
+            outcome: r.get(2),
+        }))
     }
 
     /// Commit one booking: command, series advance, bill and used review, or nothing.
@@ -618,13 +625,14 @@ impl Store {
         if let Some(bill) = &w.bill {
             keep_bill(&mut tx, w, bill).await.map_err(conflict)?;
         }
-        if let Some((review_id, action)) = &w.review {
-            sqlx::query("INSERT INTO used_reviews (review_id, creditor, actor, action, seq) VALUES ($1, $2, $3, $4, $5)")
-                .bind(review_id)
+        if let Some(review) = &w.review {
+            sqlx::query("INSERT INTO used_reviews (review_id, creditor, actor, action, seq, outcome) VALUES ($1, $2, $3, $4, $5, $6)")
+                .bind(&review.id)
                 .bind(&w.creditor)
                 .bind(&w.actor)
-                .bind(action)
+                .bind(&review.action)
                 .bind(int(w.seq))
+                .bind(&review.outcome)
                 .execute(&mut *tx)
                 .await
                 .map_err(conflict)?;
@@ -1049,23 +1057,25 @@ impl Store {
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let kept = sqlx::query(
-            "UPDATE holders SET body = $1, self_billing = $2 WHERE creditor = $3 AND account = $4",
+            "UPDATE holders SET body = $1, self_billing = $2, folded = $3 WHERE creditor = $4 AND account = $5",
         )
         .bind(body)
         .bind(self_billing)
+        .bind(crate::desk::search_key(account, body))
         .bind(creditor)
         .bind(account)
         .execute(&mut *tx)
         .await?;
         if kept.rows_affected() == 0 {
             sqlx::query(
-                "INSERT INTO holders (creditor, account, body, delivery, self_billing) VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO holders (creditor, account, body, delivery, self_billing, folded) VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(creditor)
             .bind(account)
             .bind(body)
             .bind(r#"{"channel":"post"}"#)
             .bind(self_billing)
+            .bind(crate::desk::search_key(account, body))
             .execute(&mut *tx)
             .await?;
         }
@@ -1092,10 +1102,11 @@ impl Store {
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let done = sqlx::query(
-            "UPDATE holders SET body = $1, delivery = $2 WHERE creditor = $3 AND account = $4",
+            "UPDATE holders SET body = $1, delivery = $2, folded = $3 WHERE creditor = $4 AND account = $5",
         )
         .bind(body)
         .bind(delivery)
+        .bind(crate::desk::search_key(account, body))
         .bind(creditor)
         .bind(account)
         .execute(&mut *tx)
@@ -1212,16 +1223,17 @@ impl Store {
         number: &str,
         from: &str,
         to: &Delivery,
-        events: &[Outgoing],
+        (events, at): (&[Outgoing], i64),
     ) -> Result<bool, sqlx::Error> {
         let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await?;
-        let moved = sqlx::query("UPDATE deliveries SET status = $1, reference = $2, reason = $3, channel = $4, address = $5 WHERE creditor = $6 AND number = $7 AND status = $8")
+        let moved = sqlx::query("UPDATE deliveries SET status = $1, reference = $2, reason = $3, channel = $4, address = $5, updated = $6 WHERE creditor = $7 AND number = $8 AND status = $9")
             .bind(&to.status)
             .bind(&to.reference)
             .bind(&to.reason)
             .bind(&to.channel)
             .bind(&to.address)
+            .bind(at)
             .bind(creditor)
             .bind(number)
             .bind(from)
@@ -1885,6 +1897,27 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.iter().map(grant).collect())
+    }
+
+    /// The ended grants on `account`, newest first, at most 50: `(grant, revoked_by, revoked)`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn ended_grants_on(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Vec<(Grant, String, i64)>, sqlx::Error> {
+        let rows = sqlx::query(concat!("SELECT ", grant_columns!(), ", revoked_by, revoked FROM grants WHERE creditor = $1 AND account = $2 AND revoked IS NOT NULL ORDER BY revoked DESC, id LIMIT 50"))
+        .bind(creditor)
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| (grant(r), r.get(9), r.get(10)))
+            .collect())
     }
 
     /// Revoke a grant on an account, keeping its row; false when there was none.

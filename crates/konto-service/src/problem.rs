@@ -67,15 +67,28 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::HandoverSettled
         | RefusalKind::BankFileChanged
         | RefusalKind::ImportConflict
+        | RefusalKind::StaffLast
         | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
         RefusalKind::IdempotencyKeyInvalid | RefusalKind::IdempotencyKeyMismatch => {
             StatusCode::BAD_REQUEST
         }
         RefusalKind::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        RefusalKind::PreconditionRequired => StatusCode::PRECONDITION_REQUIRED,
+        RefusalKind::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
         RefusalKind::IntegrityFailure | RefusalKind::SigninUnavailable => {
             StatusCode::SERVICE_UNAVAILABLE
         }
         _ => StatusCode::UNPROCESSABLE_ENTITY,
+    }
+}
+
+/// The seconds to wait before asking again, for 429 and 503.
+#[must_use]
+pub const fn retry_after(status: StatusCode) -> Option<&'static str> {
+    match status.as_u16() {
+        429 => Some("1"),
+        503 => Some("5"),
+        _ => None,
     }
 }
 
@@ -138,10 +151,15 @@ impl IntoResponse for Problem {
             subject,
         };
         let mut response = (status, Json(body)).into_response();
-        response.headers_mut().insert(
+        let headers = response.headers_mut();
+        headers.insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/problem+json"),
         );
+        // Every answer that asks the client to come back says when [RFC 9110 § 10.2.3].
+        if let Some(seconds) = retry_after(status) {
+            headers.insert(header::RETRY_AFTER, HeaderValue::from_static(seconds));
+        }
         response
     }
 }

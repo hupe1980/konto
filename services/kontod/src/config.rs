@@ -194,8 +194,14 @@ pub struct Config {
     /// `KONTO_PUBLIC_URL`: where the contract engines reach kontod, such as
     /// `https://konto.example`; erasures then name where engines confirm.
     pub public_url: Option<String>,
-    /// `KONTO_SECURITY_CONTACT` and `KONTO_SECURITY_POLICY`: what `security.txt` names.
-    pub security: SecurityTxt,
+    /// `KONTO_SECURITY_TXT`: the operator's signed security.txt, served verbatim.
+    pub security_txt: Option<std::path::PathBuf>,
+    /// `KONTO_LEGAL`: the directory of the operator's imprint, privacy notice and
+    /// accessibility statement, which the Kundenportal links from every screen.
+    pub legal: Option<std::path::PathBuf>,
+    /// `KONTO_HSTS`: what the operator adds to `Strict-Transport-Security`
+    /// (`includeSubDomains`, `preload`).
+    pub hsts: Option<String>,
     /// `KONTO_SENDERS`: the engines whose signed events the inbox accepts.
     pub senders: Vec<Sender>,
     /// `KONTO_SUBSCRIBERS`: where konto posts its events.
@@ -254,6 +260,36 @@ fn environment<'a>(
     Ok((development, clock))
 }
 
+/// The operator's additions to `Strict-Transport-Security`, in a fixed order.
+fn hsts(text: &str) -> Result<String, ConfigError> {
+    let mut sub = false;
+    let mut preload = false;
+    for word in text.split([',', ';', ' ']).filter(|w| !w.is_empty()) {
+        match word {
+            "includeSubDomains" => sub = true,
+            "preload" => preload = true,
+            _ => {
+                return Err(ConfigError(format!(
+                    "KONTO_HSTS kennt nur includeSubDomains und preload, nicht {word}."
+                )));
+            }
+        }
+    }
+    if preload && !sub {
+        return Err(ConfigError(
+            "KONTO_HSTS: preload braucht includeSubDomains.".into(),
+        ));
+    }
+    Ok([
+        sub.then_some("includeSubDomains"),
+        preload.then_some("preload"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("; "))
+}
+
 /// The portal's directory; one without its page is refused before anything starts.
 fn portal(dir: &str) -> Result<std::path::PathBuf, ConfigError> {
     let dir = std::path::PathBuf::from(dir.trim());
@@ -263,63 +299,6 @@ fn portal(dir: &str) -> Result<std::path::PathBuf, ConfigError> {
         Err(ConfigError(
             "In KONTO_PORTAL liegt kein gebautes Kundenportal (index.html fehlt).".into(),
         ))
-    }
-}
-
-/// Where a vulnerability in this deployment is reported [RFC 9116 § 2.5.3, § 2.5.7].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SecurityTxt {
-    /// The `Contact` lines, in order of preference.
-    pub contact: Vec<String>,
-    /// The `Policy` line.
-    pub policy: Option<String>,
-}
-
-impl Default for SecurityTxt {
-    /// konto's maintainers, for a deployment whose operator names no team of its own.
-    fn default() -> Self {
-        Self {
-            contact: vec!["https://github.com/hupe1980/konto/security/advisories/new".into()],
-            policy: Some("https://hupe1980.github.io/konto/docs/security/".into()),
-        }
-    }
-}
-
-impl SecurityTxt {
-    fn from_vars(contact: Option<&str>, policy: Option<&str>) -> Result<Self, ConfigError> {
-        // A web URI must use https [RFC 9116 § 2.5.3].
-        let web = |uri: &str| uri.starts_with("https://") && uri.len() > "https://".len();
-        let Some(contact) = contact else {
-            return match policy {
-                None => Ok(Self::default()),
-                Some(_) => Err(ConfigError(
-                    "KONTO_SECURITY_POLICY braucht KONTO_SECURITY_CONTACT.".into(),
-                )),
-            };
-        };
-        let contact: Vec<String> = contact
-            .split(',')
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if contact.is_empty()
-            || !contact
-                .iter()
-                .all(|c| web(c) || c.starts_with("mailto:") || c.starts_with("tel:"))
-        {
-            return Err(ConfigError(
-                "KONTO_SECURITY_CONTACT nennt durch Kommas getrennt https://-, mailto:- oder tel:-Adressen."
-                    .into(),
-            ));
-        }
-        let policy = policy.map(str::trim).map(str::to_owned);
-        if policy.as_deref().is_some_and(|p| !web(p)) {
-            return Err(ConfigError(
-                "KONTO_SECURITY_POLICY muss eine https://-Adresse sein.".into(),
-            ));
-        }
-        Ok(Self { contact, policy })
     }
 }
 
@@ -607,8 +586,7 @@ impl Config {
                     .into(),
             ));
         }
-        let security =
-            SecurityTxt::from_vars(get("KONTO_SECURITY_CONTACT"), get("KONTO_SECURITY_POLICY"))?;
+        let hsts = get("KONTO_HSTS").map(hsts).transpose()?;
         let prenotification = match get("KONTO_PRENOTIFICATION_DAYS") {
             None => 14,
             Some(text) => match text.trim().parse::<u8>() {
@@ -630,7 +608,9 @@ impl Config {
             sellers,
             signin,
             public_url,
-            security,
+            security_txt: get("KONTO_SECURITY_TXT").map(|p| p.trim().into()),
+            legal: get("KONTO_LEGAL").map(|p| p.trim().into()),
+            hsts,
             senders,
             subscribers,
             ledgers,
@@ -935,53 +915,24 @@ mod tests {
     }
 
     #[test]
-    fn the_operator_names_its_own_security_contact() {
+    fn the_operator_chooses_the_strict_transport_additions() {
         let mut v = vars(&"ab".repeat(32), TOKENS);
+        assert_eq!(Config::from_vars(&v).unwrap().hsts, None);
+        v.insert("KONTO_HSTS".into(), "preload, includeSubDomains".into());
         assert_eq!(
-            Config::from_vars(&v).unwrap().security,
-            SecurityTxt::default()
+            Config::from_vars(&v).unwrap().hsts.as_deref(),
+            Some("includeSubDomains; preload")
         );
-        v.insert(
-            "KONTO_SECURITY_CONTACT".into(),
-            "mailto:security@stadtwerk.example, https://stadtwerk.example/sicherheit".into(),
-        );
-        let security = Config::from_vars(&v).unwrap().security;
-        assert_eq!(security.contact.len(), 2);
-        assert_eq!(security.policy, None);
-        for bad in [
-            "http://stadtwerk.example",
-            "security@stadtwerk.example",
-            " , ",
-        ] {
-            v.insert("KONTO_SECURITY_CONTACT".into(), bad.into());
-            let error = Config::from_vars(&v).unwrap_err();
+        for bad in ["preload", "max-age=1"] {
+            v.insert("KONTO_HSTS".into(), bad.into());
             assert!(
-                error.0.starts_with("KONTO_SECURITY_CONTACT"),
-                "{bad}: {error}"
+                Config::from_vars(&v)
+                    .unwrap_err()
+                    .0
+                    .starts_with("KONTO_HSTS"),
+                "{bad}"
             );
         }
-        v.insert("KONTO_SECURITY_CONTACT".into(), "tel:+49301234567".into());
-        v.insert(
-            "KONTO_SECURITY_POLICY".into(),
-            "http://stadtwerk.example".into(),
-        );
-        assert!(
-            Config::from_vars(&v)
-                .unwrap_err()
-                .0
-                .starts_with("KONTO_SECURITY_POLICY")
-        );
-        v.remove("KONTO_SECURITY_CONTACT");
-        v.insert(
-            "KONTO_SECURITY_POLICY".into(),
-            "https://stadtwerk.example/p".into(),
-        );
-        assert!(
-            Config::from_vars(&v)
-                .unwrap_err()
-                .0
-                .contains("KONTO_SECURITY_CONTACT")
-        );
     }
 
     #[test]

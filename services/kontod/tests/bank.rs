@@ -96,6 +96,8 @@ struct Entry<'a> {
     iban: Option<&'a str>,
     remittance: Option<&'a str>,
     reason: Option<&'a str>,
+    /// The booking day; 03.03.2027 when none is named.
+    booked: Option<&'a str>,
 }
 
 const BLANK: Entry<'static> = Entry {
@@ -107,6 +109,7 @@ const BLANK: Entry<'static> = Entry {
     iban: None,
     remittance: None,
     reason: None,
+    booked: None,
 };
 
 fn ntries(entries: &[Entry<'_>]) -> String {
@@ -137,10 +140,11 @@ fn ntries(entries: &[Entry<'_>]) -> String {
                 .unwrap_or_default();
             write!(
                 body,
-                r#"<Ntry><Amt Ccy="EUR">{a}</Amt><CdtDbtInd>{s}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2027-03-03</Dt></BookgDt><ValDt><Dt>2027-03-03</Dt></ValDt><AcctSvcrRef>{r}</AcctSvcrRef><BkTxCd><Domn><Cd>PMNT</Cd><Fmly><Cd>RCDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn></BkTxCd><NtryDtls><TxDtls>{refs}<Amt Ccy="EUR">{a}</Amt><CdtDbtInd>{s}</CdtDbtInd>{party}{rmt}{rtr}</TxDtls></NtryDtls></Ntry>"#,
+                r#"<Ntry><Amt Ccy="EUR">{a}</Amt><CdtDbtInd>{s}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>{d}</Dt></BookgDt><ValDt><Dt>{d}</Dt></ValDt><AcctSvcrRef>{r}</AcctSvcrRef><BkTxCd><Domn><Cd>PMNT</Cd><Fmly><Cd>RCDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn></BkTxCd><NtryDtls><TxDtls>{refs}<Amt Ccy="EUR">{a}</Amt><CdtDbtInd>{s}</CdtDbtInd>{party}{rmt}{rtr}</TxDtls></NtryDtls></Ntry>"#,
                 a = e.amount,
                 s = side(e.credit),
                 r = e.reference,
+                d = e.booked.unwrap_or("2027-03-03"),
             ).unwrap();
         }
     }
@@ -268,17 +272,17 @@ async fn the_bank_side_on(url: &str) {
     let run = confirmed["id"].as_str().unwrap().to_owned();
     let debit_id = confirmed["debits"][0]["id"].as_str().unwrap().to_owned();
     assert!(debit_id.starts_with(&run));
-    let (status, problem, _) = call(
-        &app,
-        "POST",
-        "/v1/debits",
-        Some(TOKEN_A),
-        Some(&with(
-            &run_body("2027-03-03"),
-            &json!({ "review": review["review"] }),
-        )),
-    )
-    .await;
+    // The same clerk confirming again gets the run back; another clerk is refused.
+    let again = with(
+        &run_body("2027-03-03"),
+        &json!({ "review": review["review"] }),
+    );
+    let (status, replayed, _) = call(&app, "POST", "/v1/debits", Some(TOKEN_A), Some(&again)).await;
+    assert_eq!(
+        (status, &replayed["id"]),
+        (StatusCode::OK, &confirmed["id"])
+    );
+    let (status, problem, _) = call(&app, "POST", "/v1/debits", Some(TOKEN_D), Some(&again)).await;
     assert_eq!(
         (status, kind(&problem)),
         (StatusCode::CONFLICT, "review_already_used".into())
@@ -484,18 +488,6 @@ async fn the_bank_side_on(url: &str) {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-
-    // The security contact is served without a token, valid for a year.
-    let (status, text) = get_text(&app, "/.well-known/security.txt", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(text.contains("Contact: https://github.com/hupe1980/konto/security/advisories/new"));
-    let expires = text
-        .lines()
-        .find_map(|l| l.strip_prefix("Expires: "))
-        .and_then(|e| e.get(..10))
-        .and_then(konto_core::day::parse)
-        .unwrap();
-    assert_eq!(konto_core::day::format(expires), "2028-02-29");
 }
 
 #[tokio::test]
@@ -522,6 +514,8 @@ async fn the_bank_side_on_postgres() {
     the_bank_side_refuses_on(&url).await;
     fresh(&url).await;
     the_mandate_ends_on(&url).await;
+    fresh(&url).await;
+    two_collections_in_one_week_on(&url).await;
 }
 
 async fn fresh(url: &str) {
@@ -986,14 +980,7 @@ fn plus_fee(amount: &str) -> String {
     reason = "one story from the announced debit to the transfer that settles the return"
 )]
 async fn the_mandate_ends_on(url: &str) {
-    let (app, _, clock) = service_with(
-        url,
-        &[(
-            "KONTO_SECURITY_CONTACT",
-            "mailto:sicherheit@stadtwerk.example",
-        )],
-    )
-    .await;
+    let (app, _, clock) = service_with(url, &[]).await;
     seal_december(&app).await;
     let overview = format!("/v1/accounts/{ACCOUNT}/overview");
 
@@ -1123,17 +1110,6 @@ async fn the_mandate_ends_on(url: &str) {
     .await;
     let open = ok(&app, "GET", &overview, None).await["open"].clone();
     assert_eq!(open["notice"], Value::Null, "{open}");
-
-    // security.txt names the operator's contact, not konto's maintainers.
-    let (_, text) = get_text(&app, "/.well-known/security.txt", None).await;
-    assert!(
-        text.starts_with("Contact: mailto:sicherheit@stadtwerk.example\n"),
-        "{text}"
-    );
-    assert!(
-        !text.contains("github.com") && !text.contains("Policy:"),
-        "{text}"
-    );
 }
 
 #[tokio::test]
@@ -1187,4 +1163,182 @@ async fn a_return_leaves_a_newer_mandate() {
     assert_eq!(after["payment"]["method"], "direct_debit", "{after}");
     assert_eq!(after["payment"]["iban"], "DE02120300000000202051");
     assert_ne!(after["payment"]["mandate"], before["payment"]["mandate"]);
+}
+
+/// After an outage a creditor collects two months in one week: November's bill on one day,
+/// December's two days later. Here the household's December and January bills stand in for
+/// them. Each run carries its own bill as the pre-notification and its own pain.008. A return
+/// of the second reopens only the second bill.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one story from two runs to the return of the second"
+)]
+async fn two_collections_in_one_week_on(url: &str) {
+    let (app, _, clock) = service_with(url, &[]).await;
+    seal_december(&app).await;
+    let december_number = "R-2026-000001";
+
+    // Monday: the first run collects December's bill on Wednesday.
+    let first = ok(
+        &app,
+        "POST",
+        "/v1/debits/review",
+        Some(&run_body("2027-03-03")),
+    )
+    .await;
+    let first = ok(
+        &app,
+        "POST",
+        "/v1/debits",
+        Some(&with(
+            &run_body("2027-03-03"),
+            &json!({ "review": first["review"] }),
+        )),
+    )
+    .await;
+    assert_eq!(
+        first["debits"][0]["remittance"],
+        format!("Rechnung {december_number}"),
+        "{first}"
+    );
+
+    // The January bill is sealed afterwards; Wednesday's run collects it on Friday and only it.
+    seal_january(&app).await;
+    let january_number = "R-2027-000001";
+    clock.advance(time::Duration::days(2));
+    let second = ok(
+        &app,
+        "POST",
+        "/v1/debits/review",
+        Some(&run_body("2027-03-05")),
+    )
+    .await;
+    let second = ok(
+        &app,
+        "POST",
+        "/v1/debits",
+        Some(&with(
+            &run_body("2027-03-05"),
+            &json!({ "review": second["review"] }),
+        )),
+    )
+    .await;
+    let debit = &second["debits"][0];
+    assert_eq!(debit["account"], ACCOUNT, "{second}");
+    assert_eq!(
+        debit["remittance"],
+        format!("Rechnung {january_number}"),
+        "{second}"
+    );
+    assert_ne!(first["id"], second["id"]);
+    assert_ne!(first["debits"][0]["id"], debit["id"]);
+
+    // Two files, each with its own collection day, mandate and bill.
+    for (run, day, bill) in [
+        (&first, "2027-03-03", december_number),
+        (&second, "2027-03-05", january_number),
+    ] {
+        let (status, xml) = get_text(&app, run["file"].as_str().unwrap(), Some(TOKEN_A)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            xml.contains(&format!("<ReqdColltnDt>{day}</ReqdColltnDt>")),
+            "{xml}"
+        );
+        assert!(xml.contains(&format!("Rechnung {bill}")), "{xml}");
+        assert_eq!(xml.matches("<DrctDbtTxInf>").count(), 1, "{xml}");
+    }
+
+    // Before any statement both runs wait for the bank.
+    let bank_of = async |run: &Value| {
+        ok(
+            &app,
+            "GET",
+            &format!("/v1/debit-runs/{}", run["id"].as_str().unwrap()),
+            None,
+        )
+        .await["bank"]
+            .clone()
+    };
+    assert_eq!(bank_of(&first).await["state"], "pending");
+
+    // Monday: the bank booked the first on Wednesday and returns the second. January
+    // reopens, December stays settled.
+    clock.advance(time::Duration::days(5));
+    assert_eq!(
+        bank_of(&first).await["state"],
+        "unconfirmed",
+        "no statement since Friday"
+    );
+    let id = debit["id"].as_str().unwrap();
+    let returned = plus_fee(debit["amount"].as_str().unwrap());
+    let collected = Entry {
+        reference: "BANK-1",
+        amount: first["debits"][0]["amount"].as_str().unwrap(),
+        e2e: first["debits"][0]["id"].as_str(),
+        ..BLANK
+    };
+    let back = Entry {
+        booked: Some("2027-03-08"),
+        ..back(id, &returned, "AM04")
+    };
+    let (status, read) = post_raw(
+        &app,
+        "/v1/bank/files",
+        &camt054("NTF-0308", &[collected, back]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let booked = bank_of(&first).await;
+    assert_eq!(
+        (&booked["state"], &booked["bank_de"]),
+        (
+            &json!("booked"),
+            &json!("vom Kreditinstitut gebucht am 03.03.2027")
+        ),
+        "{booked}"
+    );
+    assert_eq!(
+        bank_of(&second).await["state"],
+        "pending",
+        "a return is no booking"
+    );
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let open = ok(
+        &app,
+        "GET",
+        &format!("/v1/accounts/{ACCOUNT}/overview"),
+        None,
+    )
+    .await["open"]
+        .clone();
+    assert_eq!(open["returned"]["debit"], json!(id), "{open}");
+    assert_eq!(open["returned"]["on"], "2027-03-08", "{open}");
+    let items = ok(&app, "GET", &format!("/v1/accounts/{ACCOUNT}/items"), None).await;
+    // Every open item is the second debit's return: January's items and the bank's fee.
+    let open_items = items["items"].as_array().unwrap();
+    let prefix = format!("debit-return/{id}#");
+    assert!(
+        open_items
+            .iter()
+            .all(|i| i["key"].as_str().unwrap().starts_with(&prefix)),
+        "{items}"
+    );
+    let bills: Vec<&Value> = open_items.iter().map(|i| &i["bill"]).collect();
+    assert_eq!(
+        bills.last(),
+        Some(&&Value::Null),
+        "the fee has no bill: {items}"
+    );
+    assert!(
+        bills[..bills.len() - 1]
+            .iter()
+            .all(|b| **b == json!(january_number)),
+        "{items}"
+    );
+}
+
+#[tokio::test]
+async fn two_collections_in_one_week() {
+    let dir = tempfile::tempdir().unwrap();
+    two_collections_in_one_week_on(&sqlite(&dir)).await;
 }

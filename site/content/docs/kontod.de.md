@@ -31,8 +31,9 @@ Meldung, wenn etwas fehlt oder ungültig ist.
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | kontos vertraulicher Client beim Provider; mit dem Issuer Pflicht |
 | `KONTO_SIGNIN_OIDC_NAME` | wie das Portal den Login nennt, Standard „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | wo kontod erreichbar ist, etwa `https://konto.example`: die `source` seiner [Events](@/docs/subscribe.de.md) und die Adresse, an der Engines eine Löschung bestätigen; mit Abonnenten Pflicht |
-| `KONTO_SECURITY_CONTACT` | wo eine Schwachstelle dieser Installation gemeldet wird, durch Kommas getrennte `https:`-, `mailto:`- oder `tel:`-Adressen, die bevorzugte zuerst; sonst die Maintainer von konto |
-| `KONTO_SECURITY_POLICY` | eine `https:`-Adresse der Meldeleitlinie des Betreibers; braucht `KONTO_SECURITY_CONTACT` |
+| `KONTO_SECURITY_TXT` | die signierte [security.txt](@/docs/security.de.md#security-txt) des Betreibers, Byte für Byte unter `/.well-known/security.txt` ausgeliefert |
+| `KONTO_LEGAL` | ein Verzeichnis mit `impressum.txt`, `datenschutz.txt` und `barrierefreiheit.txt`, den [Pflichttexten](@/docs/portal.de.md#legal-texts), die das Kundenportal zeigt |
+| `KONTO_HSTS` | was `Strict-Transport-Security` seinem Jahr hinzufügt: `includeSubDomains` oder `includeSubDomains, preload`; nur mit einer `https://`-Adresse gesendet |
 | `KONTO_SENDERS` | JSON-Liste der Engines, deren [signierte Events](@/docs/events.de.md) kontod annimmt: `{name, creditor, engine, source, keys}`, `source` eine https-URL oder eine URN, `keys` ein oder zwei `whsec_`-Schlüssel mit 24 bis 64 Bytes |
 | `KONTO_SUBSCRIBERS` | JSON-Liste der Ziele, an die kontod [seine Events pusht](@/docs/subscribe.de.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http nur zu diesem Rechner) |
 | `KONTO_LEDGER` | JSON-Map vom Gläubiger darauf, wo seine Buchungen im [Hauptbuch](@/docs/general-ledger.de.md#map-the-accounts) landen: `{receivables, transit, revenue, expense, vat, accounts_compute_no_tax, datev?}`; `datev` schaltet die [DATEV-Stapel](@/docs/general-ledger.de.md#datev) ein; ohne die Variable ist das Hauptbuch aus |
@@ -60,8 +61,11 @@ liest `KONTO_TOKENS` daraus, für Docker- und Kubernetes-Secrets. Beides zu setz
 
 Der Betriebs-Listener (`KONTO_OPS_BIND`) ist von der API getrennt, damit Probes und Metriken
 nie öffentlich sind. `GET /livez` antwortet, solange der Prozess läuft; `GET /readyz` antwortet
-mit 200, solange die Datenbank antwortet, sonst mit 503, ohne Details (der Grund steht im
-Log). `GET /metrics` liefert OpenMetrics-Text:
+mit 200, solange die Datenbank antwortet, sonst mit 503 und `Retry-After`, ohne Details
+(der Grund steht im Log). Ein bereiter kontod ergänzt je eine Zeile `Warnung:` für das, was
+der Betreiber beheben muss, ihn aber nicht aufhält: eine security.txt, die fehlt, die Prüfung
+nicht besteht, abgelaufen ist oder in 30 Tagen abläuft, oder ein fehlender Pflichttext,
+solange das Portal ausgeliefert wird. `GET /metrics` liefert OpenMetrics-Text:
 
 | Metrik | |
 |---|---|
@@ -74,7 +78,8 @@ Kein Label nennt einen Kunden, ein Konto oder eine Person. `kontod healthcheck` 
 ab und endet mit 0, wenn kontod bereit ist, für einen Container ohne Shell. `GET /health` auf
 der API antwortet, solange der Prozess läuft, für einen Load Balancer.
 
-`GET /.well-known/security.txt` nennt ohne Anmeldung, wo eine Schwachstelle gemeldet wird [RFC 9116]: die Kontakte aus `KONTO_SECURITY_CONTACT` oder die Maintainer von konto, mit einem `Expires` ein Jahr nach der Anfrage und, mit `KONTO_PUBLIC_URL`, seiner kanonischen Adresse.
+`GET /.well-known/security.txt` liefert die eigene, signierte Datei des Betreibers; wie sie
+entworfen und signiert wird, steht unter [security.txt](@/docs/security.de.md#security-txt).
 
 ## Tokens und Rollen {#tokens-and-roles}
 
@@ -96,7 +101,8 @@ er nicht nutzen darf.
 Ein Kunde, der sich [mit einem Passkey anmeldet](@/docs/sign-in.de.md), erhält statt eines
 Tokens eine Session mit der Rolle `customer`: dieselben Lesezugriffe, beschränkt auf die Konten
 seiner aktuellen Freigaben, und seine eigenen Freigaben an andere. Kein Token kann diese Rolle
-haben.
+haben. Eine an den [Arbeitsplatz](@/docs/desk.de.md) eingeladene Kollegin meldet sich ebenso an
+und handelt als `clerk`, in ihrem eigenen Namen.
 
 Die [HTTP-API](@/docs/api.de.md) nennt die Rollen jeder Route. Eine Engine kann ihre Dokumente
 auch als [signierte Events](@/docs/events.de.md) senden, statt diese Routen aufzurufen.

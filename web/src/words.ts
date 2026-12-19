@@ -8,6 +8,21 @@ export const words = {
   dayTotal: (day: string, quantity: string, unit: string) => `${day}: ${quantity} ${unit}`,
   /** The button opening a line's Herleitung; the visible „Herleitung“ starts the name. */
   derivation: (line: string) => `Herleitung: ${line}`,
+  /** A worklist action's name, so each one says which item it settles. */
+  assignLine: (sentence: string) => `Zuordnen: ${sentence}`,
+  dismissLine: (sentence: string) => `Verwerfen: ${sentence}`,
+  verifyPayout: (account: string) => `Auszahlungskonto von ${account} freigeben`,
+  resend: (number: string) => `Rechnung ${number} erneut senden`,
+  byPost: (number: string) => `Rechnung ${number} per Post senden`,
+  openAccount: (account: string) => `Konto ${account} öffnen`,
+  /** The button ending a colleague's access names the colleague. */
+  endStaff: (name: string) => `Zugang von ${name} am Arbeitsplatz beenden`,
+  withdrawInvitation: (name: string) => `Einladung für ${name} zurückziehen`,
+  /** How many accounts a search found, spoken after each keystroke settles. */
+  found: (count: number, more: boolean) =>
+    count === 0
+      ? "Kein Konto gefunden."
+      : `${more ? "Mehr als " : ""}${count} ${count === 1 ? "Konto" : "Konten"} gefunden.`,
   /** The gallery's theme switch. */
   theme: "Darstellung",
 } as const;

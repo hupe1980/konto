@@ -29,6 +29,7 @@ rust_decimal.workspace = true
 serde.workspace = true
 sepa.workspace = true
 serde_json.workspace = true
+unicode-normalization.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 time.workspace = true

@@ -31,8 +31,9 @@ something is missing or invalid.
 | `KONTO_SIGNIN_OIDC_CLIENT_ID`, `KONTO_SIGNIN_OIDC_CLIENT_SECRET` | konto's confidential client at the provider; required with the issuer |
 | `KONTO_SIGNIN_OIDC_NAME` | what the portal calls the login, default „Kunden-Login“ |
 | `KONTO_PUBLIC_URL` | where kontod is reached, such as `https://konto.example`: the `source` of its [events](@/docs/subscribe.md), and where engines confirm an erasure; required with subscribers |
-| `KONTO_SECURITY_CONTACT` | where a vulnerability in this deployment is reported, comma-separated `https:`, `mailto:` or `tel:` addresses, in order of preference; default konto's maintainers |
-| `KONTO_SECURITY_POLICY` | an `https:` address of the operator's disclosure policy; needs `KONTO_SECURITY_CONTACT` |
+| `KONTO_SECURITY_TXT` | the operator's signed [security.txt](@/docs/security.md#security-txt), served byte for byte at `/.well-known/security.txt` |
+| `KONTO_LEGAL` | a directory with `impressum.txt`, `datenschutz.txt` and `barrierefreiheit.txt`, the [legal texts](@/docs/portal.md#legal-texts) the Kundenportal shows |
+| `KONTO_HSTS` | what `Strict-Transport-Security` adds to its year: `includeSubDomains`, or `includeSubDomains, preload`; sent only with an `https://` public URL |
 | `KONTO_SENDERS` | JSON list of the engines whose [signed events](@/docs/events.md) kontod accepts: `{name, creditor, engine, source, keys}`, `source` an https URL or a URN, `keys` one or two `whsec_` keys of 24 to 64 bytes |
 | `KONTO_SUBSCRIBERS` | JSON list of where kontod [pushes its events](@/docs/subscribe.md#have-them-pushed): `{name, creditor, engine?, url, keys, filter?}`, `url` https (http only to this machine) |
 | `KONTO_LEDGER` | JSON map from creditor to where its bookings land in the [general ledger](@/docs/general-ledger.md#map-the-accounts): `{receivables, transit, revenue, expense, vat, accounts_compute_no_tax, datev?}`, `datev` turning on the [DATEV batches](@/docs/general-ledger.md#datev); the general ledger is off without it |
@@ -60,8 +61,10 @@ reads `KONTO_TOKENS` from it, for Docker and Kubernetes secrets. Setting both is
 
 The operations listener (`KONTO_OPS_BIND`) is apart from the API, so probes and metrics
 are never public. `GET /livez` answers while the process runs; `GET /readyz` answers 200
-while the database answers and 503 otherwise, with no detail (the reason goes to the
-log). `GET /metrics` is OpenMetrics text:
+while the database answers and 503 with `Retry-After` otherwise, with no detail (the
+reason goes to the log). A ready kontod adds one `Warnung:` line for what an operator must
+fix but that does not stop it: a security.txt missing, failing, expired or expiring within
+30 days, or a legal text missing while the portal is served. `GET /metrics` is OpenMetrics text:
 
 | Metric | |
 |---|---|
@@ -74,7 +77,8 @@ No label names a customer, an account or a person. `kontod healthcheck` asks `/r
 exits with 0 when it is ready, for a container without a shell. `GET /health` on the API
 answers while the process runs, for a load balancer.
 
-`GET /.well-known/security.txt` says, without a token, where to report a vulnerability [RFC 9116]: the contacts of `KONTO_SECURITY_CONTACT`, or konto's maintainers, with an `Expires` a year after the request and, with `KONTO_PUBLIC_URL`, its canonical address.
+`GET /.well-known/security.txt` serves the operator's own signed file; see
+[security.txt](@/docs/security.md#security-txt) for drafting and signing it.
 
 ## Tokens and roles
 
@@ -94,7 +98,8 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 
 A customer who [signs in with a passkey](@/docs/sign-in.md) gets a session instead of a
 token, with the role `customer`: the same reads, limited to the accounts of their current
-grants, and their own sharing. No token can have this role.
+grants, and their own sharing. No token can have this role. A colleague invited to the
+[Desk](@/docs/desk.md) signs in the same way and acts as `clerk`, in their own name.
 
 The [HTTP API](@/docs/api.md) lists the roles of every route. An engine may also send its
 documents as [signed events](@/docs/events.md) instead of calling these routes.

@@ -2,7 +2,7 @@
 
 konto as an HTTP service: the bill, its documents and delivery, the ledger and its
 handover to the general ledger, payouts, direct debits and bank statements, collections and suspensions, the account screen,
-signed events in and out, and customer sign-in, one tenant per creditor, every route
+signed events in and out, customer and staff sign-in, the clerks' search and worklist, one tenant per creditor, every route
 decided by a Cedar policy (`policy/konto.cedar`).
 
 ```sh
@@ -24,7 +24,9 @@ cargo run -p kontod                       # the API on 127.0.0.1:8080, probes an
 Every variable is in [Run kontod](https://hupe1980.github.io/konto/docs/kontod/#configure).
 
 `GET /openapi.json` (also [`openapi.json`](openapi.json)) is the contract; a test keeps it
-equal to the router.
+equal to the router. `/.well-known/api-catalog` names it. The operator's signed security.txt
+(`kontod security-txt` drafts it) and legal texts come from `KONTO_SECURITY_TXT` and
+`KONTO_LEGAL`; `/readyz` warns when either needs attention.
 
 ## Guides
 
@@ -39,5 +41,6 @@ equal to the router.
 - [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): consent, the outbox, the courier
 - [Customer sign-in](https://hupe1980.github.io/konto/docs/sign-in/): passkeys, sharing, locking a lost device out
 - [Payment and delivery](https://hupe1980.github.io/konto/docs/self-service/): the SEPA mandate, e-mail or post
-- [Security](https://hupe1980.github.io/konto/docs/security/): who may do what, events, limits
+- [The clerk's Desk](https://hupe1980.github.io/konto/docs/desk/): staff sign-in, search, the worklist
+- [Security](https://hupe1980.github.io/konto/docs/security/): who may do what, events, the header baseline, security.txt, limits
 - [HTTP API](https://hupe1980.github.io/konto/docs/api/) and [refusal codes](https://hupe1980.github.io/konto/docs/refusals/)

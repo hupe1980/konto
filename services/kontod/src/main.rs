@@ -40,6 +40,39 @@ async fn healthcheck(bind: &str) -> ExitCode {
     }
 }
 
+/// `kontod security-txt …`: print a security.txt draft for the operator to sign.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the command reads the deployment's public origins from the environment"
+)]
+fn security_txt(arguments: impl Iterator<Item = String>) -> ExitCode {
+    let hosts: Vec<String> = ["KONTO_PUBLIC_URL", "KONTO_SIGNIN_ORIGIN"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|url| url.trim().trim_end_matches('/').to_owned())
+        .filter(|url| !url.is_empty())
+        .fold(Vec::new(), |mut all, url| {
+            if !all.contains(&url) {
+                all.push(url);
+            }
+            all
+        });
+    let now = time::OffsetDateTime::now_utc();
+    match kontod::security_txt::Draft::from_args(arguments, &hosts).and_then(|d| d.render(now)) {
+        Ok(text) => {
+            print!("{text}");
+            eprintln!(
+                "kontod: Entwurf geschrieben. Mit `gpg --clearsign` signieren und die signierte Datei in KONTO_SECURITY_TXT nennen; kontod liefert sie dann unverändert aus."
+            );
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("kontod: {why}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the binary reads its arguments and environment"
@@ -53,8 +86,11 @@ async fn main() -> ExitCode {
             let bind = std::env::var("KONTO_OPS_BIND").unwrap_or_default();
             return healthcheck(if bind.is_empty() { OPS_BIND } else { &bind }).await;
         }
+        Some("security-txt") => return security_txt(arguments),
         Some(other) => {
-            eprintln!("kontod: unknown argument {other:?}; `kontod` or `kontod healthcheck`");
+            eprintln!(
+                "kontod: unknown argument {other:?}; `kontod`, `kontod healthcheck` or `kontod security-txt`"
+            );
             return ExitCode::from(2);
         }
     }
@@ -88,6 +124,12 @@ async fn main() -> ExitCode {
         tracing::warn!("development mode: anyone who reaches {bind} may set the clock");
     }
     let state = AppState::new(store, config);
+    if let Some(warning) = kontod::security_txt::read(&state).await.1.warning() {
+        tracing::warn!("{warning}");
+    }
+    for warning in kontod::legal::warnings(&state).await {
+        tracing::warn!("{warning}");
+    }
     let operations = match Ops::start(&state).await {
         Ok(ops) => konto_service::ops::router(ops),
         Err(e) => {

@@ -198,6 +198,77 @@ async fn remember(state: &AppState, scope: &str, key: &str, response: Response) 
     Response::from_parts(parts, Body::from(bytes))
 }
 
+/// A confirmation sent again after its effect committed. A crash can lose the key's answer,
+/// or the client may send no key at all, but it never loses the effect: the used review holds
+/// the answer it was confirmed with. The actor who confirmed it, confirming the same action,
+/// gets that answer replayed; anyone else gets `review_already_used` with `used`. `None` for
+/// a review not confirmed yet, and for one kontod did not issue, which the confirmation then
+/// refuses as such.
+///
+/// # Errors
+///
+/// `review_already_used`, or the database's error.
+pub(crate) async fn confirmed_before(
+    state: &AppState,
+    review: &konto_core::Review,
+    (actor, action): (&str, &str),
+    used: &str,
+) -> Result<Option<Response>, Problem> {
+    if !review.verify(&state.key) {
+        return Ok(None);
+    }
+    let Some(before) = state
+        .store
+        .used_review(review.id.as_str())
+        .await
+        .map_err(|e| crate::routes::db(&e))?
+    else {
+        return Ok(None);
+    };
+    if before.actor != actor || before.action != action {
+        return Err(Problem::Refused(Refusal::new(
+            RefusalKind::ReviewAlreadyUsed,
+            used,
+        )));
+    }
+    let mut answer = (
+        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+        before.outcome,
+    )
+        .into_response();
+    answer
+        .headers_mut()
+        .insert(REPLAYED, HeaderValue::from_static("true"));
+    Ok(Some(answer))
+}
+
+/// An answer, marked as a replay when the write found its effect already held: a retry
+/// whose key's answer a crash lost is told so the same way as one the key answers.
+pub(crate) fn marked(answer: impl IntoResponse, replayed: bool) -> Response {
+    let mut answer = answer.into_response();
+    if replayed {
+        answer
+            .headers_mut()
+            .insert(REPLAYED, HeaderValue::from_static("true"));
+    }
+    answer
+}
+
+/// The used review a confirmation keeps with its effect: `outcome` is its answer.
+pub(crate) fn used(
+    review: &konto_core::Review,
+    actor: &str,
+    action: &str,
+    outcome: String,
+) -> crate::store::UsedReview {
+    crate::store::UsedReview {
+        id: review.id.as_str().to_owned(),
+        actor: actor.to_owned(),
+        action: action.to_owned(),
+        outcome,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

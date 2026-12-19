@@ -58,6 +58,12 @@ erlauben, wird abgelehnt.
   Anmeldegruppe (`KONTO_SIGNIN_CREDITORS`) haben, verbunden allein über die Person. Jede Anfrage
   erreicht die Freigaben eines Gläubigers; ein Sachbearbeiter sieht nur die Freigaben seines
   Gläubigers und die Namen, die seine eigenen Einladungen vergeben haben.
+- **Mitarbeitende als Personen.** Eine an den [Arbeitsplatz](@/docs/desk.de.md) eingeladene
+  Kollegin meldet sich wie eine Kundin an und handelt nur beim einladenden Gläubiger als
+  `clerk`, als Person festgehalten, sodass vier Augen zwei Menschen sind. Wird ihr Zugang
+  beendet, lehnt kontod die nächste Anfrage ihrer Sitzung ab; den letzten Zugang eines
+  Gläubigers beendet keine Sitzung. Die Suche behandelt `%` und `_` als Text und antwortet
+  mit höchstens 20 Konten.
 
 ## Geld {#money}
 
@@ -173,12 +179,58 @@ Gegen Folgendes schützt konto nicht:
   TLS-Terminator; der Kanal des Kuriers (SMTP mit TLS und DKIM, eine Druckerei) befördert die
   Rechnungen.
 
+## Seiten und Header {#pages-and-headers}
+
+Jede Antwort von kontod trägt dieselbe Grundlage, an einer Stelle gesetzt:
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`Cross-Origin-Opener-Policy: same-origin`, eine `Permissions-Policy`, die jede
+Browserfunktion außer Passkeys abschaltet, und mit einer `https://`-Adresse
+`Strict-Transport-Security` für ein Jahr (`KONTO_HSTS` ergänzt `includeSubDomains` und
+`preload`). Eine JSON-Antwort ist `Content-Security-Policy: default-src 'none'`; jede
+`/v1`-Antwort ist `Cache-Control: no-store`.
+
+- **Das Portal führt kein Skript aus, das es nicht mitbringt.** Seine Seite trägt bei jedem
+  Laden eine neue Nonce und eine Richtlinie mit `'strict-dynamic'`, Trusted Types, ohne
+  Inline-Stil, ohne Plugins, ohne `<base>`, ohne Einbettung und Formulare nur an sich selbst;
+  die Seite selbst wird nie zwischengespeichert.
+- **Eine Änderung kommt von kontods eigenen Seiten.** `POST`, `PUT` oder `DELETE` einer
+  Sitzung wird mit `403 foreign_origin` abgelehnt, außer `Sec-Fetch-Site` ist, wo gesendet,
+  `same-origin` oder `none` und `Origin` ist, wo gesendet, der Anmelde-Ursprung. Mindestens
+  eines von beiden muss da sein.
+- **Abmelden vergisst alles.** Die Antwort trägt `Clear-Site-Data: "cache", "cookies",
+  "storage"`.
+- **Zwei Sachbearbeiter überschreiben sich nie.** Rechnungsempfänger und Einstellungen
+  tragen einen starken `ETag`; eine Änderung ohne `If-Match` ist `428`, eine veraltete `412`
+  ([HTTP-API](@/docs/api.de.md#requests)).
+
 ## Eine Sicherheitslücke melden {#report-a-vulnerability}
 
 Melden Sie sie vertraulich wie in
 [SECURITY.md](https://github.com/hupe1980/konto/blob/main/SECURITY.md) beschrieben, nicht in
 einem öffentlichen Issue.
 
-Ein laufender kontod nennt den Kontakt unter `/.well-known/security.txt` [RFC 9116]: die
-Maintainer von konto oder, mit `KONTO_SECURITY_CONTACT` und `KONTO_SECURITY_POLICY`, das
-eigene Team des Betreibers ([kontod betreiben](@/docs/kontod.de.md#configure)).
+Ein laufender kontod nennt den Kontakt des Betreibers unter `/.well-known/security.txt`
+[RFC 9116].
+
+### security.txt {#security-txt}
+
+Die Datei gehört dem Betreiber und ist von ihm signiert; kontod schreibt nie eine. Entwurf:
+
+```sh
+KONTO_PUBLIC_URL=https://konto.example kontod security-txt \
+  --contact mailto:security@stadtwerke.example --expires 2027-12-01 \
+  --policy https://stadtwerke.example/security --preferred-languages "de, en" > security.txt
+gpg --clearsign security.txt   # schreibt security.txt.asc
+```
+
+Der Entwurf hat ein `Canonical` je öffentlichem Host (`KONTO_PUBLIC_URL`,
+`KONTO_SIGNIN_ORIGIN` oder jedes `--host`) und `Expires` am Ende des genannten Tages,
+höchstens ein Jahr voraus [RFC 9116 § 2.5.5]. `--encryption`, `--acknowledgments` und
+`--csaf` ergänzen diese Felder. Die signierte Datei steht in `KONTO_SECURITY_TXT`. kontod
+liest sie bei jeder Anfrage, eine erneuerte Datei gilt also ohne Neustart, und liefert sie
+unverändert aus. `/security.txt` leitet dorthin weiter [RFC 9116 § 3].
+
+Ausgeliefert wird eine Datei nur mit einem `Contact`, genau einem `Expires` höchstens ein
+Jahr voraus und einem `Canonical` für kontods eigene Adresse; sonst lautet die Antwort 404,
+und `/readyz` sagt, warum. 30 Tage vor `Expires` warnt `/readyz`. Eine abgelaufene Datei wird
+weiter ausgeliefert, und `/readyz` sagt es. Nichts davon macht kontod unbereit.

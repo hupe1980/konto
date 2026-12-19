@@ -30,8 +30,10 @@ dev server with a `#token=` link. `KONTO_SANDBOX_PORT` takes another port.
 ## Serve it
 
 kontod serves it itself when `KONTO_PORTAL` names its directory, as the
-[container image](@/docs/demo.md#the-image) does: at `/portal/`, with the policy below, and
-nothing from that directory but the pages, the module and the build's assets.
+[container image](@/docs/demo.md#the-image) does: at `/portal/`, and nothing from that
+directory but the pages, the module and the build's assets. Its page then gets a stricter
+policy than the one below: a fresh nonce on every load with `'strict-dynamic'`, and Trusted
+Types ([pages and headers](@/docs/security.md#pages-and-headers)).
 
 Or serve it yourself. `npm run build` in `web/` writes `web/dist/`: `index.html`,
 `demo.html` (the page this website frames; leave it out) and hashed files under `assets/`.
@@ -57,6 +59,25 @@ The portal reads kontod as the signed-in customer: the session is an HttpOnly co
 script can read. With `#token=…&account=…` it reads one account with a token of the role
 `portal` instead, as an operator's backend does; it then changes nothing.
 
+## Legal texts
+
+Every screen ends with the operator's imprint [DDG § 5 Abs. 1], privacy notice
+[DSGVO Art. 13] and accessibility statement [BFSG § 14 Abs. 1, Anlage 3]. Each opens in a
+dialog. kontod serves them at `GET /v1/legal` from the directory `KONTO_LEGAL` names:
+
+```text
+impressum.txt         the imprint
+datenschutz.txt       the privacy notice
+barrierefreiheit.txt  the accessibility statement
+```
+
+Plain UTF-8 text, at most 64 KiB each, shown as written, with its line breaks. The
+accessibility statement is followed by the market surveillance authority the customer can
+turn to, the MLBF [BFSG Anlage 3 Nr. 1]. konto writes none of
+these texts: what they must say depends on the operator. A text that is missing is left out,
+and `/readyz` warns while the portal is served. The demo carries invented ones in
+`deploy/demo/legal/`.
+
 ## What it shows
 
 | Screen | Does |
@@ -68,6 +89,7 @@ script can read. With `#token=…&account=…` it reads one account with a token
 | Herleitung | on a line with [evidence](@/docs/evidence.md): the rule, the days as a calendar, a day's quarter hours with what they were computed from; a correction before and now |
 | Bezahlen, Rechnungen erhalten | for the holder: a SEPA mandate under its text, or transfer, and why a bank return ended the mandate ([returns](@/docs/bank.md#returns)); e-mail with consent, or post ([payment and delivery](@/docs/self-service.md)) |
 | Zugang teilen | for the holder: share read-only until a date, see who has access, revoke ([sign-in](@/docs/sign-in.md)) |
+| Arbeitsplatz | for staff instead of the accounts: search, the worklist with its actions, an account as its customer sees it with „Kunden einladen“, colleagues ([the Desk](@/docs/desk.md)) |
 
 A browser without passkeys sees a German note instead of a button that cannot work, and
 the operator's login where there is one. The JSON forms of WebAuthn (`PublicKeyCredential.parseCreationOptionsFromJSON`, `toJSON()`)

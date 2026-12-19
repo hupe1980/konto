@@ -3,7 +3,7 @@
   "info": {
     "title": "kontod",
     "version": "0.0.0",
-    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read), adapter (bind sites to accounts), subscriber (read the operator's events) or accounting (hand the books to the general ledger); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it."
+    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read), adapter (bind sites to accounts), subscriber (read the operator's events) or accounting (hand the books to the general ledger); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; a staff session acts as clerk at the creditor that invited the person, in the person's own name; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it. A changeable resource (holder, settings) carries a strong ETag; its PUT or DELETE needs it back as If-Match (428 precondition_required without, 412 precondition_failed when stale). A 429 or 503 carries Retry-After. Every answer carries the same security headers; a session's change comes only from kontod's own pages (Sec-Fetch-Site or Origin, else 403 foreign_origin)."
   },
   "paths": {
     "/health": {
@@ -70,6 +70,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -109,6 +112,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -132,7 +138,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -166,6 +172,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -192,14 +201,14 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
             }
           }
         ],
-        "description": "Roles: clerk."
+        "description": "Roles: clerk. The same review confirmed again by the same actor (a retry after a crash or a lost answer) answers the allocation as it was confirmed, with Idempotent-Replayed: true, and books nothing; anyone else gets 409 review_already_used."
       }
     },
     "/v1/accounts/{account}/allocations/review": {
@@ -226,6 +235,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -252,7 +264,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -265,10 +277,13 @@
     "/v1/accounts/{account}/bills/confirm": {
       "post": {
         "summary": "Confirm: re-assemble, seal, store, book and take the charges from the inbox in one transaction; stale if anything read changed",
-        "description": "Roles: clerk.",
+        "description": "Roles: clerk. The same review confirmed again by the same actor (a retry after a crash or a lost answer) answers the bill as it was confirmed, with Idempotent-Replayed: true, and books nothing; anyone else gets 409 review_already_used.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -316,7 +331,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -327,11 +342,14 @@
     },
     "/v1/accounts/{account}/bills/preview": {
       "post": {
-        "summary": "Was kommt auf die nächste Rechnung? The bill the inbox makes for a period, unnumbered and unbooked",
+        "summary": "Was kommt auf die n\u00e4chste Rechnung? The bill the inbox makes for a period, unnumbered and unbooked",
         "description": "Roles: clerk.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -379,7 +397,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -395,6 +413,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -442,7 +463,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -458,6 +479,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -517,6 +541,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -543,7 +570,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -578,16 +605,33 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The ETag of the last read (GET \u2026/settings for payment, delivery and payout-account; GET \u2026/holder for the holder). Without it 428 precondition_required; a stale one 412 precondition_failed. A weak tag never matches.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "The settings, as GET answers"
+            "description": "The settings, as GET answers",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -601,6 +645,12 @@
           },
           "401": {
             "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "412": {
+            "description": "precondition_failed: the state changed since it was read"
+          },
+          "428": {
+            "description": "precondition_required: no If-Match"
           }
         },
         "requestBody": {
@@ -640,6 +690,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -686,7 +739,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -702,6 +755,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -717,16 +773,33 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The ETag of GET \u2026/holder; required once a holder is stored (428 precondition_required without it, 412 precondition_failed when stale). A first PUT sends none.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "{stored}"
+            "description": "{stored}",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -743,15 +816,69 @@
                 }
               }
             }
+          },
+          "412": {
+            "description": "precondition_failed: the state changed since it was read"
+          },
+          "428": {
+            "description": "precondition_required: no If-Match"
           }
         },
         "requestBody": {
           "required": true,
-          "description": "{buyer: {name, address, vat_id?, leitweg_id?}, self_billing?: {agreed_on, tax_number? | vat_id? | small_business_id?}}. Delivery and mandate change through …/delivery and …/payment. self_billing is a generator's prior agreement: the bills of its feed-in sites are Gutschriften.",
+          "description": "{buyer: {name, address, vat_id?, leitweg_id?}, self_billing?: {agreed_on, tax_number? | vat_id? | small_business_id?}}. Delivery and mandate change through \u2026/delivery and \u2026/payment. self_billing is a generator's prior agreement: the bills of its feed-in sites are Gutschriften.",
           "content": {
             "application/json": {
               "schema": {
                 "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "The buyer the account's bills are addressed to",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{account, buyer: {name, address, vat_id?, leitweg_id?}, self_billing: {agreed_on, \u2026} | null}",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No holder stored yet (a PUT then goes without If-Match)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
               }
             }
           }
@@ -782,6 +909,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -797,7 +927,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -927,16 +1057,33 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The ETag of the last read (GET \u2026/settings for payment, delivery and payout-account; GET \u2026/holder for the holder). Without it 428 precondition_required; a stale one 412 precondition_failed. A weak tag never matches.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "The settings, as GET answers"
+            "description": "The settings, as GET answers",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -950,6 +1097,12 @@
           },
           "401": {
             "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "412": {
+            "description": "precondition_failed: the state changed since it was read"
+          },
+          "428": {
+            "description": "precondition_required: no If-Match"
           }
         },
         "requestBody": {
@@ -989,7 +1142,15 @@
         ],
         "responses": {
           "200": {
-            "description": "{account, holder, payment: {method: transfer, ended: {mandate, on, on_de, reason, reason_de, text_de} | null (the mandate a bank return ended)} | {method: direct_debit, mandate, iban (masked for a customer), account_holder, signed, signed_de, channel}, delivery: {channel: post, address} | {channel: email, address, consent, consent_de}, creditor: {name, creditor_id}, direct_debit_offered, next_mandate, mandate_text, changes? (clerk)}"
+            "description": "{account, holder, payment: {method: transfer, ended: {mandate, on, on_de, reason, reason_de, text_de} | null (the mandate a bank return ended)} | {method: direct_debit, mandate, iban (masked for a customer), account_holder, signed, signed_de, channel}, delivery: {channel: post, address} | {channel: email, address, consent, consent_de}, creditor: {name, creditor_id}, direct_debit_offered, next_mandate, mandate_text, changes? (clerk)}",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1073,6 +1234,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -1092,7 +1256,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1412,6 +1576,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -1451,7 +1618,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1467,6 +1634,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -1520,7 +1690,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1536,6 +1706,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -1584,6 +1757,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -1599,7 +1775,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1647,6 +1823,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -1662,7 +1841,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1710,6 +1889,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -1725,7 +1907,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1832,6 +2014,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -1858,7 +2043,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -1869,10 +2054,10 @@
     },
     "/v1/me": {
       "get": {
-        "summary": "The signed-in person and their accounts at every creditor",
+        "summary": "The signed-in person: their accounts at every creditor, or the creditors they work for",
         "responses": {
           "200": {
-            "description": "{person, name, signin: {method: passkey | oidc, confirmed_until}, accounts: [{creditor, company, account, kind, ends, ends_de, open: {amount, text_de, due, hint_de, debit, returned, notice} (as the overview's), payment_de}]}"
+            "description": "{person, name, signin: {method: passkey | oidc, confirmed_until}, staff: [{creditor, company}], working_at: {creditor, company} | null, accounts: [{creditor, company, account, kind, ends, ends_de, open: {amount, text_de, due, hint_de, debit, returned, notice} (as the overview's), payment_de}]}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1893,7 +2078,238 @@
             "session": []
           }
         ],
-        "description": "Roles: customer."
+        "description": "Roles: customer, staff."
+      }
+    },
+    "/v1/staff": {
+      "get": {
+        "summary": "The creditor's staff: who signs in how, open staff invitations, the grants ended last and who ended them",
+        "description": "Roles: clerk.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{staff: [{grant, person, name, kind, ends, current, granted_by, granted, passkeys: [{id, created, used}], identities: [{id, issuer, created, used}]}], invitations: [{id, kind, name, ends, issued_by, expires}], ended: [{grant, name, granted_by, granted, ended_by, ended}], me}: me is the caller's person id for a staff session, else null"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff/invitations": {
+      "post": {
+        "summary": "Invite a colleague as staff; the code is shown once and valid 14 days",
+        "description": "Roles: clerk. The colleague redeems it with a passkey or the operator's OpenID Connect login and then acts as clerk in their own name.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{name}"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{id, account: \"*\", kind: clerk, name, ends, code, expires}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff/{id}": {
+      "delete": {
+        "summary": "End a staff grant or withdraw a staff invitation at once; the row is kept with actor and time",
+        "description": "Roles: clerk. A staff session cannot end the last current grant (staff_last).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "summary": "Find accounts by account number, holder name (case and accents ignored), bill number or mandate reference",
+        "description": "Roles: clerk. At most 20: an exact bill number or mandate reference first, then holders by account number.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "2 to 100 characters, else query_too_short",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{results: [{account, name, matched: account|name|bill|mandate, open, open_de, due?, due_de?}], more}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/worklist": {
+      "get": {
+        "summary": "What waits for a person: returned debits still open, bank lines no rule placed, payout accounts not yet verified, bills that could not be delivered",
+        "description": "Roles: clerk. In that order, the oldest first within each kind. Nothing is stored: an item leaves the list when the route that settles it was called.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{items: [{kind: return|bank_line|payout_account|delivery, id, account?, since, since_de, days, sentence, amount?, action: settle|assign_or_dismiss|verify|wait|requeue, revision?, name?, remittance?}]}: days is how long it has waited by the business clock; name and remittance are a bank line's payer and Verwendungszweck; action is wait when the caller entered the payout account"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body), or not_signed_in for a session"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/me/delegations": {
@@ -1966,7 +2382,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2014,7 +2430,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2026,10 +2442,10 @@
     },
     "/v1/me/invitations": {
       "post": {
-        "summary": "Add an invitation's account, of any creditor of the sign-in group, to the signed-in person",
+        "summary": "Redeem another invitation of any creditor of the sign-in group: an account, or a place on its staff",
         "responses": {
           "200": {
-            "description": "{person, name, accounts}"
+            "description": "{person, name, accounts, staff, working_at}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -2061,13 +2477,13 @@
             }
           }
         },
-        "description": "Roles: customer.",
+        "description": "Roles: customer, staff.",
         "parameters": [
           {
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2100,6 +2516,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -2115,7 +2534,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2149,6 +2568,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -2162,13 +2584,13 @@
             }
           }
         },
-        "description": "Roles: clerk.",
+        "description": "Roles: clerk. Sent again under its id, the payment is answered as held (replayed: true, Idempotent-Replayed: true) and booked once, also after a crash that lost the key's answer.",
         "parameters": [
           {
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2184,6 +2606,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -2223,7 +2648,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2411,7 +2836,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2531,6 +2956,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -2546,7 +2974,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2656,6 +3084,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -2671,7 +3102,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2708,6 +3139,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -2734,7 +3168,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2771,6 +3205,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "requestBody": {
@@ -2797,7 +3234,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2834,6 +3271,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -2855,6 +3295,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -2883,7 +3326,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -2908,6 +3351,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -2966,6 +3412,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -3002,7 +3451,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3018,6 +3467,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3078,16 +3530,33 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The ETag of the last read (GET \u2026/settings for payment, delivery and payout-account; GET \u2026/holder for the holder). Without it 428 precondition_required; a stale one 412 precondition_failed. A weak tag never matches.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "{account, payout_account: {iban (masked for customers), name, verified, revision?, entered_by?, verified_by?}}"
+            "description": "{account, payout_account: {iban (masked for customers), name, verified, revision?, entered_by?, verified_by?}}",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown token (no body), or not_signed_in for a session"
@@ -3104,6 +3573,12 @@
                 }
               }
             }
+          },
+          "412": {
+            "description": "precondition_failed: the state changed since it was read"
+          },
+          "428": {
+            "description": "precondition_required: no If-Match"
           }
         },
         "requestBody": {
@@ -3142,16 +3617,33 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The ETag of the last read (GET \u2026/settings for payment, delivery and payout-account; GET \u2026/holder for the holder). Without it 428 precondition_required; a stale one 412 precondition_failed. A weak tag never matches.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "{account, payout_account: null}"
+            "description": "{account, payout_account: null}",
+            "headers": {
+              "ETag": {
+                "description": "Strong tag of this resource's current state; send it back as If-Match",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown token (no body), or not_signed_in for a session"
@@ -3168,6 +3660,12 @@
                 }
               }
             }
+          },
+          "412": {
+            "description": "precondition_failed: the state changed since it was read"
+          },
+          "428": {
+            "description": "precondition_required: no If-Match"
           }
         }
       }
@@ -3179,6 +3677,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3194,7 +3695,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3242,6 +3743,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3249,7 +3753,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3293,10 +3797,13 @@
     "/v1/payouts": {
       "post": {
         "summary": "Confirm a payout run",
-        "description": "Roles: clerk. Books one transfer per account, clears the credits it pays and keeps the run's pain.001.001.09 file. A change since the review refuses stale_evidence; a second confirmation review_already_used.",
+        "description": "Roles: clerk. Books one transfer per account, clears the credits it pays and keeps the run's pain.001.001.09 file. A change since the review refuses stale_evidence; a second confirmation review_already_used. The same review confirmed again by the same actor (a retry after a crash or a lost answer) answers the run as it was confirmed, with Idempotent-Replayed: true, and books nothing; anyone else gets 409 review_already_used.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3304,7 +3811,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3350,6 +3857,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3392,6 +3902,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3407,7 +3920,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3455,6 +3968,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3497,6 +4013,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3534,11 +4053,14 @@
     },
     "/v1/ledger/handovers": {
       "post": {
-        "summary": "Cut the next Übergabe to the general ledger",
-        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. Returns the open Übergabe (200) if there is one, a new one (201) covering everything booked since the last one, or 204 with nothing new. ledger_unmapped names every account the mapping lacks; integrity_failure when the books do not extend the last Übergabe's head.",
+        "summary": "Cut the next \u00dcbergabe to the general ledger",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. Returns the open \u00dcbergabe (200) if there is one, a new one (201) covering everything booked since the last one, or 204 with nothing new. ledger_unmapped names every account the mapping lacks; integrity_failure when the books do not extend the last \u00dcbergabe's head.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3546,7 +4068,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3555,13 +4077,13 @@
         ],
         "responses": {
           "200": {
-            "description": "The open Übergabe: {number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
+            "description": "The open \u00dcbergabe: {number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
           },
           "201": {
-            "description": "A new Übergabe: {number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
+            "description": "A new \u00dcbergabe: {number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
           },
           "204": {
-            "description": "Nothing booked since the last Übergabe"
+            "description": "Nothing booked since the last \u00dcbergabe"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -3582,11 +4104,14 @@
         }
       },
       "get": {
-        "summary": "The Übergaben, newest first",
+        "summary": "The \u00dcbergaben, newest first",
         "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3635,11 +4160,14 @@
     },
     "/v1/ledger/handovers/{number}": {
       "get": {
-        "summary": "One Übergabe with its documents, postings and totals",
-        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. A stored Übergabe that no longer matches its digest answers integrity_failure.",
+        "summary": "One \u00dcbergabe with its documents, postings and totals",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. A stored \u00dcbergabe that no longer matches its digest answers integrity_failure.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3658,7 +4186,7 @@
             "description": "{number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
           },
           "404": {
-            "description": "No such Übergabe for the token's creditor"
+            "description": "No such \u00dcbergabe for the token's creditor"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -3682,10 +4210,13 @@
     "/v1/ledger/handovers/{number}/outcome": {
       "post": {
         "summary": "Report what the general ledger did",
-        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. posted with reference (the general ledger's document id, 1–64 characters) and optionally turnover (≤ 10,000 accounts), which konto compares: reconciled or difference. rejected with message (1–1,000 characters): the next cut covers the bookings again. The same report again changes nothing; turnover may be reported again; another reference or a rejection after posted is handover_settled.",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. posted with reference (the general ledger's document id, 1\u201364 characters) and optionally turnover (\u2264 10,000 accounts), which konto compares: reconciled or difference. rejected with message (1\u20131,000 characters): the next cut covers the bookings again. The same report again changes nothing; turnover may be reported again; another reference or a rejection after posted is handover_settled. The same report again changes nothing and answers with Idempotent-Replayed: true.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3702,7 +4233,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -3714,7 +4245,7 @@
             "description": "{number, status (open, posted, reconciled, difference, rejected, superseded), status_de, from, to, cut_by, cut_at, postings, documents, total, total_de, outcome?: {reference, message, reported_by, reported_at, turnover}, comparison?: {matches, differences: [{account, konto?: {debit, credit}, reported?: {debit, credit}}]}, superseded_by?, handover: {number, creditor, from, to, root, cut_at, mapping, documents: [{date, kind, reference, account?, debit, credit, amount}], postings: [{date, kind, debit, credit, amount, documents, text}], totals: [{account, debit, credit}], digest}}"
           },
           "404": {
-            "description": "No such Übergabe"
+            "description": "No such \u00dcbergabe"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -3748,8 +4279,8 @@
     },
     "/v1/ledger/handovers/{number}/datev/{month}": {
       "get": {
-        "summary": "One month of an Übergabe as a DATEV booking batch",
-        "description": "Roles: accounting, clerk. EXTF Buchungsstapel, Formatversion 13, Windows-1252, rendered from the stored Übergabe after its digest is checked: the same request answers the same bytes. ledger_off without DATEV settings in KONTO_LEDGER; 404 for a month the Übergabe does not touch; datev_refused when DATEV would not import it (more than 99,999 lines per document).",
+        "summary": "One month of an \u00dcbergabe as a DATEV booking batch",
+        "description": "Roles: accounting, clerk. EXTF Buchungsstapel, Formatversion 13, Windows-1252, rendered from the stored \u00dcbergabe after its digest is checked: the same request answers the same bytes. ledger_off without DATEV settings in KONTO_LEDGER; 404 for a month the \u00dcbergabe does not touch; datev_refused when DATEV would not import it (more than 99,999 lines per document).",
         "tags": [],
         "parameters": [
           {
@@ -3798,7 +4329,7 @@
             }
           },
           "404": {
-            "description": "No such Übergabe for the token's creditor"
+            "description": "No such \u00dcbergabe for the token's creditor"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -3820,6 +4351,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ]
       }
@@ -3827,10 +4361,13 @@
     "/v1/ledger/months/{month}": {
       "get": {
         "summary": "A month from the general ledger's point of view",
-        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. Each day's status (none, reconciled, posted, open, pending, rejected, difference) from the Übergaben not superseded and the bookings not handed over, whether the month can close, and one German sentence.",
+        "description": "Roles: accounting, clerk. ledger_off without a mapping in KONTO_LEDGER. Each day's status (none, reconciled, posted, open, pending, rejected, difference) from the \u00dcbergaben not superseded and the bookings not handed over, whether the month can close, and one German sentence.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3874,6 +4411,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3945,6 +4485,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "responses": {
@@ -3988,6 +4531,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -3995,7 +4541,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4043,6 +4589,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4086,6 +4635,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4101,7 +4653,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4149,6 +4701,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4164,7 +4719,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4212,6 +4767,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4219,7 +4777,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4267,6 +4825,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4304,10 +4865,13 @@
       },
       "post": {
         "summary": "Confirm a direct debit run",
-        "description": "Roles: clerk. Books each debit on the collection day and keeps its pain.008 file. A changed item, bill or mandate since the review is refused (stale_evidence), and so is a confirmation on another day than its review.",
+        "description": "Roles: clerk. Books each debit on the collection day and keeps its pain.008 file. A changed item, bill or mandate since the review is refused (stale_evidence), and so is a confirmation on another day than its review. The same review confirmed again by the same actor (a retry after a crash or a lost answer) answers the run as it was confirmed, with Idempotent-Replayed: true, and books nothing; anyone else gets 409 review_already_used.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4315,7 +4879,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4359,10 +4923,13 @@
     "/v1/debits/{id}/return": {
       "post": {
         "summary": "Record a returned direct debit",
-        "description": "Roles: clerk. For a return the bank reported outside a file: the debit's items open again with the reason, the bank's fee as an item of its own [BGB § 280 Abs. 1]. The same return again answers the debit as it stands.",
+        "description": "Roles: clerk. For a return the bank reported outside a file: the debit's items open again with the reason, the bank's fee as an item of its own [BGB \u00a7 280 Abs. 1]. The same return again answers the debit as it stands.",
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4378,7 +4945,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4426,6 +4993,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4440,7 +5010,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The run"
+            "description": "{id, on_date, collection, created, confirmed_by, count, total, total_de, debits: [...], file, bank: {state: booked, on, bank_de} | {state: pending, bank_de} | {state: unconfirmed, since, bank_de}}: what the bank's statements say of the run"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -4468,6 +5038,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4510,6 +5083,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "session": []
           }
         ],
         "parameters": [
@@ -4517,7 +5093,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
-            "description": "1–255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
             "schema": {
               "type": "string",
               "maxLength": 255
@@ -4561,10 +5137,54 @@
     "/.well-known/security.txt": {
       "get": {
         "summary": "Security contact (RFC 9116)",
-        "description": "Where to report a vulnerability: the contacts of KONTO_SECURITY_CONTACT and KONTO_SECURITY_POLICY, or konto's maintainers; with an Expires a year ahead.",
+        "description": "The operator's signed file from KONTO_SECURITY_TXT, byte for byte, read on every request [RFC 9116]. 404 when none is configured or the file fails the check (Contact, one Expires within a year, a Canonical for KONTO_PUBLIC_URL); /readyz then says why.",
         "responses": {
           "200": {
-            "description": "text/plain"
+            "description": "text/plain; charset=utf-8, usually an OpenPGP cleartext-signed document"
+          },
+          "404": {
+            "description": "No file configured, or the file fails the check"
+          }
+        }
+      }
+    },
+    "/security.txt": {
+      "get": {
+        "summary": "Legacy location of security.txt",
+        "description": "Redirects to /.well-known/security.txt [RFC 9116 \u00a7 3].",
+        "responses": {
+          "308": {
+            "description": "Location: /.well-known/security.txt"
+          }
+        }
+      }
+    },
+    "/.well-known/api-catalog": {
+      "get": {
+        "summary": "API catalog (RFC 9727)",
+        "description": "A linkset naming /v1 with its OpenAPI description (service-desc), its guide (service-doc) and its event types (service-meta). Also answers HEAD; the Link header names the catalog with rel=api-catalog.",
+        "responses": {
+          "200": {
+            "description": "application/linkset+json; profile=\"https://www.rfc-editor.org/info/rfc9727\"",
+            "headers": {
+              "Link": {
+                "description": "<\u2026/.well-known/api-catalog>; rel=\"api-catalog\"",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/legal": {
+      "get": {
+        "summary": "The operator's legal texts for the Kundenportal",
+        "description": "Imprint [DDG \u00a7 5], privacy notice [DSGVO Art. 13] and accessibility statement [BFSG \u00a7 14, Anlage 3] as the operator wrote them in KONTO_LEGAL, plus the market surveillance authority. A missing text is null; /readyz warns while the portal is served. Needs no token.",
+        "responses": {
+          "200": {
+            "description": "{authority: {name, url}, imprint: string | null, privacy: string | null, accessibility: string | null}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -4591,7 +5211,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-konto",
-        "description": "A customer's session after passkey sign-in: HttpOnly, Secure, SameSite=Strict, 8 hours. State-changing calls need Origin equal to KONTO_SIGNIN_ORIGIN."
+        "description": "A customer's or a staff member's session after sign-in with a passkey or the operator's OpenID Connect login: HttpOnly, Secure, SameSite=Strict, 8 hours. A staff session acts as clerk in the person's own name. State-changing calls need Origin equal to KONTO_SIGNIN_ORIGIN."
       }
     },
     "schemas": {

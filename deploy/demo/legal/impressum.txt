@@ -1,0 +1,12 @@
+Beispiel – die Angaben eines erfundenen Anbieters für die Demo.
+
+Stadtwerke Musterstadt GmbH
+Musterweg 1
+12345 Musterstadt
+
+Vertreten durch die Geschäftsführerin Erika Beispiel
+E-Mail: kundenservice@stadtwerke-musterstadt.example
+Telefon: 01234 567890
+
+Handelsregister: Amtsgericht Musterstadt, HRB 12345
+Umsatzsteuer-Identifikationsnummer: DE123456789

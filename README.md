@@ -61,6 +61,8 @@ build your own service on the crates.
 - **Passkeys or your own login.** Customers sign in with one tap, or with the login your
   OpenID Connect provider already gives them; share an account read-only with a partner or
   a Betreuer until a date, grant their SEPA mandate and choose e-mail.
+- **A Desk for clerks.** Staff sign in the same way and act in their own name: find an
+  account by name, number, bill or mandate, and work through what waits for a person.
 
 ## Try it
 
@@ -89,9 +91,9 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `crates/konto-render` | XRechnung, the PDF, the HTML bill, the delivery notice |
 | `crates/konto-events` | the `de.konto.*` event types, payloads, envelopes and JSON Schemas |
 | `crates/konto-service` | the service shell: migrations, problems, webhooks, inbox, outbox, delivery, probes |
-| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer sign-in, persistence, the event feed, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
+| `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer and staff sign-in, the Desk's search and worklist, persistence, the event feed, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
 | `crates/konto` | the `konto` command line: check, render and compare bills, check an Übergabe and its DATEV batches (`cargo install konto`) |
-| `web/` | the Kundenportal (React, Tailwind) and the recompute module for the browser |
+| `web/` | the Kundenportal and the clerks' Arbeitsplatz (React, Tailwind), and the recompute module for the browser |
 | `Dockerfile`, `deploy/demo/` | kontod's image with the Kundenportal, and the demo |
 | `site/` | the website and documentation in English and German (Zola) |
 

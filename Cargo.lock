@@ -789,9 +789,9 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cloudevents-kit"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a693ac4efe97156f1cc1e62897cb5e729d6bcfb24bd79f722749d9001e6ad045"
+checksum = "1f12eb879a19417679579ffb97e46f2042c155236d950123f60025e7f047cea0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "clap",
  "datev",
@@ -2875,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2888,7 +2888,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "konto-events"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "cloudevents-kit",
  "schemars 1.2.3",
@@ -2925,7 +2925,7 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "datev",
  "doubleentry",
@@ -2941,7 +2941,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2961,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "konto-service"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "konto-wasm"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "konto-bill",
  "konto-core",
@@ -2992,7 +2992,7 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.13.0"
+version = "0.15.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3031,6 +3031,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "uuid",
  "webauthn-rs",
 ]
@@ -4914,12 +4915,13 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sepa"
-version = "0.10.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab945438b490db91e96430ca26c3ab5957ba8008d339d27f3bcc2c5f870832bf"
+checksum = "6b2a9141fdfbdbe8334e4b05b77439759fa7e07aa2abaf03b9d4a48267c7173d"
 dependencies = [
  "quick-xml 0.41.0",
  "thiserror 2.0.21",
+ "time",
 ]
 
 [[package]]

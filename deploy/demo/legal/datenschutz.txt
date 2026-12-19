@@ -1,0 +1,15 @@
+Beispiel – die Datenschutzerklärung eines erfundenen Anbieters für die Demo.
+
+Verantwortlich ist die Stadtwerke Musterstadt GmbH, Musterweg 1, 12345 Musterstadt,
+datenschutz@stadtwerke-musterstadt.example. Unsere Datenschutzbeauftragte erreichen Sie
+unter derselben Anschrift.
+
+Wir verarbeiten Ihre Vertrags-, Abrechnungs- und Zahlungsdaten, um Ihren Vertrag zu erfüllen
+(Art. 6 Abs. 1 Buchst. b DSGVO) und gesetzliche Aufbewahrungspflichten zu erfüllen
+(Art. 6 Abs. 1 Buchst. c DSGVO). Rechnungen bewahren wir zehn Jahre auf.
+
+Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung,
+Datenübertragbarkeit und Widerspruch sowie das Recht, sich bei einer Aufsichtsbehörde zu
+beschweren.
+
+Das Kundenportal setzt nur ein Cookie für Ihre Anmeldung; es zählt und verfolgt nichts.

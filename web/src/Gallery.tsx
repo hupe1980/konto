@@ -140,6 +140,8 @@ const open = (amount: string) => ({
 const ME: Me = {
   person: "p-1",
   name: "Erika Beispiel",
+  staff: [],
+  working_at: null,
   signin: { method: "passkey", confirmed_until: null },
   accounts: [
     {

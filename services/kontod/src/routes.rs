@@ -34,9 +34,12 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 91] = [
+pub const ROUTES: [(&str, &str); 100] = [
     ("GET", "/health"),
     ("GET", "/.well-known/security.txt"),
+    ("GET", "/security.txt"),
+    ("GET", "/.well-known/api-catalog"),
+    ("GET", "/v1/legal"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/charges"),
     ("PUT", "/v1/charges/{charge}/evidence"),
@@ -57,6 +60,7 @@ pub const ROUTES: [(&str, &str); 91] = [
     ("POST", "/v1/deliveries/{number}/requeue"),
     ("POST", "/v1/payments"),
     ("GET", "/v1/accounts/{account}/charges"),
+    ("GET", "/v1/accounts/{account}/holder"),
     ("PUT", "/v1/accounts/{account}/holder"),
     ("POST", "/v1/accounts/{account}/bills/preview"),
     ("POST", "/v1/accounts/{account}/bills/review"),
@@ -84,6 +88,11 @@ pub const ROUTES: [(&str, &str); 91] = [
     ("POST", "/v1/signin/register/finish"),
     ("POST", "/v1/signout"),
     ("GET", "/v1/me"),
+    ("GET", "/v1/staff"),
+    ("POST", "/v1/staff/invitations"),
+    ("DELETE", "/v1/staff/{id}"),
+    ("GET", "/v1/search"),
+    ("GET", "/v1/worklist"),
     ("POST", "/v1/me/invitations"),
     ("GET", "/v1/me/delegations"),
     ("POST", "/v1/me/delegations"),
@@ -130,8 +139,9 @@ pub const ROUTES: [(&str, &str); 91] = [
 
 /// The routes that take no bearer token or session: a sign-in is how a customer gets one,
 /// and an event is signed by its sender's webhook key instead.
-pub const PUBLIC: [&str; 8] = [
+pub const PUBLIC: [&str; 9] = [
     "/v1/events",
+    "/v1/legal",
     "/v1/event-types",
     "/v1/signin",
     "/v1/signin/oidc",
@@ -192,26 +202,6 @@ pub(crate) fn db(error: &sqlx::Error) -> Problem {
 /// `GET /health`.
 pub(crate) async fn health() -> Json<Value> {
     Json(json!({ "status": "ok" }))
-}
-
-/// `GET /.well-known/security.txt`: where to report a vulnerability [RFC 9116], with an
-/// `Expires` a year ahead of the request, so a running service never serves a stale one.
-pub(crate) async fn security_txt(State(state): State<AppState>) -> Response {
-    use std::fmt::Write as _;
-    let expires = state.now().date() + time::Duration::days(365);
-    let mut text = String::new();
-    for contact in &state.security.contact {
-        let _ = writeln!(text, "Contact: {contact}");
-    }
-    let _ = writeln!(text, "Expires: {}T00:00:00.000Z", day::format(expires));
-    let _ = writeln!(text, "Preferred-Languages: de, en");
-    if let Some(policy) = &state.security.policy {
-        let _ = writeln!(text, "Policy: {policy}");
-    }
-    if let Some(url) = &state.public_url {
-        let _ = writeln!(text, "Canonical: {url}/.well-known/security.txt");
-    }
-    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
 }
 
 /// `GET /openapi.json`: the published contract.
@@ -297,7 +287,7 @@ pub(crate) async fn payment(
     State(state): State<AppState>,
     Ledger(caller): Ledger,
     Body(payment): Body<PaymentReceived>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     foreign(&caller, &payment.creditor)?;
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
@@ -336,8 +326,9 @@ pub(crate) async fn payment(
     // The tenant's lock is released first: lifting reads the books again.
     drop(tenant);
     crate::suspension::lift(&state, &caller.creditor, &payment.account, payment.date).await?;
-    Ok(Json(
-        json!({ "entry": posted.entry.to_string(), "replayed": posted.replayed }),
+    Ok(crate::idempotency::marked(
+        Json(json!({ "entry": posted.entry.to_string(), "replayed": posted.replayed })),
+        posted.replayed,
     ))
 }
 
@@ -400,7 +391,7 @@ pub(crate) async fn allocation_confirm(
     Ledger(caller): Ledger,
     Path(account): Path<AccountId>,
     Body(body): Body<AllocationBody>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     let purpose = body.purpose.unwrap_or(Purpose::None);
     let review = body.review.ok_or_else(|| {
         Problem::Rejected(
@@ -410,11 +401,19 @@ pub(crate) async fn allocation_confirm(
     })?;
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
-    let used = state
-        .store
-        .review_used(review.id.as_str())
-        .await
-        .map_err(|e| db(&e))?;
+    if let Some(answer) = crate::idempotency::confirmed_before(
+        &state,
+        &review,
+        (&caller.actor, "allocate"),
+        "Diese Zuordnung ist bereits bestätigt.",
+    )
+    .await?
+    {
+        drop(tenant);
+        // A crash may have come between the commit and lifting the account's suspensions.
+        crate::suspension::lift(&state, &caller.creditor, &account, body.on).await?;
+        return Ok(answer);
+    }
     let allocation = tenant.books.confirm_allocation(
         &state.key,
         &review,
@@ -423,8 +422,9 @@ pub(crate) async fn allocation_confirm(
         &body.payment,
         &purpose,
         body.on,
-        used,
+        false,
     )?;
+    let answer = allocation_json(&allocation);
     let command = Command::Allocate {
         account: account.clone(),
         payment: body.payment,
@@ -432,6 +432,7 @@ pub(crate) async fn allocation_confirm(
         on: body.on,
         review: review.clone(),
     };
+    let kept = crate::idempotency::used(&review, &caller.actor, "allocate", answer.to_string());
     state
         .commit(
             &caller.creditor,
@@ -439,13 +440,13 @@ pub(crate) async fn allocation_confirm(
             &mut tenant,
             &command,
             |w| {
-                w.review = Some((review.id.as_str().to_owned(), "allocate".to_owned()));
+                w.review = Some(kept);
             },
         )
         .await?;
     drop(tenant);
     crate::suspension::lift(&state, &caller.creditor, &account, body.on).await?;
-    Ok(Json(allocation_json(&allocation)))
+    Ok(Json(answer).into_response())
 }
 
 #[derive(Serialize)]
@@ -922,7 +923,9 @@ async fn feed_in_account(
 /// A correction names a line konto received for the same creditor and account, in the store
 /// or in the same delivery, and keeps its VAT. Each takes the next position of its line, in
 /// delivery order after the stored ones, and [`Line`] decides whether it is the Storno or
-/// refuses it. A charge already stored is a replay and keeps what was decided then.
+/// refuses it. A charge already stored is a replay and keeps what was decided then, also
+/// when it is found only in its line: an identical delivery running at the same time may
+/// commit between the two reads.
 async fn check_corrections(
     state: &AppState,
     creditor: &konto_core::CreditorId,
@@ -931,6 +934,7 @@ async fn check_corrections(
     let creditor = creditor.as_str();
     let stored = |body: &str| serde_json::from_str::<Charge>(body).map_err(|_| Problem::Internal);
     let mut lines: BTreeMap<ChargeId, (Charge, Line)> = BTreeMap::new();
+    let mut in_lines: BTreeMap<ChargeId, Charge> = BTreeMap::new();
     for at in 0..charges.len() {
         let Some(corrects) = charges[at].corrects.clone() else {
             continue;
@@ -978,9 +982,15 @@ async fn check_corrections(
                 .await
                 .map_err(|e| db(&e))?
             {
-                line.apply(&stored(&body)?).map_err(|_| Problem::Internal)?;
+                let before = stored(&body)?;
+                line.apply(&before).map_err(|_| Problem::Internal)?;
+                in_lines.insert(before.id.clone(), before);
             }
             lines.insert(corrects.clone(), (old, line));
+        }
+        if let Some(before) = in_lines.get(&id) {
+            (charges[at].position, charges[at].reversal) = (before.position, before.reversal);
+            continue;
         }
         let (old, line) = lines.get_mut(&corrects).ok_or(Problem::Internal)?;
         if old.vat != charges[at].vat {
@@ -1491,7 +1501,7 @@ pub(crate) async fn account_confirm(
     Sealer(caller): Sealer,
     Path(account): Path<AccountId>,
     Body(body): Body<BillPeriod>,
-) -> Result<Json<Bill>, Problem> {
+) -> Result<Response, Problem> {
     let series = series(&body)?.to_owned();
     let (Some(number), Some(review)) = (body.number.clone(), body.review.clone()) else {
         return Err(Problem::Rejected(
@@ -1501,16 +1511,15 @@ pub(crate) async fn account_confirm(
     };
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
-    if state
-        .store
-        .review_used(review.id.as_str())
-        .await
-        .map_err(|e| db(&e))?
+    if let Some(answer) = crate::idempotency::confirmed_before(
+        &state,
+        &review,
+        (&caller.actor, "seal"),
+        "Diese Prüfung wurde bereits bestätigt; die Rechnung ist ausgestellt.",
+    )
+    .await?
     {
-        return Err(Problem::Refused(Refusal::new(
-            RefusalKind::ReviewAlreadyUsed,
-            "Diese Prüfung wurde bereits bestätigt; die Rechnung ist ausgestellt.",
-        )));
+        return Ok(answer);
     }
     let last = state
         .store
@@ -1568,6 +1577,8 @@ pub(crate) async fn account_confirm(
     let row = bill_row(&bill, &context, &account)?;
     let references = request.charges.iter().map(|c| c.id.to_string()).collect();
     let sealed = sealed(&state, &caller, (&bill, &context), (&number, &account))?;
+    let outcome = serde_json::to_string(&bill).map_err(|_| Problem::Internal)?;
+    let kept = crate::idempotency::used(&review, &caller.actor, "seal", outcome);
     state
         .commit(
             &caller.creditor,
@@ -1577,14 +1588,14 @@ pub(crate) async fn account_confirm(
             |w| {
                 w.series = Some((series.clone(), last, last + 1));
                 w.bill = Some(row);
-                w.review = Some((review.id.as_str().to_owned(), "seal".to_owned()));
+                w.review = Some(kept);
                 w.billed = Some((number.to_string(), references));
                 w.delivery = Some(delivery_of(&bill, &account, &channel));
                 w.events = vec![sealed];
             },
         )
         .await?;
-    Ok(Json(bill))
+    Ok(Json(bill).into_response())
 }
 
 /// How a holder receives bills. Electronic transmission needs the recipient's consent
@@ -1647,9 +1658,17 @@ pub(crate) async fn holder(
     State(state): State<AppState>,
     Ledger(caller): Ledger,
     Path(account): Path<AccountId>,
+    headers: axum::http::HeaderMap,
     Body(holder): Body<Holder>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     holder.buyer.validate()?;
+    let tenant = state.tenant(&caller.creditor).await?;
+    let _unchanged = tenant.lock().await;
+    let current = holder_view(&state, &caller, &account).await?;
+    crate::conditional::check(
+        &headers,
+        current.as_ref().map(crate::conditional::etag).as_deref(),
+    )?;
     let agreement = match &holder.self_billing {
         Some(a) => {
             // The payee IBAN joins at sealing; any placeholder lets the rest be checked now.
@@ -1697,7 +1716,50 @@ pub(crate) async fn holder(
         )
         .await
         .map_err(|e| db(&e))?;
-    Ok(Json(json!({ "stored": true })))
+    let stored = holder_view(&state, &caller, &account)
+        .await?
+        .ok_or(Problem::Internal)?;
+    Ok(crate::conditional::tagged(stored))
+}
+
+/// The account's holder and self-billing agreement as stored, or `None` before the first.
+async fn holder_view(
+    state: &AppState,
+    caller: &Caller,
+    account: &AccountId,
+) -> Result<Option<Value>, Problem> {
+    let creditor = caller.creditor.as_str();
+    let Some((buyer, _)) = state
+        .store
+        .holder(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+    else {
+        return Ok(None);
+    };
+    let agreement = state
+        .store
+        .self_billing(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    let parse = |text: &str| serde_json::from_str::<Value>(text).map_err(|_| Problem::Internal);
+    Ok(Some(json!({
+        "account": account,
+        "buyer": parse(&buyer)?,
+        "self_billing": agreement.as_deref().map(parse).transpose()?,
+    })))
+}
+
+/// `GET /v1/accounts/{account}/holder`: who the bills are addressed to, with its `ETag`.
+pub(crate) async fn holder_read(
+    State(state): State<AppState>,
+    Ledger(caller): Ledger,
+    Path(account): Path<AccountId>,
+) -> Result<Response, Problem> {
+    holder_view(&state, &caller, &account)
+        .await?
+        .map(crate::conditional::tagged)
+        .ok_or_else(|| Problem::NotFound(format!("Rechnungsempfänger von {account}")))
 }
 
 /// The buyer's postal address, one line each.
@@ -2000,7 +2062,13 @@ async fn advance(
     }
     if state
         .store
-        .move_delivery(creditor, number, from, &next, &events)
+        .move_delivery(
+            creditor,
+            number,
+            from,
+            &next,
+            (&events, state.now().unix_timestamp()),
+        )
         .await
         .map_err(|e| db(&e))?
     {

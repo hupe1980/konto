@@ -20,7 +20,9 @@ use webauthn_rs::prelude::{
     RegisterPublicKeyCredential, Uuid,
 };
 
-use crate::auth::{Access, Caller, Customer, Person, SESSION_COOKIE, Steward, unknown_account};
+use crate::auth::{
+    Access, Caller, Customer, Person, SESSION_COOKIE, Staff, Steward, unknown_account,
+};
 use crate::config::Role;
 use crate::problem::Problem;
 use crate::routes::Body;
@@ -39,6 +41,11 @@ pub const MAX_CEREMONIES: i64 = 10_000;
 const MAX_DELEGATION_DAYS: i64 = 366;
 /// The longest name an invitation carries.
 const MAX_NAME: usize = 100;
+/// The kind of an invitation and a grant that make a person staff: a clerk of the
+/// creditor, for no account in particular.
+pub(crate) const STAFF: &str = "clerk";
+/// The account a staff invitation and grant name: none.
+pub(crate) const ANY_ACCOUNT: &str = "*";
 
 fn db(error: &sqlx::Error) -> Problem {
     tracing::error!("{error}");
@@ -219,7 +226,7 @@ impl AppState {
     async fn issue(
         &self,
         caller: &Caller,
-        account: &AccountId,
+        account: &str,
         kind: &str,
         name: String,
         ends: Option<Date>,
@@ -369,25 +376,39 @@ impl AppState {
             .ok_or_else(not_signed_in)?;
         let group = &self.signin()?.creditors;
         // A grant of a creditor that has left the sign-in group reaches nothing here.
-        let all: Vec<Access> = self
+        let (staff, customer): (Vec<Grant>, Vec<Grant>) = self
             .store
             .grants_of(&session.person)
             .await
             .map_err(|e| db(&e))?
             .into_iter()
             .filter(|g| current(g, now.date()))
-            .filter_map(|g| {
-                Some(Access {
-                    creditor: CreditorId::new(g.creditor)
-                        .ok()
-                        .filter(|c| group.contains(c))?,
-                    account: AccountId::new(g.account).ok()?,
-                    holder: g.kind == "holder",
-                    ends: g.ends.as_deref().and_then(day::parse),
-                    id: g.id,
-                })
-            })
-            .collect();
+            .partition(|g| g.kind == STAFF);
+        let staff = workplaces(staff, group);
+        // A staff grant at the addressed creditor makes the session a clerk there.
+        let acting = match named {
+            Some(named) => staff.iter().find(|c| c.as_str() == named).cloned(),
+            None if staff.len() == 1 => staff.first().cloned(),
+            None => None,
+        };
+        if let Some(creditor) = acting {
+            return Ok(Caller {
+                home: creditor.clone(),
+                creditor,
+                actor: format!("person:{}", session.person),
+                role: Role::Clerk,
+                engine: None,
+                customer: None,
+                staff: Some(Staff {
+                    person: session.person,
+                    name,
+                    session: token_hash.to_owned(),
+                    method: session.method,
+                    creditors: staff,
+                }),
+            });
+        }
+        let all = accesses(customer, group);
         let mut held = all.iter().map(|g| &g.creditor);
         let only = held
             .next()
@@ -405,6 +426,8 @@ impl AppState {
                 !all.is_empty(),
             ),
         };
+        // Staff at several creditors names the one to work at.
+        let unchosen = unchosen || (named.is_none() && staff.len() > 1);
         let grants = all
             .iter()
             .filter(|g| g.creditor == creditor)
@@ -416,6 +439,7 @@ impl AppState {
             actor: format!("person:{}", session.person),
             role: Role::Customer,
             engine: None,
+            staff: None,
             customer: Some(Customer {
                 person: session.person,
                 name,
@@ -425,6 +449,7 @@ impl AppState {
                 grants,
                 all,
                 unchosen,
+                staff,
             }),
         })
     }
@@ -434,13 +459,25 @@ fn unknown_creditor() -> Problem {
     Problem::NotFound("Kein solcher Gläubiger.".into())
 }
 
-fn customer(caller: &Caller) -> Result<&Customer, Problem> {
-    caller.customer.as_ref().ok_or(Problem::Unauthorized)
-}
-
 /// What a signed-in person sees about themselves: every account at every creditor, with
 /// what is open and how it is paid.
 async fn me(state: &AppState, caller: &Caller) -> Result<Value, Problem> {
+    let company = |c: &CreditorId| {
+        json!({
+            "creditor": c,
+            "company": state.sellers.get(c).map(|s| s.name.clone()),
+        })
+    };
+    if let Some(s) = &caller.staff {
+        return Ok(json!({
+            "person": s.person,
+            "name": s.name,
+            "signin": { "method": s.method, "confirmed_until": null },
+            "staff": s.creditors.iter().map(company).collect::<Vec<_>>(),
+            "working_at": company(&caller.creditor),
+            "accounts": [],
+        }));
+    }
     let Some(c) = &caller.customer else {
         return Ok(json!({}));
     };
@@ -487,6 +524,8 @@ async fn me(state: &AppState, caller: &Caller) -> Result<Value, Problem> {
         "person": c.person,
         "name": c.name,
         "signin": { "method": c.method, "confirmed_until": confirmed_until },
+        "staff": c.staff.iter().map(company).collect::<Vec<_>>(),
+        "working_at": null,
         "accounts": accounts,
     }))
 }
@@ -536,7 +575,7 @@ pub(crate) async fn invite_holder(
         name(&buyer.name)?
     };
     let issued = state
-        .issue(&caller, &account, "holder", holder_name, None)
+        .issue(&caller, account.as_str(), "holder", holder_name, None)
         .await?;
     Ok((StatusCode::CREATED, Json(issued)))
 }
@@ -723,19 +762,26 @@ pub(crate) async fn signout(
     State(state): State<AppState>,
     Person(caller): Person,
 ) -> Result<Response, Problem> {
-    let c = customer(&caller)?;
-    state
-        .store
-        .end_session(&c.session)
-        .await
-        .map_err(|e| db(&e))?;
+    let (session, method) = match (&caller.customer, &caller.staff) {
+        (Some(c), _) => (&c.session, &c.method),
+        (None, Some(s)) => (&s.session, &s.method),
+        (None, None) => return Err(Problem::Unauthorized),
+    };
+    state.store.end_session(session).await.map_err(|e| db(&e))?;
     let provider = state.signin()?.oidc.as_ref();
     let end_session = match provider {
-        Some(p) if c.method == "oidc" => p.end_session(state.transport()).await,
+        Some(p) if method == "oidc" => p.end_session(state.transport()).await,
         _ => None,
     };
+    // The browser forgets what it kept of the account, on a shared computer too.
     Ok((
-        [(header::SET_COOKIE, cleared_cookie())],
+        [
+            (header::SET_COOKIE, cleared_cookie()),
+            (
+                header::HeaderName::from_static("clear-site-data"),
+                r#""cache", "cookies", "storage""#.to_owned(),
+            ),
+        ],
         Json(json!({ "end_session": end_session })),
     )
         .into_response())
@@ -755,12 +801,17 @@ pub(crate) async fn redeem(
     Person(caller): Person,
     Body(body): Body<WithInvitation>,
 ) -> Result<Json<Value>, Problem> {
-    let c = customer(&caller)?;
+    // A customer links another account; a staff member joins another company's staff.
+    let (person, session) = match (&caller.customer, &caller.staff) {
+        (Some(c), _) => (&c.person, &c.session),
+        (None, Some(s)) => (&s.person, &s.session),
+        (None, None) => return Err(Problem::Unauthorized),
+    };
     // Any creditor of the sign-in group: the person links their accounts themselves.
     let invitation = state.valid_invitation(&body.invitation).await?;
     let registration = Registration {
         invitation,
-        person: c.person.clone(),
+        person: person.clone(),
         new_person: false,
         credential: None,
         session: None,
@@ -774,8 +825,41 @@ pub(crate) async fn redeem(
     {
         return Err(invalid_invitation());
     }
-    let caller = state.session_by_hash(&c.session, None).await?;
+    let caller = state.session_by_hash(session, None).await?;
     Ok(Json(me(&state, &caller).await?))
+}
+
+/// The creditors of a person's staff grants that are still in the sign-in group, once each.
+fn workplaces(
+    grants: Vec<Grant>,
+    group: &std::collections::BTreeSet<CreditorId>,
+) -> Vec<CreditorId> {
+    let mut staff: Vec<CreditorId> = grants
+        .into_iter()
+        .filter_map(|g| CreditorId::new(g.creditor).ok())
+        .filter(|c| group.contains(c))
+        .collect();
+    staff.sort();
+    staff.dedup();
+    staff
+}
+
+/// A person's account grants, of the creditors still in the sign-in group.
+fn accesses(grants: Vec<Grant>, group: &std::collections::BTreeSet<CreditorId>) -> Vec<Access> {
+    grants
+        .into_iter()
+        .filter_map(|g| {
+            Some(Access {
+                creditor: CreditorId::new(g.creditor)
+                    .ok()
+                    .filter(|c| group.contains(c))?,
+                account: AccountId::new(g.account).ok()?,
+                holder: g.kind == "holder",
+                ends: g.ends.as_deref().and_then(day::parse),
+                id: g.id,
+            })
+        })
+        .collect()
 }
 
 fn held(caller: &Caller) -> impl Iterator<Item = &AccountId> {
@@ -907,7 +991,7 @@ pub(crate) async fn share(
     let issued = state
         .issue(
             &caller,
-            &body.account,
+            body.account.as_str(),
             "delegate",
             delegate,
             Some(body.ends),
@@ -964,12 +1048,25 @@ pub(crate) async fn access(
     Steward(caller): Steward,
     Path(account): Path<AccountId>,
 ) -> Result<Json<Value>, Problem> {
+    let (people, invitations) = people_on(&state, &caller, account.as_str()).await?;
+    Ok(Json(
+        json!({ "account": account, "people": people, "invitations": invitations }),
+    ))
+}
+
+/// The people holding a grant on `account` (`*` for staff), with how each signs in, and the
+/// open invitations to it.
+async fn people_on(
+    state: &AppState,
+    caller: &Caller,
+    account: &str,
+) -> Result<(Vec<Value>, Vec<Value>), Problem> {
     let creditor = caller.creditor.as_str();
     let now = state.now();
     let mut people = Vec::new();
     for grant in state
         .store
-        .grants_on(creditor, account.as_str())
+        .grants_on(creditor, account)
         .await
         .map_err(|e| db(&e))?
     {
@@ -1013,7 +1110,7 @@ pub(crate) async fn access(
     }
     let invitations: Vec<Value> = state
         .store
-        .open_invitations(creditor, account.as_str())
+        .open_invitations(creditor, account)
         .await
         .map_err(|e| db(&e))?
         .into_iter()
@@ -1029,9 +1126,99 @@ pub(crate) async fn access(
             })
         })
         .collect();
-    Ok(Json(
-        json!({ "account": account, "people": people, "invitations": invitations }),
-    ))
+    Ok((people, invitations))
+}
+
+/// A colleague to invite as staff.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StaffInvitation {
+    name: String,
+}
+
+/// `POST /v1/staff/invitations`: a staff invitation, shown once.
+pub(crate) async fn invite_staff(
+    State(state): State<AppState>,
+    Steward(caller): Steward,
+    Body(body): Body<StaffInvitation>,
+) -> Result<(StatusCode, Json<Value>), Problem> {
+    let issued = state
+        .issue(&caller, ANY_ACCOUNT, STAFF, name(&body.name)?, None)
+        .await?;
+    Ok((StatusCode::CREATED, Json(issued)))
+}
+
+/// `GET /v1/staff`: the creditor's staff, how each signs in, open staff invitations, and
+/// the grants ended last with who ended them.
+pub(crate) async fn staff(
+    State(state): State<AppState>,
+    Steward(caller): Steward,
+) -> Result<Json<Value>, Problem> {
+    let (people, invitations) = people_on(&state, &caller, ANY_ACCOUNT).await?;
+    let mut ended = Vec::new();
+    for (g, by, at) in state
+        .store
+        .ended_grants_on(caller.creditor.as_str(), ANY_ACCOUNT)
+        .await
+        .map_err(|e| db(&e))?
+    {
+        // A colleague reads who ended a grant by name, not by a person id.
+        ended.push(json!({
+            "grant": g.id,
+            "name": g.name,
+            "granted_by": crate::desk::who(&state, &g.granted_by).await?,
+            "granted": stamp(g.granted),
+            "ended_by": crate::desk::who(&state, &by).await?,
+            "ended": stamp(at),
+        }));
+    }
+    Ok(Json(json!({
+        "staff": people,
+        "invitations": invitations,
+        "ended": ended,
+        "me": caller.staff.as_ref().map(|s| &s.person),
+    })))
+}
+
+/// `DELETE /v1/staff/{id}`: end a staff grant or withdraw a staff invitation, at once. A
+/// staff member never ends the creditor's last staff grant; a clerk token may.
+pub(crate) async fn end_staff(
+    State(state): State<AppState>,
+    Steward(caller): Steward,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Problem> {
+    let creditor = caller.creditor.as_str();
+    if caller.staff.is_some() {
+        let current = state
+            .store
+            .grants_on(creditor, ANY_ACCOUNT)
+            .await
+            .map_err(|e| db(&e))?;
+        if current.len() == 1 && current.iter().any(|g| g.id == id) {
+            return Err(refused(
+                RefusalKind::StaffLast,
+                "Das ist der letzte Zugang am Arbeitsplatz; zuerst eine Kollegin oder einen Kollegen einladen.",
+            ));
+        }
+    }
+    let now = state.now().unix_timestamp();
+    let ended = state
+        .store
+        .revoke_grant(creditor, ANY_ACCOUNT, &id, &caller.actor, now)
+        .await
+        .map_err(|e| db(&e))?
+        || state
+            .store
+            .end_invitation(creditor, ANY_ACCOUNT, &id, &caller.actor, now)
+            .await
+            .map_err(|e| db(&e))?;
+    if ended {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Problem::NotFound(
+            "Kein solcher Zugang am Arbeitsplatz.".into(),
+        ))
+    }
 }
 
 /// `DELETE /v1/accounts/{account}/access/{id}`: revoke a grant or end a pending invitation.

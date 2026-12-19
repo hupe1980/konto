@@ -41,7 +41,7 @@ async fn the_money_path_on_postgres() {
     assert_eq!(statement["statement"]["closing_de"], "Guthaben 2,29 €");
     drop(app);
 
-    // restart on the same database: replay with proof, used review stays used
+    // restart on the same database: the same clerk gets the bill back, another is refused
     let (restarted, _) = service(&url).await;
     assert_eq!(
         ok(
@@ -53,11 +53,21 @@ async fn the_money_path_on_postgres() {
         .await,
         statement
     );
+    let confirm_path = format!("/v1/accounts/{ACCOUNT}/bills/confirm");
+    let (status, _, _) = call(
+        &restarted,
+        "POST",
+        &confirm_path,
+        Some(TOKEN_A),
+        Some(&confirm),
+    )
+    .await;
+    assert_eq!(status.as_u16(), 200);
     let (status, problem, _) = call(
         &restarted,
         "POST",
-        &format!("/v1/accounts/{ACCOUNT}/bills/confirm"),
-        Some(TOKEN_A),
+        &confirm_path,
+        Some(TOKEN_D),
         Some(&confirm),
     )
     .await;

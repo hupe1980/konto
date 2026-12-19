@@ -45,7 +45,67 @@ export type MyAccount = {
 /** How the session signed in, and until when a change needs no confirmation. */
 export type SigninState = { method: "passkey" | "oidc"; confirmed_until: string | null };
 
-export type Me = { person: string; name: string; signin: SigninState; accounts: MyAccount[] };
+/** A company the person works for at the Desk. */
+export type Company = { creditor: string; company: string };
+
+export type Me = {
+  person: string;
+  name: string;
+  signin: SigninState;
+  accounts: MyAccount[];
+  /** The companies whose Desk the person may use; empty for a customer. */
+  staff: Company[];
+  /** The company a staff session acts for; null until one is chosen, and for a customer. */
+  working_at: Company | null;
+};
+
+/** One account `GET /v1/search` found. */
+export type Found = {
+  account: string;
+  name: string | null;
+  matched: "account" | "name" | "bill" | "mandate";
+  open: string;
+  open_de: string;
+  due?: string | null;
+  due_de?: string | null;
+};
+
+/** One thing that waits for a person, from `GET /v1/worklist`. */
+export type Work = {
+  kind: "return" | "bank_line" | "payout_account" | "delivery";
+  id: string;
+  account?: string | null;
+  since: string;
+  since_de: string;
+  sentence: string;
+  amount?: string;
+  action: "settle" | "assign_or_dismiss" | "verify" | "wait" | "requeue";
+  revision?: number;
+  /** Days it has waited, by the business clock. */
+  days?: number;
+  /** A bank line's payer and Verwendungszweck. */
+  name?: string | null;
+  remittance?: string | null;
+};
+
+/** A colleague at the Desk, from `GET /v1/staff`. */
+export type Colleague = {
+  grant: string;
+  person: string;
+  name: string;
+  current: boolean;
+  granted: string;
+  passkeys: { id: string }[];
+  identities: { id: string; issuer: string }[];
+};
+
+/** `GET /v1/staff`. */
+export type StaffList = {
+  staff: Colleague[];
+  invitations: { id: string; name: string; expires: string }[];
+  ended: { grant: string; name: string; ended_by: string; ended: string }[];
+  me: string | null;
+};
 
 /** One entry of the Verlauf, newest first. */
 export type Entry = {
@@ -211,3 +271,11 @@ export function billNumber(bill: Bill): string {
   const n = bill.status.number;
   return n ? formatNumber(n) : "Vorschau";
 }
+
+/** `GET /v1/legal`: the operator's texts, `null` where none is configured. */
+export type LegalTexts = {
+  authority: { name: string; url: string };
+  imprint: string | null;
+  privacy: string | null;
+  accessibility: string | null;
+};

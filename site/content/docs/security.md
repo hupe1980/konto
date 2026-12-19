@@ -56,6 +56,11 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   sign-in group (`KONTO_SIGNIN_CREDITORS`), linked by the person alone. Each request
   reaches one creditor's grants; a clerk sees only its creditor's grants and the names
   its own invitations gave.
+- **Staff as people.** A colleague invited to the [Desk](@/docs/desk.md) signs in like a
+  customer and acts as `clerk` at the inviting creditor only, recorded as the person, so
+  four eyes are two people. Ending their access refuses their session's next request; the
+  last access of a creditor cannot be ended from a session. Search treats `%` and `_` as
+  text and answers at most 20 accounts.
 
 ## Money
 
@@ -156,11 +161,54 @@ konto does not protect against the following:
 - **Transport is the deployment's.** kontod speaks plain HTTP behind your TLS terminator;
   the courier's channel (SMTP with TLS and DKIM, a print house) carries the bills.
 
+## Pages and headers
+
+Every answer of kontod carries the same baseline, set in one place:
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` that turns off every
+browser feature except passkeys, and, with an `https://` public URL,
+`Strict-Transport-Security` for a year (`KONTO_HSTS` adds `includeSubDomains` and
+`preload`). A JSON answer is `Content-Security-Policy: default-src 'none'`; every `/v1`
+answer is `Cache-Control: no-store`.
+
+- **The portal runs no script it did not ship.** Its page carries a fresh nonce on every
+  load and a policy of `'strict-dynamic'`, Trusted Types, no inline style, no plugins, no
+  `<base>`, no framing and forms only to itself; the page itself is never cached.
+- **A change comes from kontod's own pages.** A session's `POST`, `PUT` or `DELETE` is
+  refused `403 foreign_origin` unless `Sec-Fetch-Site`, where sent, is `same-origin` or
+  `none`, and `Origin`, where sent, is the sign-in origin. At least one of the two must be
+  there.
+- **Signing out forgets everything.** The answer carries `Clear-Site-Data: "cache",
+  "cookies", "storage"`.
+- **Two clerks never overwrite each other.** Holder and settings carry a strong `ETag`; a
+  change without `If-Match` is `428`, a stale one `412` ([HTTP API](@/docs/api.md#requests)).
+
 ## Report a vulnerability
 
 Report it privately as described in
 [SECURITY.md](https://github.com/hupe1980/konto/blob/main/SECURITY.md), not in a public issue.
 
-A running kontod names the contact at `/.well-known/security.txt` [RFC 9116]: konto's
-maintainers, or the operator's own team through `KONTO_SECURITY_CONTACT` and
-`KONTO_SECURITY_POLICY` ([Run kontod](@/docs/kontod.md#configure)).
+A running kontod names the operator's contact at `/.well-known/security.txt` [RFC 9116].
+
+### security.txt {#security-txt}
+
+The file is the operator's, signed by the operator; kontod never writes one. Draft it:
+
+```sh
+KONTO_PUBLIC_URL=https://konto.example kontod security-txt \
+  --contact mailto:security@stadtwerke.example --expires 2027-12-01 \
+  --policy https://stadtwerke.example/security --preferred-languages "de, en" > security.txt
+gpg --clearsign security.txt   # writes security.txt.asc
+```
+
+The draft has one `Canonical` per public host (`KONTO_PUBLIC_URL`, `KONTO_SIGNIN_ORIGIN`,
+or every `--host`) and `Expires` at the end of the named day, at most a year ahead
+[RFC 9116 § 2.5.5]. `--encryption`, `--acknowledgments` and `--csaf` add those fields. Name
+the signed file in `KONTO_SECURITY_TXT`. kontod reads it on every request, so a renewed file
+is served without a restart, and serves it unchanged. `/security.txt` redirects there
+[RFC 9116 § 3].
+
+A file is served only when it has a `Contact`, exactly one `Expires` no more than a year
+ahead, and a `Canonical` for kontod's own public URL; otherwise the answer is 404 and
+`/readyz` says why. `/readyz` warns 30 days before `Expires`. An expired file is still
+served, and `/readyz` says so. None of this makes kontod unready.

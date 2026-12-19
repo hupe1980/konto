@@ -3,6 +3,111 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.15.0
+
+The clerk's Desk: staff sign in as people, find an account by what a customer says and
+work through what waits for a person. And the operator-owned edges: the operator's
+security.txt and legal texts, one header baseline on every answer, a known state after a
+crash.
+
+**Breaking**
+
+- The schema stores a holder's folded search key and when a delivery last changed: a
+  database of 0.13 is refused and recreated.
+- `GET /v1/me` has `staff` and `working_at`; the policy allows `me.use` to every signed-in
+  session (`signed`) instead of listing the customer role.
+- `KONTO_SECURITY_CONTACT` and `KONTO_SECURITY_POLICY` are gone, and so are the
+  maintainers' fallback contact and the `Expires` kontod set itself. kontod serves the
+  operator's own signed file from `KONTO_SECURITY_TXT` or answers 404.
+- A change of the holder, payment, delivery or payout account needs `If-Match` with the
+  tag of `GET …/holder` or `GET …/settings`: `428 precondition_required` without it,
+  `412 precondition_failed` when stale. The holder's first `PUT` needs none.
+- A session's `POST`, `PUT` or `DELETE` is refused `403 foreign_origin` unless the browser
+  vouches for it. `Sec-Fetch-Site`, where sent, must be `same-origin` or `none`, and
+  `Origin`, where sent, must be the sign-in origin. At least one of the two must be sent.
+- A confirmation with a review already used by the same actor answers what it confirmed
+  (`200`, `Idempotent-Replayed: true`) instead of `409 review_already_used`.
+- A payment sent again under its `id`, and the same outcome reported again on an Übergabe,
+  answer with `Idempotent-Replayed: true`, as a key's replay does.
+- `/readyz` answers `ok` plus one `Warnung:` line per operator task, and `503` with
+  `Retry-After`.
+- The schema's `used_reviews` keeps each confirmation's answer.
+- `konto_core::is_target_day` and `konto_core::next_target_day` are gone; kontod uses
+  sepa's TARGET calendar.
+
+**Added**
+
+- **Staff sign in as people.** `POST /v1/staff/invitations` invites a colleague by name
+  (a code shown once, 14 days); redeemed with a passkey or the operator's login, the
+  session acts as `clerk` at that creditor, recorded as `person:…`, so a payout account
+  still needs a second person. `GET /v1/staff` lists staff, their sign-in methods, open
+  invitations and the access ended last; `DELETE /v1/staff/{id}` ends access at once, never
+  the creditor's last from a session (`409 staff_last`). Every clerk route takes a staff
+  session; who works for several creditors redeems each invitation, chooses one at the
+  Arbeitsplatz and names it with `?creditor=`.
+- **Find an account:** `GET /v1/search?q=` by account number, holder name (case and accents
+  ignored, `%` and `_` as text), bill number or mandate reference; at most 20, each with
+  what is open and when it is due (`422 query_too_short` under 2 or over 100 characters).
+- **The worklist:** `GET /v1/worklist` lists returned debits still open, bank lines no rule
+  placed, payout accounts waiting for a second person and bills that could not be
+  delivered, the oldest first, each with its age, a German sentence and the action that
+  settles it. Nothing is stored for it.
+- **The Arbeitsplatz** in the Kundenportal: search as one types (`/`, ↓, ↑, Enter), a count
+  per kind that filters the worklist, every action in place (a payment assigned after a
+  search that starts from its payer and a confirmation), an account as its customer sees
+  it with „Kunden einladen“ to read out or print, and the colleagues with invite and end.
+  Checked with axe in light and dark; the sandbox seeds a colleague's invitation and the
+  worklist; `just screenshots` also shows the Desk.
+- **security.txt as RFC 9116 means it.** `kontod security-txt` drafts the file with a
+  `Canonical` per public host and `Expires` at most a year ahead; the operator signs it
+  (`gpg --clearsign`). kontod serves it byte for byte at `/.well-known/security.txt`, reads
+  it on every request, and redirects `/security.txt` there (308). It is served only with
+  `Contact`, one `Expires` within a year and a `Canonical` for `KONTO_PUBLIC_URL`. `/readyz`
+  says why one is refused, warns 30 days before `Expires`, and says when it has expired;
+  none of this makes kontod unready.
+- **One header baseline on every answer:** `nosniff`, `Referrer-Policy:
+  strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`, a
+  `Permissions-Policy` that allows only passkeys, `default-src 'none'` on JSON,
+  `Cache-Control: no-store` on `/v1`, and HSTS for a year behind an `https://` public URL
+  (`KONTO_HSTS` adds `includeSubDomains` and `preload`). The portal's page gets a fresh nonce
+  on every load, with `'strict-dynamic'` and Trusted Types. Signing out sends
+  `Clear-Site-Data`. `429` and `503` carry `Retry-After`.
+- **Legal texts.** `KONTO_LEGAL` names a directory with the operator's imprint
+  [DDG § 5 Abs. 1], privacy notice [DSGVO Art. 13] and accessibility statement
+  [BFSG § 14 Abs. 1, Anlage 3 Nr. 1]. `GET /v1/legal` serves them, and the Kundenportal
+  links them from every screen, adding the market surveillance authority. A missing text is
+  left out, and `/readyz` warns while the portal is served.
+- **Conditional changes:** strong `ETag` on `GET …/holder` (new) and `GET …/settings`, and
+  the new tag on every change. The portal sends `If-Match` and, when someone changed the
+  state since, shows the current state and asks to save again.
+- **The API catalog** at `/.well-known/api-catalog` [RFC 9727]: `/v1` with its OpenAPI
+  document, guide and event types.
+- **What the bank says of a run:** `GET /v1/debit-runs/{run}` has `bank`, either `booked`
+  (with the day), `pending` or `unconfirmed`.
+- **Screenshots** of the account screen and the Desk, light and dark at 1600×1000:
+  `just screenshots` writes `site/static/screenshots/konto-{account,desk}-{light,dark}.png`.
+
+**Fixed**
+
+- **A correction sent twice at once is stored once.** When an identical delivery committed
+  a correction while the other was still reading its line, the other placed the same
+  correction again at the next position and was refused `409 duplicate_id`, or
+  `422 correction_unbalanced` for a Storno. It happened on both databases, for REST and
+  for signed events. A correction found in its stored line is now a replay; another body
+  under its reference is still `duplicate_id`.
+- **A crash after the effect ends in a known state.** A bill, allocation, debit run or
+  payout run confirmed again after kontod died past its commit answered
+  `409 review_already_used`. The client then could not tell whether its run existed. The
+  answer is now the confirmed outcome, kept with the effect.
+- The portal's Verlauf no longer runs the date into the entry.
+
+**Changed**
+
+- sepa 0.12: statement lines read the bank's references and remittance through `refs` and
+  `remittance`, and a return reason through `ReasonCode`; a debit run is checked through
+  sepa's read-back of its blocks, sequence types, collection day and totals. The pain.008
+  file is byte for byte unchanged. cloudevents-kit 0.3.
+
 ## 0.13.0
 
 The bank side: konto collects by direct debit, reads the bank's statements, books what

@@ -8,9 +8,12 @@ import { Button, Card, Failure, Figure, Label, Loading, Money, Note } from "./ui
 export function Account({
   overview,
   onOpen,
+  heading,
 }: {
   overview: Loaded<Overview>;
   onOpen: (number: string) => void;
+  /** The heading, when it is not the customer's own „Ihr Konto …“. */
+  heading?: string;
 }) {
   // Ids from React, so two accounts on one page (the gallery) never share one.
   const title = useId();
@@ -23,7 +26,7 @@ export function Account({
   return (
     <section className="grid gap-5" aria-labelledby={title}>
       <h2 id={title} className="text-title1 font-semibold">
-        Ihr Konto {o.account}
+        {heading ?? `Ihr Konto ${o.account}`}
       </h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <Card owed={owed}>
@@ -108,9 +111,9 @@ function Timeline({ entries, onOpen }: { entries: Entry[]; onOpen: (number: stri
           {entries.map((entry) => (
             <li
               key={`${entry.date}-${entry.kind}-${entry.reference ?? entry.text_de}`}
-              className="grid grid-cols-[6rem_1fr_auto] gap-x-3 border-b border-separator py-3"
+              className="grid grid-cols-[auto_1fr_auto] gap-x-3 border-b border-separator py-3"
             >
-              <time dateTime={entry.date} className="text-text-2">
+              <time dateTime={entry.date} className="text-text-2 tabular-nums">
                 {formatDate(entry.date)}
               </time>
               {entry.kind === "bill" && entry.reference ? (

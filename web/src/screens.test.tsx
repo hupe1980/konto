@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accounts } from "./Accounts.tsx";
 import { BillView } from "./Bill.tsx";
+import { Legal, linked } from "./Legal.tsx";
 import { explain, recompute } from "./recompute.ts";
 import { Settings } from "./Settings.tsx";
 import { Signin } from "./Signin.tsx";
@@ -320,6 +321,8 @@ describe("the accounts of every company", () => {
   const me: Me = {
     person: "p",
     name: "Erika",
+    staff: [],
+    working_at: null,
     signin: { method: "passkey", confirmed_until: null },
     accounts: [
       {
@@ -442,5 +445,78 @@ describe("payment and delivery", () => {
     expect(await screen.findByText(text)).toBeTruthy();
     expect(container.querySelector("[data-status=critical]")?.textContent).toBe(text);
     expect(container.querySelector("details")?.open).toBe(true);
+  });
+
+  it("sends back the tag it read and, when someone changed it since, shows the new state", async () => {
+    const email = {
+      ...settings,
+      delivery: { channel: "email", address: "erika@example.org", consent_de: "02.11.2026" },
+    };
+    const sent: (string | null)[] = [];
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit = {}) => {
+        if (init.method === "PUT") {
+          sent.push(new Headers(init.headers).get("If-Match"));
+          return new Response(
+            JSON.stringify({ type: "urn:konto:refusal:precondition_failed", detail: "geändert" }),
+            { status: 412, headers: { "Content-Type": "application/problem+json" } },
+          );
+        }
+        reads += 1;
+        return new Response(JSON.stringify(email), {
+          headers: { "Content-Type": "application/json", ETag: `"v${reads}"` },
+        });
+      }),
+    );
+    render(<Settings creditor="sw" account="VK-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Wieder per Post" }));
+    expect(await screen.findByText(/Inzwischen wurde hier etwas geändert/)).toBeTruthy();
+    expect(sent).toEqual(['"v1"']);
+    expect(reads).toBe(2);
+  });
+});
+
+describe("the legal texts", () => {
+  const legal = {
+    authority: { name: "MLBF", url: "https://www.mlbf-barrierefrei.de/Kontakt/" },
+    imprint: "Stadtwerke Musterstadt GmbH\nMusterweg 1",
+    privacy: null,
+    accessibility: "Diese Seite ist weitgehend barrierefrei.",
+  };
+
+  it("links every text the operator gave and leaves out the one it did not", async () => {
+    kontod({ "/v1/legal": legal });
+    render(<Legal />);
+    expect(await screen.findByRole("button", { name: "Impressum" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Datenschutz" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Barrierefreiheit" }));
+    expect(await screen.findByText("Diese Seite ist weitgehend barrierefrei.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "MLBF" }).getAttribute("href")).toBe(
+      legal.authority.url,
+    );
+  });
+
+  it("shows nothing without any text", async () => {
+    kontod({ "/v1/legal": { ...legal, imprint: null, accessibility: null } });
+    const { container } = render(<Legal />);
+    await waitFor(() => expect(container.innerHTML).toBe(""));
+  });
+});
+
+describe("addresses in a legal text", () => {
+  it("become links, and nothing else does", () => {
+    const { container } = render(
+      <p>
+        {linked(
+          "Schreiben Sie an info@stadtwerke.example oder https://stadtwerke.example/kontakt. <b>nein</b> javascript:alert(1)",
+        )}
+      </p>,
+    );
+    const links = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(links).toEqual(["mailto:info@stadtwerke.example", "https://stadtwerke.example/kontakt"]);
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).toContain("javascript:alert(1)");
   });
 });

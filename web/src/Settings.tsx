@@ -21,7 +21,7 @@ export function Settings({
 }) {
   const path = (what: string) =>
     named(`${API}/accounts/${encodeURIComponent(account)}/${what}`, creditor);
-  const { loaded, set } = useLoad<Data>(path("settings"));
+  const { loaded, set, reload } = useLoad<Data>(path("settings"));
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(() => !confirmed(signin));
@@ -40,7 +40,7 @@ export function Settings({
   async function save(what: "payment" | "delivery", body: unknown, done: string) {
     setBusy(true);
     setStatus("Wird gespeichert …");
-    const put = () => send<Data>(path(what), "PUT", body);
+    const put = () => send<Data>(path(what), "PUT", body, path("settings"));
     try {
       let settings: Data;
       try {
@@ -55,6 +55,14 @@ export function Settings({
       set(settings);
       setStatus(done);
     } catch (error) {
+      if (error instanceof Problem && error.code === "precondition_failed") {
+        // Changed elsewhere since it was read: show the current state, keep nothing stale.
+        reload();
+        setStatus(
+          "Inzwischen wurde hier etwas geändert. Bitte prüfen Sie den aktuellen Stand und speichern Sie erneut.",
+        );
+        return;
+      }
       setStatus(messageOf(error));
     } finally {
       setBusy(false);

@@ -59,6 +59,19 @@ curl -s "${C[@]}" -o run.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
   Rechnungsnummern als Verwendungszweck. Ein geänderter Posten, eine geänderte Rechnung oder
   ein geändertes Mandat ergibt `409 stale_evidence`; ein Gläubiger ohne Gläubiger-ID `422
   direct_debit_unavailable`.
+- **Erneut bestätigen** nach einem Absturz, einer Zeitüberschreitung oder einer verlorenen
+  Antwort, durch den Sachbearbeiter, der bestätigt hat: Die Antwort ist der Lauf, wie er
+  bestätigt wurde, mit `Idempotent-Replayed: true`, und nichts wird gebucht. Ein anderer
+  Sachbearbeiter erhält `409 review_already_used`.
+- **Zwei Läufe in einer Woche** sind zwei Läufe. Nach einem Ausfall können die
+  November-Lastschriften am Mittwoch gehen und die Dezember-Lastschriften am Freitag. Jeder
+  Lauf zieht nur Posten ein, die in keinem bestätigten Lauf stehen, aus Rechnungen, die
+  rechtzeitig für seinen eigenen Tag gestellt wurden. Jeder hat seine eigene Datei, und eine
+  Rücklastschrift öffnet nur die Posten ihrer eigenen Lastschrift wieder.
+- **Was die Bank sagt:** `GET /v1/debit-runs/{run}` hat `bank`. Es ist `booked` (mit `on`),
+  sobald ein Auszug den Lauf als Sammelbuchung oder jede Lastschrift bucht. Bis zwei
+  TARGET-Tage nach dem Einzugstag ist es `pending`, danach `unconfirmed` (mit `since`).
+  Prüfen Sie `bank`, bevor Sie eine Datei erneut senden.
 
 ## Bankdateien {#bank-files}
 

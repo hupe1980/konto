@@ -557,6 +557,113 @@ async fn a_retry_after_a_timeout_is_stored_once_on(url: &str) {
     assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
 }
 
+/// The same correcting delivery sent again and again at once, as an engine's retries after
+/// timeouts: every answer is 200 and each correction keeps the one position its first
+/// arrival took. Another body under a stored correction's reference is still refused.
+async fn a_correction_retried_at_once_is_stored_once_on(url: &str) {
+    let (app, _) = service(url).await;
+    for round in 0..25 {
+        let original = format!("arbeit-{round}");
+        let old = line(&original, "312.4", Some("0.312"), "97.4688");
+        assert_eq!(deliver(&app, TOKEN_P, &[old]).await.0, StatusCode::OK);
+        let revision = [
+            correcting(
+                line(
+                    &format!("{original}-storno"),
+                    "-312.4",
+                    Some("0.312"),
+                    "-97.4688",
+                ),
+                &original,
+            ),
+            correcting(
+                line(
+                    &format!("{original}-neu"),
+                    "312.4",
+                    Some("0.318"),
+                    "99.3432",
+                ),
+                &original,
+            ),
+        ];
+        let sends = (0..8).map(|_| {
+            let (app, revision) = (app.clone(), revision.clone());
+            tokio::spawn(async move { deliver(&app, TOKEN_P, &revision).await })
+        });
+        let (mut received, mut replayed) = (0, 0);
+        for send in sends.collect::<Vec<_>>() {
+            let (status, answer) = send.await.unwrap();
+            assert_eq!(status, StatusCode::OK, "round {round}: {answer}");
+            received += answer["received"].as_u64().unwrap();
+            replayed += answer["replayed"].as_u64().unwrap();
+        }
+        assert_eq!((received, replayed), (2, 14), "round {round}");
+    }
+    let changed = correcting(
+        line("arbeit-0-neu", "312.4", Some("0.319"), "99.6556"),
+        "arbeit-0",
+    );
+    let (status, problem) = deliver(&app, TOKEN_P, &[changed]).await;
+    assert_eq!(
+        (status, kind(&problem)),
+        (StatusCode::CONFLICT, "duplicate_id")
+    );
+}
+
+/// mako signs a batch of corrections and sends it twice at once, byte for byte: both
+/// answers are 200, and each correction is stored once at its position.
+async fn a_signed_revision_sent_twice_at_once_on(url: &str) {
+    let (app, _, _) = service_with(url, &[("KONTO_SENDERS", &senders().to_string())]).await;
+    for round in 0..100 {
+        let original = format!("arbeit-{round}");
+        let mut old = line(&original, "312.4", Some("0.312"), "97.4688");
+        old["account"] = json!(ACCOUNT);
+        let (status, answer) = send(
+            &app,
+            MAKO_KEY,
+            &[cloud(
+                &format!("{original}-e"),
+                MAKO_SOURCE,
+                "rated-charge",
+                &old,
+            )],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let batch: Vec<Value> = [
+            ("storno", "-312.4", "0.312", "-97.4688"),
+            ("neu", "312.4", "0.318", "99.3432"),
+        ]
+        .iter()
+        .map(|(step, quantity, price, net)| {
+            let reference = format!("{original}-{step}");
+            let mut charge = correcting(line(&reference, quantity, Some(price), net), &original);
+            charge["account"] = json!(ACCOUNT);
+            cloud(
+                &format!("{reference}-e"),
+                MAKO_SOURCE,
+                "rated-charge",
+                &charge,
+            )
+        })
+        .collect();
+        let sends = (0..2).map(|_| {
+            let (app, batch) = (app.clone(), batch.clone());
+            tokio::spawn(async move { send(&app, MAKO_KEY, &batch).await })
+        });
+        for send in sends.collect::<Vec<_>>() {
+            let (status, answer) = send.await.unwrap();
+            assert_eq!(status, StatusCode::OK, "round {round}: {answer}");
+        }
+    }
+    let held = inbox(&app).await;
+    assert_eq!(held.len(), 300, "each line and its two corrections, once");
+    for c in held.iter().filter(|c| c["corrects"].is_string()) {
+        let storno = c["id"].as_str().unwrap().ends_with("-storno");
+        assert_eq!(c["position"], json!(if storno { 1 } else { 2 }), "{c}");
+    }
+}
+
 async fn two_stornos_racing_leave_one_on(url: &str) {
     let (app, _) = service(url).await;
     assert_eq!(deliver(&app, TOKEN_P, &[arbeit()]).await.0, StatusCode::OK);
@@ -616,6 +723,18 @@ async fn a_retry_after_a_timeout_is_stored_once() {
     a_retry_after_a_timeout_is_stored_once_on(&sqlite(&dir)).await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_correction_retried_at_once_is_stored_once() {
+    let dir = tempfile::tempdir().unwrap();
+    a_correction_retried_at_once_is_stored_once_on(&sqlite(&dir)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signed_revision_sent_twice_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    a_signed_revision_sent_twice_at_once_on(&sqlite(&dir)).await;
+}
+
 #[tokio::test]
 async fn readings_revised_again_and_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -672,6 +791,10 @@ async fn the_correction_scenarios_on_postgres() {
     two_stornos_racing_leave_one_on(&url).await;
     empty().await;
     a_retry_after_a_timeout_is_stored_once_on(&url).await;
+    empty().await;
+    a_correction_retried_at_once_is_stored_once_on(&url).await;
+    empty().await;
+    a_signed_revision_sent_twice_at_once_on(&url).await;
     empty().await;
     readings_revised_again_and_again_on(&url).await;
     empty().await;

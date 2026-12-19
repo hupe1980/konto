@@ -40,6 +40,13 @@ async fn an_erased_account_keeps_its_bills_names_every_contract_and_collects_con
     seal_january(&app).await;
     let mut phone = Device::new();
     let (cookie, _, _) = register(&app, &mut phone, &invite(&app, ACCOUNT).await).await;
+    let found = async |q: &str| {
+        let path = format!("/v1/search?q={q}");
+        let (status, body, _) = call(&app, "GET", &path, Some(TOKEN_A), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["results"].as_array().unwrap().len()
+    };
+    assert_eq!(found("mustermann").await, 1);
 
     let path = format!("/v1/accounts/{ACCOUNT}/erasure");
     let body = json!({ "basis": "request", "client_reference": "dsar-2027-03-0001" });
@@ -87,6 +94,7 @@ async fn an_erased_account_keeps_its_bills_names_every_contract_and_collects_con
         settings["type"], "urn:konto:refusal:holder_missing",
         "{settings}"
     );
+    assert_eq!(found("mustermann").await, 0, "the Desk forgets the name");
     // … the bill and the books stay.
     ok(&app, "GET", "/v1/bills/R-2027-000001", None).await;
     ok(

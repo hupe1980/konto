@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use konto_bill::Bill;
 use konto_core::{
     AccountId, Canon, Digest, Refusal, RefusalKind, Review, ReviewId, day, ends_mandate,
-    format_date_de, format_eur, is_target_day, next_target_day, reason_label,
+    format_date_de, format_eur, reason_label,
 };
 use konto_events::MandateState;
 use konto_ledger::{Cleared, Debtor, MAX_DEBITS};
@@ -87,6 +87,20 @@ fn revision(mandate: &Mandate, sequence: &str) -> Digest {
         .text(&mandate.signed)
         .text(sequence);
     c.digest()
+}
+
+/// Whether `day` is a TARGET business day, on sepa's calendar.
+fn is_target_day(day: Date) -> bool {
+    sepa::IsoDate::try_from(day).is_ok_and(sepa::IsoDate::is_target_day)
+}
+
+/// The first TARGET business day after `day`.
+fn next_target_day(day: Date) -> Date {
+    sepa::IsoDate::try_from(day)
+        .ok()
+        .and_then(|d| d.next_target_day().ok())
+        .and_then(|d| Date::try_from(d).ok())
+        .unwrap_or(day)
 }
 
 /// The collection day must be a TARGET business day after the run's day and at most 14 days
@@ -369,13 +383,24 @@ fn sepa_text(text: &str) -> String {
     sepa::transliterate(text, sepa::Transliteration::German).into_owned()
 }
 
-/// The pain.008.001.08 file of a run, built only from what the run stores: one payment
-/// information block per sequence type.
+/// The pain.008.001.08 file of a run, built only from what the run stores.
 fn collection_file(
     seller: &konto_bill::Seller,
     run: &DebitRunRow,
     debits: &[DebitRow],
 ) -> Result<String, Problem> {
+    collection(seller, run, debits)?.build().map_err(|e| {
+        tracing::error!("pain.008: {e}");
+        Problem::Internal
+    })
+}
+
+/// The run as sepa will write it: one payment information block per sequence type.
+fn collection(
+    seller: &konto_bill::Seller,
+    run: &DebitRunRow,
+    debits: &[DebitRow],
+) -> Result<sepa::Pain008Builder, Problem> {
     let created: sepa::IsoDateTime = run.created.parse().map_err(|_| Problem::Internal)?;
     let collection: sepa::IsoDate = run.collection.parse().map_err(|_| Problem::Internal)?;
     let iban: sepa::Iban = seller.iban.parse().map_err(|_| Problem::Internal)?;
@@ -387,8 +412,8 @@ fn collection_file(
     ] {
         let mut group =
             sepa::DirectDebitGroup::new(&sepa_text(&seller.name), &iban, &id, collection)
-                .payment_info_id(format!("{}-{code}", run.id))
-                .sequence_type(sequence);
+                .with_payment_info_id(format!("{}-{code}", run.id))
+                .with_sequence_type(sequence);
         let mut any = false;
         for d in debits.iter().filter(|d| d.sequence == code) {
             let debtor: sepa::Iban = d.iban.parse().map_err(|_| Problem::Internal)?;
@@ -410,10 +435,7 @@ fn collection_file(
             builder = builder.add_group(group);
         }
     }
-    builder.build().map_err(|e| {
-        tracing::error!("pain.008: {e}");
-        Problem::Internal
-    })
+    Ok(builder)
 }
 
 /// The rows a confirmed run stores, one per booked debit.
@@ -452,7 +474,7 @@ pub(crate) async fn confirm(
     State(state): State<AppState>,
     Payer(caller): Payer,
     Body(mut body): Body<RunBody>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     body.on = state.today();
     let review = body.review.clone().ok_or_else(|| {
         Problem::Rejected(
@@ -463,16 +485,15 @@ pub(crate) async fn confirm(
     let seller = seller(&state, &caller)?;
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
-    if state
-        .store
-        .review_used(review.id.as_str())
-        .await
-        .map_err(|e| db(&e))?
+    if let Some(answer) = crate::idempotency::confirmed_before(
+        &state,
+        &review,
+        (&caller.actor, "collect"),
+        "Dieser Lastschriftlauf ist bereits bestätigt.",
+    )
+    .await?
     {
-        return Err(refused(
-            RefusalKind::ReviewAlreadyUsed,
-            "Dieser Lastschriftlauf ist bereits bestätigt.",
-        ));
+        return Ok(answer);
     }
     let selected = select(&state, &caller, &tenant.books, &body).await?;
     if selected.run != review.id {
@@ -528,6 +549,7 @@ pub(crate) async fn confirm(
         },
         to(&[OPERATOR]),
     )?;
+    let kept = crate::idempotency::used(&review, &caller.actor, "collect", answer.to_string());
     state
         .commit(
             &caller.creditor,
@@ -535,13 +557,13 @@ pub(crate) async fn confirm(
             &mut tenant,
             &command,
             |w| {
-                w.review = Some((review.id.as_str().to_owned(), "collect".to_owned()));
+                w.review = Some(kept);
                 w.debit_run = Some((run, rows));
                 w.events = vec![confirmed];
             },
         )
         .await?;
-    Ok(Json(answer))
+    Ok(Json(answer).into_response())
 }
 
 fn cleared_items(debit: &DebitRow) -> Result<Vec<Cleared>, Problem> {
@@ -591,7 +613,49 @@ pub(crate) async fn run(
         .debits(caller.creditor.as_str(), (Some(&run.id), None))
         .await
         .map_err(|e| db(&e))?;
-    Ok(Json(run_json(&run, &debits)))
+    let lines = state
+        .store
+        .run_lines(caller.creditor.as_str(), &run.id)
+        .await
+        .map_err(|e| db(&e))?;
+    let mut out = run_json(&run, &debits);
+    out["bank"] = bank(&run, &debits, &lines, state.today());
+    Ok(Json(out))
+}
+
+/// What the bank says of a run, so nobody submits its file twice after a crash: `booked`
+/// once a statement books it as a batch or books every debit, `pending` until two TARGET
+/// days after the collection day, `unconfirmed` after.
+fn bank(run: &DebitRunRow, debits: &[DebitRow], lines: &[(String, String)], today: Date) -> Value {
+    let batch = lines.iter().find(|(target, _)| target.starts_with("run:"));
+    let each = debits.iter().all(|d| {
+        lines
+            .iter()
+            .any(|(target, _)| target.strip_prefix("debit:") == Some(d.id.as_str()))
+    });
+    let booked = batch
+        .or_else(|| (each && !debits.is_empty()).then(|| lines.last()).flatten())
+        .and_then(|(_, on)| day::parse(on));
+    if let Some(on) = booked {
+        return json!({
+            "state": "booked",
+            "on": day::format(on),
+            "bank_de": format!("vom Kreditinstitut gebucht am {}", format_date_de(on)),
+        });
+    }
+    let Some(collection) = day::parse(&run.collection) else {
+        return json!({ "state": "pending" });
+    };
+    let due = next_target_day(next_target_day(collection));
+    if today <= due {
+        json!({ "state": "pending", "bank_de": "noch nicht auf dem Kontoauszug" })
+    } else {
+        json!({
+            "state": "unconfirmed",
+            "since": day::format(due),
+            "bank_de": format!("seit {} von der Bank nicht bestätigt", format_date_de(due)),
+        })
+    }
 }
 
 /// `GET /v1/debit-runs/{run}/pain.008`: the file for the bank.
@@ -840,5 +904,83 @@ mod tests {
         };
         assert_eq!(r.kind, RefusalKind::NotATargetDay);
         assert_eq!(r.subject.as_deref(), Some("2027-12-27"));
+    }
+
+    fn debit(id: &str, sequence: &str, amount: &str) -> DebitRow {
+        DebitRow {
+            id: id.into(),
+            run: "DD-1".into(),
+            account: "VK-1".into(),
+            mandate: format!("M-{id}"),
+            signed: "2026-11-02".into(),
+            sequence: sequence.into(),
+            amount: amount.into(),
+            iban: "DE02120300000000202051".into(),
+            name: "Erika Müller".into(),
+            remittance: "Rechnung R-1".into(),
+            cleared: "[]".into(),
+            state: "booked".into(),
+            outcome_on: None,
+            reason: None,
+            fee: None,
+        }
+    }
+
+    #[test]
+    fn a_run_is_one_block_per_sequence_type_on_its_collection_day() {
+        let seller: konto_bill::Seller = serde_json::from_str(r#"{"name":"Stadtwerke Süd","address":{"lines":["Werkstraße 1"],"post_code":"12345","city":"Musterstadt","country":"DE"},"tax_number":"123/456/78901","contact":{"name":"Service","phone":"+49 30 1","email":"s@sw.de"},"electronic_address":"r@sw.de","iban":"DE89370400440532013000","creditor_id":"DE98ZZZ09999999999"}"#).unwrap();
+        let run = DebitRunRow {
+            id: "DD-1".into(),
+            on_date: "2027-03-01".into(),
+            collection: "2027-03-03".into(),
+            created: "2027-03-01T09:00:00".into(),
+            confirmed_by: "clerk:anna".into(),
+            count: 3,
+            total: "230.00".into(),
+            file: String::new(),
+        };
+        let debits = [
+            debit("a", "RCUR", "100.00"),
+            debit("b", "FRST", "80.00"),
+            debit("c", "RCUR", "50.00"),
+        ];
+        let built = collection(&seller, &run, &debits).unwrap();
+        let groups = built.groups();
+        assert_eq!(groups.len(), 2);
+        let read: Vec<_> = groups
+            .iter()
+            .map(|g| {
+                (
+                    g.payment_info_id().unwrap().to_owned(),
+                    g.sequence_type(),
+                    g.collection_date().to_string(),
+                    g.entry_count(),
+                    g.total_ct(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (
+                    "DD-1-FRST".into(),
+                    sepa::SequenceType::Frst,
+                    "2027-03-03".into(),
+                    1,
+                    8_000
+                ),
+                (
+                    "DD-1-RCUR".into(),
+                    sepa::SequenceType::Rcur,
+                    "2027-03-03".into(),
+                    2,
+                    15_000
+                ),
+            ]
+        );
+        assert_eq!((built.message_id(), built.total_ct()), ("DD-1", 23_000));
+        // The names go to the bank in the Latin set SEPA allows.
+        assert_eq!(built.initiating_party(), "Stadtwerke Sued");
+        assert!(collection_file(&seller, &run, &debits).is_ok());
     }
 }

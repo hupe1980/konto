@@ -326,6 +326,11 @@ async fn a_session_lasts_8_hours_and_ends_at_sign_out() {
             .unwrap()
             .contains("Max-Age=0")
     );
+    // The browser forgets what the session left behind [Clear Site Data § 3.1].
+    assert_eq!(
+        headers["clear-site-data"],
+        r#""cache", "cookies", "storage""#
+    );
     assert_eq!(read(&app, &cookie, &path).await.0, StatusCode::UNAUTHORIZED);
     // A made-up cookie is no session.
     assert_eq!(

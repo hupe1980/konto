@@ -9,7 +9,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use konto_core::{
     AccountId, Canon, Digest, Refusal, RefusalKind, Review, ReviewId, day, format_eur,
@@ -114,10 +114,12 @@ pub(crate) async fn put(
     State(state): State<AppState>,
     Settings(caller): Settings,
     Path(account): Path<AccountId>,
+    headers: HeaderMap,
     Body(body): Body<Entered>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     caller.manages(&state.policy, &account)?;
     recent(&state, &caller)?;
+    let _unchanged = crate::settings::unchanged(&state, &caller, &account, &headers).await?;
     let iban = iban(&body.iban)?;
     let name = sepa_name(&body.name)?;
     let creditor = caller.creditor.as_str();
@@ -143,7 +145,21 @@ pub(crate) async fn put(
             .await
             .map_err(|e| db(&e))?;
     }
-    Ok(Json(answer(&state, &caller, &account).await?))
+    settled(&state, &caller, &account).await
+}
+
+/// The payout account after a change, tagged with the account's settings, which it is part of.
+async fn settled(
+    state: &AppState,
+    caller: &Caller,
+    account: &AccountId,
+) -> Result<Response, Problem> {
+    let tag = crate::conditional::etag(&crate::settings::view(state, caller, account).await?);
+    let mut response = Json(answer(state, caller, account).await?).into_response();
+    if let Ok(value) = header::HeaderValue::from_str(&tag) {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    Ok(response)
 }
 
 /// `DELETE /v1/accounts/{account}/payout-account`: no more payouts to it.
@@ -151,9 +167,11 @@ pub(crate) async fn end(
     State(state): State<AppState>,
     Settings(caller): Settings,
     Path(account): Path<AccountId>,
-) -> Result<Json<Value>, Problem> {
+    headers: HeaderMap,
+) -> Result<Response, Problem> {
     caller.manages(&state.policy, &account)?;
     recent(&state, &caller)?;
+    let _unchanged = crate::settings::unchanged(&state, &caller, &account, &headers).await?;
     let creditor = caller.creditor.as_str();
     if state
         .store
@@ -174,7 +192,7 @@ pub(crate) async fn end(
             .await
             .map_err(|e| db(&e))?;
     }
-    Ok(Json(answer(&state, &caller, &account).await?))
+    settled(&state, &caller, &account).await
 }
 
 /// The body of a verification: the revision the clerk checked.
@@ -458,7 +476,7 @@ pub(crate) async fn confirm(
     State(state): State<AppState>,
     Payer(caller): Payer,
     Body(body): Body<RunBody>,
-) -> Result<Json<Value>, Problem> {
+) -> Result<Response, Problem> {
     let review = body.review.clone().ok_or_else(|| {
         Problem::Rejected(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
@@ -472,16 +490,15 @@ pub(crate) async fn confirm(
         .clone();
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
-    let used = state
-        .store
-        .review_used(review.id.as_str())
-        .await
-        .map_err(|e| db(&e))?;
-    if used {
-        return Err(refused(
-            RefusalKind::ReviewAlreadyUsed,
-            "Dieser Auszahlungslauf ist bereits bestätigt.",
-        ));
+    if let Some(answer) = crate::idempotency::confirmed_before(
+        &state,
+        &review,
+        (&caller.actor, "payout"),
+        "Dieser Auszahlungslauf ist bereits bestätigt.",
+    )
+    .await?
+    {
+        return Ok(answer);
     }
     let selected = select(&state, &caller, &tenant.books, &body).await?;
     if selected.run != review.id {
@@ -541,6 +558,7 @@ pub(crate) async fn confirm(
     };
     let answer = run_json(&run, &rows);
     let confirmed = confirmed(&state, &caller, &run, body.execution)?;
+    let kept = crate::idempotency::used(&review, &caller.actor, "payout", answer.to_string());
     state
         .commit(
             &caller.creditor,
@@ -548,13 +566,13 @@ pub(crate) async fn confirm(
             &mut tenant,
             &command,
             |w| {
-                w.review = Some((review.id.as_str().to_owned(), "payout".to_owned()));
+                w.review = Some(kept);
                 w.payout_run = Some((run, rows));
                 w.events = vec![confirmed];
             },
         )
         .await?;
-    Ok(Json(answer))
+    Ok(Json(answer).into_response())
 }
 
 /// A confirmed run, for the operator: its id, size and execution date, never an amount.

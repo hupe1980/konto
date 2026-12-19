@@ -8,10 +8,11 @@
 //! Two companies share the sign-in: Stadtwerke Musterstadt and its fibre subsidiary,
 //! Musterstadt Glasfaser, each with its own bill for Erika Muster.
 //!
-//! It listens on 127.0.0.1 only and prints two links and a code: a holder's invitation, so
+//! It listens on 127.0.0.1 only and prints links and a code: a holder's invitation, so
 //! the customer connects the demo login or sets up a passkey and signs in; the subsidiary's
-//! invitation, to add its account; and a read-only portal token, as an operator's backend
-//! reads kontod; the books are handed to the general ledger as Übergabe 1, which the
+//! invitation, to add its account; a colleague's invitation to the Desk, whose worklist holds
+//! an unplaced transfer, a payout account to verify and an undelivered bill; and a read-only
+//! portal token, as an operator's backend reads kontod; the books are handed to the general ledger as Übergabe 1, which the
 //! accounting token reads and reports. The demo login at `/demo-login` plays the operator's provider. Passkeys
 //! need a name, not an address, so the links say `localhost`. The tokens are the test
 //! suite's: never use them anywhere else.
@@ -45,6 +46,8 @@ impl Addresses {
 
 /// The built portal and the recompute module, as `just portal` puts them together.
 const PORTAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/dist");
+/// The demo's invented imprint, privacy notice and accessibility statement.
+const LEGAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../deploy/demo/legal");
 
 /// The fibre subsidiary: the test suite's second creditor, under its own name and IBAN.
 const FIBRE: &str = "andere-gmbh";
@@ -119,6 +122,44 @@ async fn seal_fibre(api: &Router) {
     .await;
 }
 
+/// The household's months, the fibre account, the community, an open Übergabe and what
+/// waits at the Desk; the codes of the customer's, the fibre account's and Anna's invitations.
+async fn seed(api: &Router) -> [String; 3] {
+    common::seal_december(api).await;
+    common::seal_january(api).await;
+    seal_fibre(api).await;
+    common::community::months(api).await;
+    // The books so far, handed to the general ledger: one open Übergabe to read and report.
+    common::call(
+        api,
+        "POST",
+        "/v1/ledger/handovers",
+        Some(common::TOKEN_ACCOUNTING),
+        None,
+    )
+    .await;
+    // What waits at the Desk, and a colleague's invitation to it.
+    common::desk::worklist(api).await;
+    let staff = common::desk::staff_invitation(api, "Anna Beispiel").await;
+    let (_, second, _) = common::call(
+        api,
+        "POST",
+        &format!("/v1/accounts/{FIBRE_ACCOUNT}/invitations"),
+        Some(common::TOKEN_B),
+        Some(&json!({})),
+    )
+    .await;
+    let (_, invitation, _) = common::call(
+        api,
+        "POST",
+        &format!("/v1/accounts/{}/invitations", common::ACCOUNT),
+        Some(common::TOKEN_A),
+        Some(&json!({})),
+    )
+    .await;
+    [invitation, second, staff].map(|issued| issued["code"].as_str().unwrap_or_default().to_owned())
+}
+
 #[expect(clippy::disallowed_methods, reason = "a program reads its environment")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -153,6 +194,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "sqlite::memory:",
         &[
             ("KONTO_PORTAL", PORTAL),
+            ("KONTO_LEGAL", LEGAL),
             ("KONTO_SIGNIN_ORIGIN", &origin),
             ("KONTO_SIGNIN_CREDITORS", &group),
             ("KONTO_CREDITORS", &creditors),
@@ -168,35 +210,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::sync::Arc::new(kontod::state::SystemClock),
     )
     .await;
-    common::seal_december(&api).await;
-    common::seal_january(&api).await;
-    seal_fibre(&api).await;
-    common::community::months(&api).await;
-    // The books so far, handed to the general ledger: one open Übergabe to read and report.
-    common::call(
-        &api,
-        "POST",
-        "/v1/ledger/handovers",
-        Some(common::TOKEN_ACCOUNTING),
-        None,
-    )
-    .await;
-    let (_, second, _) = common::call(
-        &api,
-        "POST",
-        &format!("/v1/accounts/{FIBRE_ACCOUNT}/invitations"),
-        Some(common::TOKEN_B),
-        Some(&json!({})),
-    )
-    .await;
-    let (_, invitation, _) = common::call(
-        &api,
-        "POST",
-        &format!("/v1/accounts/{}/invitations", common::ACCOUNT),
-        Some(common::TOKEN_A),
-        Some(&json!({})),
-    )
-    .await;
+    let [invitation, second, staff] = seed(&api).await;
     let app = Router::new()
         .nest(
             "/demo-login",
@@ -208,9 +222,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .merge(api);
     println!(
-        "konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser ({FIBRE_ACCOUNT}, Dezember)\n\n  Als Kundin:               {origin}/portal/#invitation={}\n  Dann „Konto eines weiteren Unternehmens hinzufügen“: {}\n  Als Kundenportal:         {origin}/portal/#token={token}&account=VK-1000123\n  Energiegemeinschaft, jede Viertelstunde hergeleitet:\n    Mitglied:               {origin}/portal/#token={token}&account={}\n    Anlage (Gutschrift):    {origin}/portal/#token={token}&account={}\n    Reststrom (Musterwerke Nord): {origin}/portal/#token={nord}&account={}\n  Hauptbuch (Übergabe 1):   curl -H 'Authorization: Bearer {accounting}' {origin}/v1/ledger/months/2027-01\n  DATEV-Stapel Januar:      curl -OJ -H 'Authorization: Bearer {accounting}' {origin}/v1/ledger/handovers/1/datev/2027-01\n",
-        invitation["code"].as_str().unwrap_or_default(),
-        second["code"].as_str().unwrap_or_default(),
+        "konto Sandbox: Stadtwerke Musterstadt (VK-1000123, Dezember und Januar) und Musterstadt Glasfaser ({FIBRE_ACCOUNT}, Dezember)\n\n  Als Kundin:               {origin}/portal/#invitation={}\n  Dann „Konto eines weiteren Unternehmens hinzufügen“: {}\n  Am Arbeitsplatz:          {origin}/portal/#invitation={}\n  Als Kundenportal:         {origin}/portal/#token={token}&account=VK-1000123\n  Energiegemeinschaft, jede Viertelstunde hergeleitet:\n    Mitglied:               {origin}/portal/#token={token}&account={}\n    Anlage (Gutschrift):    {origin}/portal/#token={token}&account={}\n    Reststrom (Musterwerke Nord): {origin}/portal/#token={nord}&account={}\n  Hauptbuch (Übergabe 1):   curl -H 'Authorization: Bearer {accounting}' {origin}/v1/ledger/months/2027-01\n  DATEV-Stapel Januar:      curl -OJ -H 'Authorization: Bearer {accounting}' {origin}/v1/ledger/handovers/1/datev/2027-01\n",
+        invitation,
+        second,
+        staff,
         common::community::CORRECTED,
         common::community::PLANT,
         common::community::CORRECTED_RESIDUAL,

@@ -134,13 +134,17 @@ fn camt_lines(
             let amount = detail
                 .signed_ct()
                 .ok_or_else(|| unreadable("ein Einzelumsatz ohne Betrag"))?;
-            let e2e = detail.end_to_end_id.clone().filter(|e| e != "NOTPROVIDED");
+            let e2e = detail
+                .refs
+                .end_to_end_id
+                .clone()
+                .filter(|e| e != "NOTPROVIDED");
             let id = if reference.is_empty() {
                 line_id(&[
                     &booked,
                     &amount.to_string(),
                     e2e.as_deref().unwrap_or_default(),
-                    detail.reference.as_deref().unwrap_or_default(),
+                    detail.remittance.text().as_deref().unwrap_or_default(),
                     &n.to_string(),
                 ])
             } else {
@@ -171,18 +175,18 @@ fn line(
     amount: i64,
     detail: Option<&sepa::EntryDetail>,
 ) -> LineRow {
-    let text = |t: Option<&String>| t.map(|t| t.chars().take(140).collect::<String>());
+    let text = |t: &str| t.chars().take(140).collect::<String>();
     LineRow {
         id,
         file: file.to_owned(),
         booked: booked.to_owned(),
         amount: cents(amount).to_string(),
         iban: detail.and_then(|d| d.counterparty_iban.as_ref().map(|i| iban_text(i.as_str()))),
-        name: detail.and_then(|d| text(d.counterparty_name.as_ref())),
-        remittance: detail.and_then(|d| text(d.reference.as_ref())),
+        name: detail.and_then(|d| d.counterparty_name.as_deref().map(text)),
+        remittance: detail.and_then(|d| d.remittance.text().map(|t| text(&t))),
         end_to_end: None,
-        mandate: detail.and_then(|d| d.mandate_id.clone()),
-        reason: detail.and_then(|d| d.return_reason_code.clone()),
+        mandate: detail.and_then(|d| d.refs.mandate_id.clone()),
+        reason: detail.and_then(|d| d.return_reason.as_ref().map(|r| r.as_code().to_owned())),
         fee: None,
         state: "open".into(),
         target: None,
@@ -241,7 +245,7 @@ fn kind(xml: &str) -> Option<&'static str> {
 /// The rejections of a status report, at whichever level the bank explains them: the whole
 /// file, a payment information block, or one transaction.
 fn rejections(doc: &sepa::Pain002Document) -> Vec<(Option<String>, Option<String>, String)> {
-    let code = |codes: &[sepa::pain002::ReasonCode]| {
+    let code = |codes: &[sepa::ReasonCode]| {
         codes
             .first()
             .map_or_else(|| "NARR".to_owned(), |c| c.as_code().to_owned())
@@ -268,11 +272,7 @@ fn rejections(doc: &sepa::Pain002Document) -> Vec<(Option<String>, Option<String
             ));
         }
         for tx in block.transactions.iter().filter(|t| t.is_rejected()) {
-            rejected.push((
-                tx.original_end_to_end_id.clone(),
-                None,
-                code(&tx.reason_codes),
-            ));
+            rejected.push((tx.refs.end_to_end_id.clone(), None, code(&tx.reason_codes)));
         }
     }
     rejected

@@ -18,8 +18,11 @@ ihn und diese Seite gleich mit dem Router.
 | Route | Rollen | Wirkung |
 |---|---|---|
 | `GET /health` | none | Lebendprüfung |
-| `GET /.well-known/security.txt` | none | wohin eine Schwachstelle gemeldet wird (RFC 9116), `Expires` ein Jahr voraus |
+| `GET /.well-known/security.txt` | none | die signierte security.txt des Betreibers (RFC 9116), Byte für Byte; 404 ohne eine ([Sicherheit](@/docs/security.de.md#security-txt)) |
+| `GET /security.txt` | none | `308` nach `/.well-known/security.txt` |
+| `GET /.well-known/api-catalog` | none | der API-Katalog (RFC 9727): diese API, ihr OpenAPI-Dokument, diese Anleitung und die Ereignistypen |
 | `GET /openapi.json` | none | das OpenAPI-Dokument |
+| `GET /v1/legal` | none | Impressum, Datenschutzerklärung und Erklärung zur Barrierefreiheit des Betreibers für das Kundenportal |
 | `POST /v1/charges` | producer, clerk | `rated-charge@1`-Dokumente für ein Konto liefern; eine Korrektur nennt die ursprüngliche Position des Kontos mit derselben Umsatzsteuer und bekommt die nächste Stelle dieser Position; sie führt die Position nie über null; ein neuer Preis kommt als Storno und Neuberechnung in einer Lieferung |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | den [Nachweis](@/docs/evidence.de.md) einer Position liefern: angenommen nur unter dem Digest, den die Position trägt, und wenn sich ihre Intervalle aufsummieren |
 | `POST /v1/events` | a configured sender (signature) | die [Events](@/docs/events.de.md) des Verbunds: ein CloudEvent oder ein Batch, signiert |
@@ -40,6 +43,7 @@ ihn und diese Seite gleich mit dem Router.
 | `POST /v1/deliveries/{number}/requeue` | clerk | eine gescheiterte Zustellung erneut senden, auf Wunsch per Post |
 | `POST /v1/payments` | clerk | einen Zahlungseingang buchen |
 | `GET /v1/accounts/{account}/charges` | clerk | die offenen Positionen des Kontos (der Eingang): jede Position, danach ihre Korrekturen in der Reihenfolge ihrer Geschichte |
+| `GET /v1/accounts/{account}/holder` | clerk | der Rechnungsempfänger und die Gutschriftsvereinbarung, mit ihrem `ETag` |
 | `PUT /v1/accounts/{account}/holder` | clerk | der Empfänger, an den Rechnungen gehen, und die Gutschriftsvereinbarung eines Erzeugers; E-Mail-Adresse, Kanal und Mandat bleiben |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | die Kontoansicht: offen, letzte Rechnung mit Änderung, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | der Kontoauszug |
@@ -102,9 +106,14 @@ ihn und diese Seite gleich mit dem Router.
 | `POST /v1/signin/register/finish` | none | sie abschließen; startet die Freigabe und eine Sitzung |
 | `POST /v1/signin/oidc` | none | eine Anmeldung beim Provider des Betreibers beginnen; antwortet mit dessen Adresse |
 | `GET /v1/signin/oidc/callback` | the provider's redirect | sie abschließen und zurück zum Portal |
-| `POST /v1/signout` | customer | die Sitzung beenden; antwortet bei einer Provider-Sitzung mit der Logout-Adresse des Providers |
-| `GET /v1/me` | customer | die angemeldete Person und ihre Konten bei jedem Gläubiger, mit offenen Beträgen und Zahlweise |
-| `POST /v1/me/invitations` | customer | das Konto einer weiteren Einladung, bei einem beliebigen Gläubiger der Anmeldung, der angemeldeten Person hinzufügen |
+| `POST /v1/signout` | customer, staff | die Sitzung beenden; antwortet bei einer Provider-Sitzung mit der Logout-Adresse des Providers |
+| `GET /v1/me` | customer, staff | die angemeldete Person und ihre Konten bei jedem Gläubiger, mit offenen Beträgen und Zahlweise; für Mitarbeitende die Unternehmen, für die sie arbeiten |
+| `GET /v1/staff` | clerk | die Mitarbeitenden des Unternehmens, wie sich jede Person anmeldet, offene Einladungen und zuletzt beendete Zugänge |
+| `POST /v1/staff/invitations` | clerk | eine Kollegin oder einen Kollegen mit Namen einladen; der Code wird einmal gezeigt und gilt 14 Tage |
+| `DELETE /v1/staff/{id}` | clerk | einen Zugang am Arbeitsplatz sofort beenden oder eine Einladung zurückziehen; nie den eigenen letzten |
+| `GET /v1/search` | clerk | [ein Konto finden](@/docs/desk.de.md#find) nach Nummer, Name des Inhabers, Rechnungsnummer oder Mandatsreferenz (`?q=`, 2 bis 100 Zeichen, höchstens 20) |
+| `GET /v1/worklist` | clerk | [was auf einen Menschen wartet](@/docs/desk.de.md#the-worklist): zurückgegebene Lastschriften, nicht zugeordnete Bankzeilen, zu prüfende Auszahlungskonten, nicht zugestellte Rechnungen |
+| `POST /v1/me/invitations` | customer, staff | eine weitere Einladung eines beliebigen Gläubigers der Anmeldung einlösen: ein Konto oder einen Platz im Team |
 | `GET /v1/me/delegations` | customer (holder) | wer sonst die Konten der Person lesen darf, bei jedem Gläubiger |
 | `POST /v1/me/delegations` | customer (holder) | ein Konto bis zu einem Datum lesend freigeben |
 | `DELETE /v1/me/delegations/{id}` | customer (holder) | eine Freigabe widerrufen |
@@ -117,6 +126,11 @@ Konten ihrer aktuellen Freigaben, und ihre ändernden Aufrufe müssen vom Urspru
 Anmeldung kommen. Eine Sitzung mit Konten bei [mehreren Unternehmen](@/docs/several-creditors.de.md)
 nennt eines mit `?creditor=` auf Konto- und Rechnungsrouten.
 
+Eine `staff`-Sitzung gehört zu einer Kollegin oder einem Kollegen, die [an den Arbeitsplatz
+eingeladen](@/docs/desk.de.md) wurden: Sie handelt als `clerk` beim einladenden Unternehmen,
+im eigenen Namen der Person festgehalten, mit denselben Regeln für Änderungen wie eine
+Kundensitzung.
+
 ## Anfragen {#requests}
 
 - Bodies sind JSON; ein unbekanntes Feld wird abgelehnt und benannt.
@@ -127,6 +141,20 @@ nennt eines mit `?creditor=` auf Konto- und Rechnungsrouten.
   Body eine eigene Referenz (`client_reference`, sonst `id`), muss der Key ihr gleichen (`400
   idempotency_key_mismatch`). Ein Key gehört zum Token oder zur Sitzung, die ihn gesendet hat, und wird
   30 Tage gemerkt; ein Serverfehler vergisst ihn, sodass die Anfrage erneut gesendet werden kann.
+- Eine Bestätigung (`…/bills/confirm`, `…/allocations/confirm`, `POST /v1/debits`, `POST
+  /v1/payouts`) ist durch ihre Prüfung idempotent, mit oder ohne Key. Erneut vom selben
+  Akteur gesendet, antwortet sie, was sie bestätigt hat, mit `Idempotent-Replayed: true`,
+  und bucht nichts. Ebenso eine Zahlung, die unter ihrer `id` erneut kommt, und dieselbe
+  Rückmeldung zu einer Übergabe: Die Wirkung ist gespeichert, also endet auch ein Absturz,
+  der die Antwort des Keys verlor, in einer Wiederholung.
+- Eine änderbare Ressource trägt einen starken `ETag`: der Rechnungsempfänger (`GET …/holder`)
+  und die Einstellungen (`GET …/settings`, für Zahlung, Zustellung und Auszahlungskonto). Ihr
+  `PUT` oder `DELETE` sendet diesen Tag als `If-Match` zurück [RFC 9110 § 13.1.1]. Ohne ihn
+  lautet die Antwort `428 precondition_required` [RFC 6585 § 3]; hat jemand sie inzwischen
+  geändert, `412 precondition_failed`: neu lesen, prüfen, erneut senden. Ein schwacher Tag
+  passt nie. Das erste `PUT` des Rechnungsempfängers geht ohne. Eine geänderte Ressource
+  antwortet mit ihrem neuen Tag.
+- `429` und `503` tragen `Retry-After` [RFC 9110 § 10.2.3].
 - Geld ist ein Dezimal-String (`"27.71"`); eine JSON-Zahl für Geld wird abgelehnt.
 - Datumsangaben sind `YYYY-MM-DD`; Zeiträume sind halboffen (`end` ist der erste Tag danach).
 - Der Request-Body umfasst höchstens 16 MiB, ein Nachweisdokument 4 MiB.

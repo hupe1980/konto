@@ -74,6 +74,13 @@ impl Operations for Ops {
         }
     }
 
+    async fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        out.extend(crate::security_txt::read(&self.state).await.1.warning());
+        out.extend(crate::legal::warnings(&self.state).await);
+        out
+    }
+
     async fn metrics(&self) -> String {
         let mut out = String::new();
         let pool = self.state.store.pool();

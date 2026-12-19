@@ -18,8 +18,11 @@ it, and this page, equal to the router.
 | Route | Roles | Does |
 |---|---|---|
 | `GET /health` | none | liveness |
-| `GET /.well-known/security.txt` | none | where to report a vulnerability (RFC 9116), `Expires` a year ahead |
+| `GET /.well-known/security.txt` | none | the operator's signed security.txt (RFC 9116), byte for byte; 404 without one ([security](@/docs/security.md#security-txt)) |
+| `GET /security.txt` | none | `308` to `/.well-known/security.txt` |
+| `GET /.well-known/api-catalog` | none | the API catalog (RFC 9727): this API, its OpenAPI document, this guide and the event types |
 | `GET /openapi.json` | none | the OpenAPI document |
+| `GET /v1/legal` | none | the operator's imprint, privacy notice and accessibility statement for the Kundenportal |
 | `POST /v1/charges` | producer, clerk | deliver `rated-charge@1` documents for an account; a correction names the original line of the account with the same VAT and takes the next position of that line; it never takes the line past zero; a new price comes as Storno and new rating in one delivery |
 | `PUT /v1/charges/{charge}/evidence` | producer, clerk | deliver the [evidence](@/docs/evidence.md) of a charge: accepted only under the digest the charge carries, when its intervals add up |
 | `POST /v1/events` | a configured sender (signature) | the umbrella's [events](@/docs/events.md): one CloudEvent or a batch, signed |
@@ -40,6 +43,7 @@ it, and this page, equal to the router.
 | `POST /v1/deliveries/{number}/requeue` | clerk | send a failed delivery again, by post if asked |
 | `POST /v1/payments` | clerk | book a received payment |
 | `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox): each line, then its corrections in the order of its history |
+| `GET /v1/accounts/{account}/holder` | clerk | the buyer and self-billing agreement, with its `ETag` |
 | `PUT /v1/accounts/{account}/holder` | clerk | the buyer bills are addressed to, and a generator's self-billing agreement; e-mail address, channel and mandate stay |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | the account screen: open, last bill with change, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | the Kontoauszug |
@@ -102,9 +106,14 @@ it, and this page, equal to the router.
 | `POST /v1/signin/register/finish` | none | finish it; starts the grant and a session |
 | `POST /v1/signin/oidc` | none | start a sign-in at the operator's provider; answers its address |
 | `GET /v1/signin/oidc/callback` | the provider's redirect | finish it and go back to the portal |
-| `POST /v1/signout` | customer | end the session; answers the provider's logout address for a provider session |
-| `GET /v1/me` | customer | the signed-in person and their accounts at every creditor, with what is open and how it is paid |
-| `POST /v1/me/invitations` | customer | add another invitation's account, of any creditor of the sign-in, to the signed-in person |
+| `POST /v1/signout` | customer, staff | end the session; answers the provider's logout address for a provider session |
+| `GET /v1/me` | customer, staff | the signed-in person and their accounts at every creditor, with what is open and how it is paid; for staff, the companies they work for |
+| `GET /v1/staff` | clerk | the company's staff, how each signs in, open staff invitations and the grants ended last |
+| `POST /v1/staff/invitations` | clerk | invite a colleague by name; the code is shown once and valid 14 days |
+| `DELETE /v1/staff/{id}` | clerk | end a staff grant at once or withdraw a staff invitation; never one's own last |
+| `GET /v1/search` | clerk | [find an account](@/docs/desk.md#find) by number, holder name, bill number or mandate reference (`?q=`, 2 to 100 characters, at most 20) |
+| `GET /v1/worklist` | clerk | [what waits for a person](@/docs/desk.md#the-worklist): returned debits, unplaced bank lines, payout accounts to verify, undelivered bills |
+| `POST /v1/me/invitations` | customer, staff | redeem another invitation, of any creditor of the sign-in: an account, or a place on its staff |
 | `GET /v1/me/delegations` | customer (holder) | who else may read the accounts the person holds, at every creditor |
 | `POST /v1/me/delegations` | customer (holder) | share an account read-only until a date |
 | `DELETE /v1/me/delegations/{id}` | customer (holder) | revoke a delegation |
@@ -117,6 +126,10 @@ accounts of its current grants, and its calls that change something must come fr
 sign-in origin. A session with accounts at [several companies](@/docs/several-creditors.md)
 names one with `?creditor=` on account and bill routes.
 
+A `staff` session is a colleague [invited to the Desk](@/docs/desk.md): it acts as `clerk`
+at the company that invited the person, recorded in the person's own name, with the same
+rules for changes as a customer's.
+
 ## Requests
 
 - Bodies are JSON; an unknown field is refused and named.
@@ -127,6 +140,18 @@ names one with `?creditor=` on account and bill routes.
   body has its own reference (`client_reference`, else `id`), the key must equal it (`400
   idempotency_key_mismatch`). A key belongs to the token or session that sent it and is
   remembered 30 days; a server error forgets it, so the request can be sent again.
+- A confirmation (`…/bills/confirm`, `…/allocations/confirm`, `POST /v1/debits`, `POST
+  /v1/payouts`) is idempotent by its review, with or without a key. Sent again by the same
+  actor, it answers what it confirmed, with `Idempotent-Replayed: true`, and books nothing.
+  A payment sent again under its `id`, and the same report on an Übergabe, are answered the
+  same way: the effect is held, so a crash that lost the key's answer still ends in a replay.
+- A changeable resource carries a strong `ETag`: the holder (`GET …/holder`) and the
+  settings (`GET …/settings`, which covers payment, delivery and payout account). Its `PUT`
+  or `DELETE` sends that tag back as `If-Match` [RFC 9110 § 13.1.1]. Without it the answer is
+  `428 precondition_required` [RFC 6585 § 3]; when someone changed it since, `412
+  precondition_failed`: read again, check, send again. A weak tag never matches. The
+  holder's first `PUT` goes without one. A changed resource answers with its new tag.
+- `429` and `503` carry `Retry-After` [RFC 9110 § 10.2.3].
 - Money is a decimal string (`"27.71"`); a JSON number for money is refused.
 - Dates are `YYYY-MM-DD`; periods are half-open (`end` is the first day after).
 - The request body is at most 16 MiB, an evidence document 4 MiB.

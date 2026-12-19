@@ -5,11 +5,16 @@
 forbid (principal, action, resource)
 unless { resource.creditor == principal.creditor };
 
-// A clerk: everything for its creditor, except the customer's own pages.
+// A clerk: everything for its creditor. Its own pages only when a person signed in.
 @id("clerk")
 permit (principal, action, resource)
 when { principal.role == "clerk" }
 unless { action == Konto::Action::"me.use" };
+
+// A signed-in person, customer or staff, reads and changes their own access.
+@id("signed-in")
+permit (principal, action == Konto::Action::"me.use", resource)
+when { principal.signed };
 
 // A producer delivers charges, sections and erasure confirmations, previews a bill
 // request, pulls its own engine's orders and reads its own engine's site bindings.
@@ -74,8 +79,7 @@ permit (
   action in [
     Konto::Action::"accounts.read",
     Konto::Action::"document.read",
-    Konto::Action::"settings.use",
-    Konto::Action::"me.use"
+    Konto::Action::"settings.use"
   ],
   resource
 )
