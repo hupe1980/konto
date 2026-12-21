@@ -8,7 +8,7 @@ use konto_bill::{Bill, PaymentReceived};
 use konto_core::{
     AccountId, CreditorId, Digest, PaymentId, Refusal, RefusalKind, Review, ReviewKey, day,
 };
-use konto_ledger::{Books, Purpose};
+use konto_ledger::{Books, Purpose, Receivable};
 use serde::{Deserialize, Serialize};
 use time::Date;
 use tokio::sync::Mutex;
@@ -27,6 +27,11 @@ pub enum Command {
         bill: Box<Bill>,
         /// The review it was confirmed under.
         review: Review,
+    },
+    /// An invoice another system sealed, or its cancellation.
+    Receivable {
+        /// The invoice.
+        receivable: Receivable,
     },
     /// A payment received.
     Receive {
@@ -130,6 +135,7 @@ impl Command {
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::Seal { .. } => "seal",
+            Self::Receivable { .. } => "receivable",
             Self::Receive { .. } => "receive",
             Self::Allocate { .. } => "allocate",
             Self::Payout { .. } => "payout",
@@ -143,6 +149,7 @@ impl Command {
     fn apply(&self, books: &mut Books, key: &ReviewKey) -> Result<(), Refusal> {
         match self {
             Self::Seal { bill, .. } => books.post_bill(bill).map(|_| ()),
+            Self::Receivable { receivable } => books.post_receivable(receivable).map(|_| ()),
             Self::Receive { payment } => books.receive(payment).map(|_| ()),
             Self::Allocate {
                 account,
@@ -553,6 +560,7 @@ impl AppState {
             actor: actor.to_owned(),
             series: None,
             bill: None,
+            receivable: None,
             review: None,
             payment: None,
             billed: None,

@@ -167,7 +167,7 @@ pub(crate) async fn search(
     Ok(Json(json!({ "results": results, "more": more })))
 }
 
-fn open_de(closing: Decimal) -> String {
+pub(crate) fn open_de(closing: Decimal) -> String {
     match closing.cmp(&Decimal::ZERO) {
         std::cmp::Ordering::Greater => format!("offen {}", format_eur(closing)),
         std::cmp::Ordering::Less => format!("Guthaben {}", format_eur(-closing)),

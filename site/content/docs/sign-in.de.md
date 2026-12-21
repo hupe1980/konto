@@ -4,6 +4,7 @@ description = "Ihre Kunden melden sich per Passkey oder mit Ihrem OpenID-Connect
 weight = 85
 
 [extra]
+seo_title = "Kundenanmeldung mit Passkey und OpenID Connect"
 topic = "Run kontod"
 +++
 

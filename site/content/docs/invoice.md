@@ -4,6 +4,7 @@ description = "A legal German invoice per § 14 UStG: XRechnung 3.0 or EN 16931 
 weight = 40
 
 [extra]
+seo_title = "XRechnung, ZUGFeRD and PDF/UA invoices"
 topic = "The bill"
 +++
 
@@ -25,8 +26,10 @@ sequential number [UStG § 14 Abs. 4 Satz 1 Nr. 4]. konto refuses a bill without
 
 - **The seller** comes from `KONTO_CREDITORS` only
   ([Run kontod](@/docs/kontod.md#the-invoicing-profile)).
-- **The buyer** is the account's holder, recorded by a clerk. A sealed bill keeps the
-  holder it was sealed with; a later change of address affects only later bills.
+- **The buyer** is the account's holder, [stated by the
+  engine](@/docs/delivery.md#how-a-holder-receives-bills) that signed the contract or
+  recorded by a clerk. A sealed bill keeps the holder it was sealed with; a later change of
+  address affects only later bills.
 
 Both are inside the bill's digest, so a changed address is caught by recompute like a
 changed amount.
@@ -85,10 +88,10 @@ named `R-2027-000001-xrechnung.xml` or `R-2027-000001-en16931.xml`.
 | Seller's item identifier (BT-155) | the producer's product |
 | Line note (BT-127) | the section, the correction's kind and the bill it corrects, and the service period of a line outside the bill's period; at most 512 characters |
 
-Each line therefore says what it bills without the PDF beside it: „Strom aus dem Netz: Neu berechnet zu
-Rechnung N-2026-000001 vom 05.11.2026; Leistungszeitraum 01.10.2026 bis 31.10.2026“. A line
-period must lie within the invoice period (`PEPPOL-EN16931-R110`, `R111`), so a correction
-of an earlier month carries its period in the note.
+Each line therefore says what it bills without the PDF beside it: „Strom aus dem Netz: Neu
+berechnet zu Rechnung N-2026-000001 vom 05.11.2026; Leistungszeitraum 01.10.2026 bis
+31.10.2026“. A line period must lie within the invoice period (`PEPPOL-EN16931-R110`,
+`R111`), so a correction of an earlier month carries its period in the note.
 
 Every bill names the e-invoice it carries, in the HTML, the PDF and `GET
 /v1/bills/{number}` (`einvoice`): „E-Rechnung nach XRechnung 3.0 (EN 16931), als XML in CII

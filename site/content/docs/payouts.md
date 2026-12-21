@@ -4,6 +4,7 @@ description = "Bill feed-in as a Gutschrift (self-billing, § 14 UStG) and pay c
 weight = 65
 
 [extra]
+seo_title = "Feed-in Gutschrift and SEPA payouts (pain.001)"
 topic = "Money"
 +++
 

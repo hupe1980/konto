@@ -1,6 +1,6 @@
 //! The umbrella's shared definitions (`common/reference`, `common/time`) as konto checks them.
 
-use konto_core::{Refusal, RefusalKind, day};
+use konto_core::{ChargeId, MAX_ID_LEN, Refusal, RefusalKind, day};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -72,6 +72,41 @@ pub(crate) fn owned(engine: &str, reference: &str) -> Result<(), Refusal> {
     }
 }
 
+/// konto's id of a producer's line: `mako:strom/2027-01`. Producers choose their references
+/// independently, so the reference alone names no line.
+///
+/// # Errors
+///
+/// [`RefusalKind::InvalidId`] when the reference is empty, too long or has control characters.
+pub(crate) fn line_id(producer: Option<&str>, reference: &str) -> Result<ChargeId, Refusal> {
+    if reference.is_empty() || reference.len() > MAX_ID_LEN {
+        return Err(Refusal::new(
+            RefusalKind::InvalidId,
+            format!("Die Referenz einer Position hat 1 bis {MAX_ID_LEN} Zeichen."),
+        )
+        .about(reference.chars().take(MAX_ID_LEN).collect::<String>()));
+    }
+    match producer {
+        Some(producer) => ChargeId::new(format!("{producer}:{reference}")),
+        None => ChargeId::new(reference),
+    }
+}
+
+/// The reference `producer` gave the line `id`, as it reads it back.
+pub(crate) fn own_reference<'a>(producer: &str, id: &'a str) -> &'a str {
+    id.strip_prefix(producer)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .unwrap_or(id)
+}
+
+/// `refusal` as `producer` can match it: about its own reference.
+pub(crate) fn to_producer(producer: Option<&str>, mut refusal: Refusal) -> Refusal {
+    if let (Some(producer), Some(subject)) = (producer, &refusal.subject) {
+        refusal.subject = Some(own_reference(producer, subject).to_owned());
+    }
+    refusal
+}
+
 /// `ZonedDate`: a business date and its zone.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ZonedDate {
@@ -138,7 +173,7 @@ pub(crate) fn extensions(value: Option<&Map<String, Value>>) -> Result<(), Refus
 
 #[cfg(test)]
 mod tests {
-    use super::{contract_owner, owned};
+    use super::{contract_owner, line_id, own_reference, owned};
 
     #[test]
     fn a_contract_names_its_engine() {
@@ -155,6 +190,17 @@ mod tests {
         ] {
             assert_eq!(contract_owner(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_line_is_its_producers_reference() {
+        let id = line_id(Some("mako"), "strom:2027-01").unwrap();
+        assert_eq!(id.as_str(), "mako:strom:2027-01");
+        assert_eq!(own_reference("mako", id.as_str()), "strom:2027-01");
+        assert_eq!(own_reference("mak", id.as_str()), id.as_str());
+        assert!(line_id(Some("mako"), &"a".repeat(128)).is_ok());
+        assert!(line_id(Some("mako"), &"a".repeat(129)).is_err());
+        assert!(line_id(Some("mako"), "").is_err());
     }
 
     #[test]

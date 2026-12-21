@@ -4,6 +4,7 @@ description = "The German rules konto implements for invoices, e-invoices, elect
 weight = 120
 
 [extra]
+seo_title = "German invoice and e-invoice law in konto"
 topic = "Reference"
 +++
 

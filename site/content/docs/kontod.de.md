@@ -4,6 +4,7 @@ description = "Konfigurieren und betreiben Sie kontod: Datenbank, Prüfschlüsse
 weight = 70
 
 [extra]
+seo_title = "kontod betreiben: Konfiguration, Tokens und Rollen"
 topic = "Run kontod"
 +++
 
@@ -91,7 +92,7 @@ er nicht nutzen darf.
 | Rolle | Darf |
 |---|---|
 | `clerk` (Standard) | alles für seinen Gläubiger; ein Auszahlungskonto zu verifizieren braucht einen zweiten Sachbearbeiter |
-| `producer` | Positionen mit ihren [Nachweisen](@/docs/evidence.de.md) und Abschnitten liefern, eine explizite Rechnungsanfrage in der Vorschau ansehen, die Aufträge seiner Engine und die zugrunde liegenden Forderungen abholen, die Zuordnungen seiner Anlagen und die [Events](@/docs/subscribe.de.md) seiner Engine lesen |
+| `producer` | Positionen mit ihren [Nachweisen](@/docs/evidence.de.md) und Abschnitten liefern, den [Inhaber](@/docs/delivery.de.md#how-a-holder-receives-bills) seiner Verträge melden, eine explizite Rechnungsanfrage in der Vorschau ansehen, die Aufträge seiner Engine und die zugrunde liegenden Forderungen abholen, die Zuordnungen seiner Anlagen und die [Events](@/docs/subscribe.de.md) seiner Engine lesen |
 | `courier` | Zustellungen auflisten, PDF und XRechnung einer Rechnung abrufen, Versand oder Fehlschlag melden |
 | `portal` | Übersicht, Kontoauszug, Posten sowie JSON, Nachweise, HTML, PDF und XRechnung einer Rechnung lesen |
 | `adapter` | [Lieferstellen](@/docs/collections.de.md#sites) Konten zuordnen und die Zuordnung widerrufen, sonst nichts |
@@ -157,21 +158,24 @@ starten.
 ## Löschung {#erasure}
 
 `POST /v1/accounts/{account}/erasure` mit `{"basis":"request","client_reference":"…"}`
-löscht die personenbezogenen Daten eines Kontos, die konto nach keinem Gesetz aufbewahren muss:
-Inhaber und Versandwahl, Mandate, das Änderungsprotokoll, nicht abgerechnete Positionen, die
-[Nachweise](@/docs/evidence.de.md) jeder Position, Einladungen und Freigaben sowie die Anmeldung
-jeder Person, die danach keine Freigabe mehr hat. Die versiegelten Rechnungen, ihre Zustellungen,
-die Zahlungen und die Bücher bleiben. Eine ausgestellte Rechnung gilt als Buchungsbeleg; daher
-werden Rechnungen acht Jahre aufbewahrt [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 4] [HGB § 257 Abs. 4
-Satz 1, Abs. 1 Nr. 4] und die Bücher zehn [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 1] [HGB § 257
-Abs. 4 Satz 1, Abs. 1 Nr. 1], gerechnet ab dem Ende des Jahres der letzten Rechnung oder Buchung
-[AO § 147 Abs. 4] [HGB § 257 Abs. 5].
+löscht die personenbezogenen Daten eines Kontos, die konto nach keinem Gesetz aufbewahren
+muss: Inhaber, die Meldungen der Engines dazu und Versandwahl, Mandate, das
+Änderungsprotokoll, nicht abgerechnete Positionen, die [Nachweise](@/docs/evidence.de.md)
+jeder Position, Einladungen und Freigaben sowie die Anmeldung jeder Person, die danach keine
+Freigabe mehr hat. Die versiegelten Rechnungen, ihre Zustellungen, Nummern und Beträge von
+[Rechnungen aus anderen Systemen](@/docs/receivables.de.md), die Zahlungen und die Bücher
+bleiben. Eine ausgestellte Rechnung gilt als Buchungsbeleg; daher werden Rechnungen acht
+Jahre aufbewahrt [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 4] [HGB § 257 Abs. 4 Satz 1, Abs. 1 Nr.
+4] und die Bücher zehn [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 1] [HGB § 257 Abs. 4 Satz 1, Abs.
+1 Nr. 1], gerechnet ab dem Ende des Jahres der letzten Rechnung oder Buchung [AO § 147 Abs.
+4] [HGB § 257 Abs. 5].
 
-Die Antwort ist das Dokument `erasure@1`, und konto sendet es als `de.konto.account.erased` an
-den Betreiber und an jede Engine, die eine Lieferstelle des Kontos hielt: Es nennt jeden
-Engine-Vertrag des Kontos, was konto aufbewahrt und bis wann, und mit `KONTO_PUBLIC_URL`, wo die
-Löschung zu bestätigen ist. Engines bestätigen mit `POST /v1/erasures/{id}/confirmations`; ein
-Sachbearbeiter liest die Bestätigungen unter `GET /v1/erasures/{id}`.
+Die Antwort ist das Dokument `erasure@1`, und konto sendet es als `de.konto.account.erased`
+an den Betreiber und an jede Engine, die eine Lieferstelle des Kontos hielt oder seinen
+Inhaber gemeldet hat: Es nennt jeden Engine-Vertrag des Kontos, was konto aufbewahrt und bis
+wann, und mit `KONTO_PUBLIC_URL`, wo die Löschung zu bestätigen ist. Engines bestätigen mit
+`POST /v1/erasures/{id}/confirmations`; ein Sachbearbeiter liest die Bestätigungen unter
+`GET /v1/erasures/{id}`.
 
 ## Eine Uhr, für die eigenen Aktionen des Kunden {#one-clock-for-the-customer-s-own-actions}
 

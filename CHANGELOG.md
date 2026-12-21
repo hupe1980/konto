@@ -3,6 +3,60 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.16.0
+
+One account also for the invoices konto did not write, no charge left behind, and a bill's
+recipient from the contract system.
+
+**Breaking**
+
+- An id or number already taken by other content answers `422` instead of `409`:
+  `duplicate_id`, `event_conflict`, `bank_file_changed`. Repeating the request cannot help,
+  and an outbox that retries `409` no longer does. `409 correction_conflict` and
+  `409 idempotency_key_in_flight` carry `Retry-After`: they pass by themselves.
+- A bill takes every open charge whose service ends within its period, late regular charges
+  included; they used to be refused or stay behind unseen.
+- `konto-bill`: `assemble` takes the period and an optional `charges_end` as one pair;
+  `Charge::billable_in` is `Charge::billable_until`; `BillRequest` has `charges_end`.
+- `konto-ledger`: `Books::post_bill` answers `None` for a bill over 0,00 €, which books
+  nothing; `EntryKind` has `Receivable`.
+- A line's id is `<engine>:<client_reference>`, `mako:strom-2027-01-arbeit`: on the bill, in
+  its labels, the inbox and `GET /v1/bills/{number}/evidence/{charge}`. Two engines may
+  choose the same reference; both lines are kept. An engine still sends, and is answered
+  with, its own reference.
+- `konto-core`: a `ChargeId` has at most 193 characters (`MAX_CHARGE_ID_LEN`).
+- The schema stores invoices from elsewhere and stated holders: a database of 0.15 is
+  refused and must be recreated.
+
+**Added**
+
+- **Invoices from elsewhere:** `POST /v1/receivables` books an invoice another system
+  numbered, sealed and sent, by number and digest, with net and tax per contract, section
+  and rate, its due date and mandate; or its full cancellation. The Kontoauszug, payments,
+  direct debits, dunning, the Übergabe, DATEV and the Desk's search treat it as an open item
+  like any other. A number names one invoice, whoever sealed it. New refusal
+  `cancellation_mismatch`.
+- **The holder from the contract system:** `POST /v1/accounts/{account}/holder` takes an
+  engine's `account-holder@1`: who its contracts are billed to, where, by which channel and
+  from which day. A move is announced ahead and used from its day. An engine names only its
+  own contracts, and cannot redirect an account another holder id leads.
+  `GET …/holder` also answers `delivery`, `stated_by` and `next`.
+- **„Rechnungsempfänger“** on an account at the Desk: recipient, delivery, who stated it and
+  the change ahead.
+- **No charge left behind:** preview and review name the charges that wait (`later`), and
+  `charges_end` bills them in advance. Lines read „Nachberechnet“ and „Im Voraus“, in the
+  bill and in the e-invoice's line note.
+- **„Noch nicht abgerechnet“** on an account at the Desk: what was delivered and is on no
+  bill yet, with period and net. `GET /v1/accounts/{account}/charges` answers the same as
+  `lines` with `net` and `net_de`.
+- `bill-section@1` with `basis`, the norm behind a fact or block.
+
+**Fixed**
+
+- A bill whose every amount is 0,00 €, such as a correction of a few watt hours, was refused
+  by the ledger. It is sealed and sent.
+- The keyboard focus ring has the contrast WCAG 2.2 asks for (design `72d34a593c0b`).
+
 ## 0.15.0
 
 The clerk's Desk: staff sign in as people, find an account by what a customer says and
@@ -270,11 +324,11 @@ order against its own lines.
 - **Fixed:** an engine could replace another engine's collection terms by naming its
   contract.
 - **Breaking:** a section, terms or charge under another engine's contract is refused
-  (`foreign_contract`). `sources` and `matched` are gone from the claims answer. The same reference
-  delivered by another engine is refused (`duplicate_id`) instead of being a replay. An
-  open item that is neither a bill's, a payment's nor a payout return's has the key
-  `entry/{entry}#{index}`. The schema baseline gained `charges.engine`: a 0.10 database is
-  recreated.
+  (`foreign_contract`). `sources` and `matched` are gone from the claims answer. The same
+  reference delivered by another engine is refused (`duplicate_id`) instead of being a
+  replay. An open item that is neither a bill's, a payment's nor a payout return's has the
+  key `entry/{entry}#{index}`. The schema baseline gained `charges.engine`: a 0.10 database
+  is recreated.
 
 ## 0.10.0
 
@@ -372,13 +426,13 @@ with the Kundenportal and a demo community.
 konto's facts become events other systems build on, and the shell kontod runs on is
 published for services of your own.
 
-- **Events:** every payment, sealed and delivered bill, mandate change, suspension
-  decision and lift, site binding, payout and erasure writes a CloudEvent in the
-  transaction of its fact. Each is addressed to the operator, an engine or both; an engine
-  also receives its orders (`de.konto.order.requested`) and erasures as events. Read them
-  by cursor at `GET /v1/feed` (`subscriber` token, or a producer for its engine), or have kontod push them, signed with Standard Webhooks and in
-  order, to `KONTO_SUBSCRIBERS`. `GET /v1/subscriptions` shows how far each got,
-  `GET /v1/event-types` lists every type.
+- **Events:** every payment, sealed and delivered bill, mandate change, suspension decision
+  and lift, site binding, payout and erasure writes a CloudEvent in the transaction of its
+  fact. Each is addressed to the operator, an engine or both; an engine also receives its
+  orders (`de.konto.order.requested`) and erasures as events. Read them by cursor at `GET
+  /v1/feed` (`subscriber` token, or a producer for its engine), or have kontod push them,
+  signed with Standard Webhooks and in order, to `KONTO_SUBSCRIBERS`. `GET
+  /v1/subscriptions` shows how far each got, `GET /v1/event-types` lists every type.
 - **Operations:** `/livez`, `/readyz` and the new `/metrics` (OpenMetrics) answer on their
   own listener, `KONTO_OPS_BIND` (default `127.0.0.1:9090`); SIGTERM shuts down gracefully.
   Every variable can come from a file as `KONTO_<NAME>_FILE`.
@@ -534,4 +588,5 @@ A preview, not for production billing.
 - **The Kundenportal**: React and Tailwind on mako's design tokens, with „Rechnung
   nachrechnen“ running konto's own code as WebAssembly.
 
-Known limits are listed in the [security guide](https://hupe1980.github.io/konto/docs/security/#known-limits).
+Known limits are listed in the [security
+guide](https://hupe1980.github.io/konto/docs/security/#known-limits).

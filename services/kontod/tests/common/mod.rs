@@ -170,17 +170,26 @@ fn day_before(date: &str) -> String {
 }
 
 /// The household charges as their producers would deliver them: `rated-charge@1`. The
-/// January correction corrects December's energy line, so that line comes along: it is the
-/// same document December's delivery carries, and stays open until December is billed.
+/// January correction corrects an energy line begun in December, so that line comes along;
+/// its service runs all year, so it waits while January is billed.
 pub fn rated() -> Value {
-    let december = december_charges();
-    let corrected = december
+    let mut corrected = december_energy();
+    corrected["service_period"]["to"] = json!(day_before("2028-01-01"));
+    household_with(corrected)
+}
+
+/// December's energy line, as December's delivery carries it.
+fn december_energy() -> Value {
+    december_charges()
         .as_array()
         .unwrap()
         .iter()
         .find(|c| c["client_reference"] == "strom-2026-12-arbeit")
         .unwrap()
-        .clone();
+        .clone()
+}
+
+fn household_with(corrected: Value) -> Value {
     let mut all = vec![corrected];
     all.extend(january_charges().as_array().unwrap().iter().cloned());
     json!(all)
@@ -249,6 +258,11 @@ pub fn sections() -> Value {
                     .find(|c| c["section"] == s["key"])
                     .map(|c| c["contract"].clone())
                     .unwrap();
+                // Every text names its norm, as an engine may.
+                let mut blocks = s["blocks"].clone();
+                for block in blocks.as_array_mut().into_iter().flatten() {
+                    block["basis"] = json!("§ 40 EnWG");
+                }
                 json!({
                     "profile": "bill-section@1",
                     "key": s["key"],
@@ -257,7 +271,7 @@ pub fn sections() -> Value {
                     "ordinal": s["ordinal"],
                     "title": s["title"],
                     "legal_basis": ["§ 40 EnWG"],
-                    "blocks": s["blocks"],
+                    "blocks": blocks,
                 })
             })
             .collect::<Vec<_>>()
@@ -709,18 +723,48 @@ pub async fn paper_mandate(app: &Router) {
     assert_eq!(status, StatusCode::OK, "{value}");
 }
 
-/// The account holder of the household, as the clerk records it.
+/// `holder` of `contracts` as the engine that signed them states it: `account-holder@1`, bills
+/// by e-mail when the buyer has an address for them. The street is the first address line.
+pub fn stated(holder: &str, contracts: &[&str], buyer: &Value, valid_from: &str) -> Value {
+    let (producer, id) = holder.split_once(":holder/").unwrap();
+    let address = &buyer["address"];
+    let mut doc = json!({
+        "profile": "account-holder@1",
+        "client_reference": format!("holder-{id}-{valid_from}"),
+        "producer": producer,
+        "holder": holder,
+        "party": { "kind": "organization", "name": buyer["name"] },
+        "contracts": contracts,
+        "postal_address": {
+            "street": address["lines"][0],
+            "postal_code": address["post_code"],
+            "city": address["city"],
+            "country": address["country"],
+        },
+        "delivery": { "channel": "post" },
+        "language": "de",
+        "valid_from": valid_from,
+    });
+    if let Some(vat_id) = buyer.get("vat_id") {
+        doc["party"]["vat_id"] = vat_id.clone();
+    }
+    if let Some(email) = buyer.get("electronic_address") {
+        doc["contact"] = json!({ "email": email });
+        doc["delivery"] = json!({ "channel": "email" });
+    }
+    doc
+}
+
+/// The household's holder as mako states it, and the paper mandate the clerk records.
 pub async fn holder(app: &Router) {
-    let (status, value, _) = call(
-        app,
-        "PUT",
-        &format!("/v1/accounts/{ACCOUNT}/holder"),
-        Some(TOKEN_A),
-        Some(&holder_body()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{value}");
-    email_delivery(app).await;
+    let doc = stated(
+        "mako:holder/H-4711",
+        &["mako:vertrag/V-77"],
+        &request()["buyer"],
+        "2026-12-01",
+    );
+    let path = format!("/v1/accounts/{ACCOUNT}/holder");
+    as_(app, TOKEN_P, "POST", &path, Some(&doc)).await;
     paper_mandate(app).await;
 }
 
@@ -743,8 +787,13 @@ pub async fn prepared_review(app: &Router) -> Value {
 }
 
 async fn deliver_household(app: &Router) {
-    let (received, replayed) = deliver_rated(app, ACCOUNT, &rated()).await;
-    // December's energy line comes again with January when December was delivered first.
+    // December's energy line comes again with January when December was billed first.
+    let december = "/v1/bills/R-2026-000001";
+    let charges = match call(app, "GET", december, Some(TOKEN_A), None).await.0 {
+        StatusCode::OK => household_with(december_energy()),
+        _ => rated(),
+    };
+    let (received, replayed) = deliver_rated(app, ACCOUNT, &charges).await;
     assert_eq!(received + replayed, 6);
     deliver_sections(app, &sections()).await;
     for payment in request()["payments"].as_array().unwrap() {

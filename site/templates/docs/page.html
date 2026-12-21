@@ -9,7 +9,6 @@
   "description": {{ page.description | default(value=config.description) | json_encode | safe }},
   "url": "{{ page.permalink }}",
   "inLanguage": "{{ lang }}",
-  "dateModified": "{{ now() | date(format='%Y-%m-%d') }}",
   "author": { "@type": "Person", "name": "{{ config.extra.author }}" },
   "isPartOf": { "@type": "WebSite", "name": "konto", "url": "{{ config.base_url }}/" }
 }, {

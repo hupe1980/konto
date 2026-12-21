@@ -3,11 +3,11 @@
 // the customer, and invites or ends colleagues.
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { AccountView } from "./AccountView.tsx";
-import { API, messageOf, named, send } from "./api.ts";
+import { API, messageOf, named, Problem, send } from "./api.ts";
 import { Icon, type IconName } from "./design/Icon.tsx";
-import { formatDate } from "./format.ts";
+import { formatDate, lastDay } from "./format.ts";
 import { useLoad } from "./load.ts";
-import type { Company, Found, Issued, Me, StaffList, Work } from "./types.ts";
+import type { Company, Found, Holder, Inbox, Issued, Me, StaffList, Work } from "./types.ts";
 import { Badge, Button, Card, Failure, Field, Loading, Money, More, Note, Status } from "./ui.tsx";
 import { words } from "./words.ts";
 
@@ -661,7 +661,9 @@ function OpenAccount({
         </ol>
       </nav>
       <InviteCustomer creditor={creditor} account={account} />
-      <div className="print:hidden">
+      <div className="grid gap-8 print:hidden">
+        <Recipient creditor={creditor} account={account} />
+        <Unbilled creditor={creditor} account={account} />
         <AccountView
           creditor={creditor}
           account={account}
@@ -670,6 +672,136 @@ function OpenAccount({
         />
       </div>
     </div>
+  );
+}
+
+/** Who the bills go to, who said so, and the change ahead: a caller's „Ich bin umgezogen“. */
+function Recipient({ creditor, account }: { creditor: string; account: string }) {
+  const { loaded } = useLoad<Holder>(
+    named(`${API}/accounts/${encodeURIComponent(account)}/holder`, creditor),
+  );
+  const title = useId();
+  if (loaded.state === "loading") return <Loading>Rechnungsempfänger wird geladen …</Loading>;
+  const missing =
+    loaded.state === "failed" && loaded.error instanceof Problem && loaded.error.status === 404;
+  if (loaded.state === "failed" && !missing) return <Failure>{loaded.error.message}</Failure>;
+  const holder = loaded.state === "failed" ? null : loaded.data;
+  return (
+    <section aria-labelledby={title}>
+      <Card className="grid gap-3">
+        <h2 id={title} className="text-title2 font-semibold">
+          Rechnungsempfänger
+        </h2>
+        {holder === null ? (
+          <p>Noch keiner hinterlegt. Ohne Empfänger wird keine Rechnung erstellt.</p>
+        ) : (
+          <>
+            <Postal buyer={holder.buyer} />
+            <p>
+              {holder.delivery === "email" ? (
+                <>
+                  Rechnungen per E-Mail an{" "}
+                  <span className="break-all">{holder.buyer.electronic_address}</span>
+                </>
+              ) : (
+                "Rechnungen per Post"
+              )}
+            </p>
+            <p className="text-sm text-text-2">
+              {holder.stated_by ? (
+                <>
+                  Gemeldet vom Vertragssystem, gültig ab {holder.stated_by.valid_from_de} ·{" "}
+                  <span className="break-all">{holder.stated_by.holder}</span>
+                </>
+              ) : (
+                "Von Hand erfasst"
+              )}
+            </p>
+            {holder.next && (
+              <div className="grid gap-1 border-t border-separator pt-3">
+                <h3 className="font-semibold">Ab {holder.next.valid_from_de}</h3>
+                <Postal buyer={holder.next.buyer} />
+              </div>
+            )}
+          </>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function Postal({ buyer }: { buyer: Holder["buyer"] }) {
+  const { lines, post_code, city, country } = buyer.address;
+  return (
+    <address className="not-italic">
+      {[buyer.name, ...lines, `${post_code} ${city}`, ...(country === "DE" ? [] : [country])].map(
+        (line) => (
+          <span key={line} className="block">
+            {line}
+          </span>
+        ),
+      )}
+    </address>
+  );
+}
+
+/** What the engines delivered and no bill has taken yet: the answer to „Warum steht das nicht
+ * auf meiner Rechnung?“ */
+function Unbilled({ creditor, account }: { creditor: string; account: string }) {
+  const { loaded } = useLoad<Inbox>(
+    named(`${API}/accounts/${encodeURIComponent(account)}/charges`, creditor),
+  );
+  const title = useId();
+  if (loaded.state === "loading") return <Loading>Offene Positionen werden geladen …</Loading>;
+  if (loaded.state === "failed") return <Failure>{loaded.error.message}</Failure>;
+  const { lines, net } = loaded.data;
+  return (
+    <section aria-labelledby={title} data-unbilled={lines.length}>
+      <Card className="grid gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+          <h2 id={title} className="text-title2 font-semibold">
+            Noch nicht abgerechnet
+          </h2>
+          {lines.length > 0 && (
+            <p className="text-title2 font-semibold">
+              <Money value={net} /> <span className="text-base font-normal text-text-2">netto</span>
+            </p>
+          )}
+        </div>
+        {lines.length === 0 ? (
+          <p className="text-text-2">Alles, was geliefert wurde, steht auf einer Rechnung.</p>
+        ) : (
+          <>
+            <p className="text-text-2">
+              Jede Position kommt auf die erste Rechnung nach dem Ende ihres Zeitraums.
+            </p>
+            <ul className="grid">
+              {lines.map((l) => {
+                const [first, last] = [formatDate(l.start), lastDay(l.end)];
+                return (
+                  <li
+                    key={l.charge}
+                    className="grid grid-cols-[1fr_auto] gap-x-4 border-t border-separator py-3"
+                  >
+                    <span>{l.description}</span>
+                    <span className="text-right">
+                      <Money value={l.net} />
+                    </span>
+                    <span className="col-span-2 text-sm text-text-2">
+                      <span aria-hidden="true">
+                        {first}–{last}
+                      </span>
+                      <span className="sr-only">{words.period(first, last)}</span> ·{" "}
+                      <span className="break-all">{l.contract}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </Card>
+    </section>
   );
 }
 

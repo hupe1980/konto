@@ -36,12 +36,14 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 # {"received":1,"replayed":0}
 ```
 
-- **Unveränderlich per Referenz.** Eine Position wird je Gläubiger über ihre
-  `client_reference` identifiziert und gehört der Engine, die sie geliefert hat. Dasselbe
-  Dokument erneut von derselben Engine ist ein Replay, auch wenn es nach einem Timeout die
-  erste Lieferung überholt; anderer Inhalt unter derselben
-  Referenz oder dieselbe Referenz von einer anderen Engine wird abgelehnt
-  (`409 duplicate_id`).
+- **Unveränderlich per Referenz.** Eine Position wird je Gläubiger über ihre Engine und
+  ihre `client_reference` identifiziert. Dasselbe Dokument erneut ist ein Replay, auch wenn
+  es nach einem Timeout die erste Lieferung überholt; anderer Inhalt unter derselben
+  Referenz wird abgelehnt (`422 duplicate_id`).
+- **Jede Engine hat ihre eigenen Referenzen.** Zwei Engines dürfen dieselbe wählen: Beide
+  Positionen bleiben erhalten. Auf der Rechnung trägt die Kennung einer Position die Engine,
+  `mako:strom-2027-01-arbeit`; einer Engine antwortet konto immer mit der Referenz, die sie
+  gesendet hat.
 - **Eine Korrektur nennt die Position.** Eine Korrektur ist eine neue Position, die die
   ursprüngliche in `corrects` nennt, nie eine andere Korrektur: eine Position desselben
   Kontos, vorher oder in derselben Lieferung geliefert (sonst `correction_unknown`), mit
@@ -64,8 +66,9 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   (`correction_unbalanced`), und nichts aus der Lieferung wird gespeichert. Eine Position
   nimmt höchstens 100 Korrekturen (`too_large`).
 - **Gleichzeitig gilt eine.** Zwei Lieferungen, die eine Position im selben Moment
-  korrigieren, landen nicht beide: Die spätere wird abgelehnt (`409 correction_conflict`).
-  Unverändert erneut senden; konto entscheidet sie gegen den Stand, den die Position dann hat.
+  korrigieren, landen nicht beide: Die spätere wird abgelehnt (`409 correction_conflict`,
+  mit `Retry-After`). Unverändert erneut senden; konto entscheidet sie gegen den Stand, den
+  die Position dann hat.
 - **Geprüft, bevor es gespeichert wird.** Menge mal Einzelpreis muss den Nettobetrag
   ergeben. Eine Position der Kategorie `E`, `AE` oder `O` braucht ihre `tax_exemption`
   (Text, VATEX-Code oder beides), die die E-Rechnung als BT-120 und BT-121 trägt. Eine
@@ -78,6 +81,11 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 - **Die Zone reist mit.** Die Zone des Leistungszeitraums wird zur Zone des
   Rechnungszeitraums; eine Rechnung, deren Positionen in verschiedenen Zonen bewertet
   wurden, wird abgelehnt.
+- **Liefern Sie nur, was konto abrechnen soll.** Jede hier angenommene Position endet auf
+  einer Rechnung. Eine Rechnung, die ein anderes System versiegelt, wird
+  [als solche übergeben](@/docs/receivables.de.md); soll konto eine Differenz dazu abrechnen,
+  senden Sie sie als gewöhnliche Position, nicht als Korrektur, denn die Position, die sie
+  korrigieren würde, hatte konto nie.
 - **Ihre Erweiterungen bleiben Ihre.** Sparten-`extensions` im Dokument werden angenommen
   und nie gelesen.
 - **Oder als Events.** Dieselben Dokumente können als
@@ -105,6 +113,10 @@ Abschnitt, mit dem sie versiegelt wurde, und vermerkt den Digest des Dokuments. 
 ist eine Präferenz: Bei Gleichstand entscheidet der Schlüssel, und ein Abschnitt ohne
 `ordinal` steht zuletzt. Zwei Verträge auf einer Rechnung brauchen zwei Schlüssel.
 
+Eine Angabe oder ein Text darf mit `basis` die Norm nennen, die sie verlangt, in höchstens
+80 Zeichen. konto prüft die Länge und nimmt sie in den Digest des Dokuments auf; der Kunde
+sieht sie nicht.
+
 ## Wer was liefern darf {#who-may-deliver-what}
 
 Eine Vertragsreferenz hat die Form `<producer>:<kind>/<id>`, und ihr Erzeuger besitzt sie.
@@ -127,10 +139,27 @@ Vertrags, aus dem sie stammt. Das `bill@1`-Dokument nennt den `producer` jedes A
 
 ## Vorschau, Review, Bestätigung {#preview-review-confirm}
 
-Eine Rechnung nimmt die offenen Positionen des Kontos, deren Leistungszeitraum im
-Rechnungszeitraum liegt, und die Korrekturen früherer Zeiträume; die Abschnitte, die sie
-nennen; und die Zahlungen mit offenem Betrag, die auf oder vor das Ende des Zeitraums
-datiert sind. Positionen eines späteren Zeitraums warten.
+Eine Rechnung nimmt jede offene Position des Kontos, deren Leistung im Rechnungszeitraum
+endet, auch verspätete und Korrekturen früherer Zeiträume; die Abschnitte, die sie nennen;
+und die Zahlungen mit offenem Betrag, die auf oder vor das Ende des Zeitraums datiert sind.
+
+**Keine Position bleibt liegen.** Eine Zeile für einen früheren Zeitraum trägt
+„Nachberechnet“ und nennt ihre eigenen Daten. Eine Position, deren Leistung später endet,
+wartet, und Vorschau und Review nennen sie, sodass niemand rätseln muss, wo sie blieb:
+
+```json
+"later": [{ "charge": "telco:glasfaser-2027-02", "contract": "telco:subscription/S-9",
+            "description": "Glasfaser 500 Mbit/s, Februar", "start": "2027-02-01",
+            "end": "2027-03-01", "net": "39.99", "net_de": "39,99 €" }]
+```
+
+Um im Voraus abzurechnen, senden Sie `charges_end`, den ersten Tag nach der letzten
+Leistung, die mitkommen soll, etwa `"charges_end":"2027-03-01"`: Positionen bis zu diesem
+Tag kommen mit und tragen „Im Voraus“. Der Rechnungszeitraum selbst bleibt, und das Review
+umfasst `charges_end`; die Bestätigung sendet also dasselbe. Endet im Zeitraum nichts, nennt
+die Ablehnung die nächste Position und das Datum, das sie mitnimmt. Was wartet, sieht eine
+Sachbearbeiterin auf der Seite des Kontos am
+[Arbeitsplatz](@/docs/desk.de.md#the-arbeitsplatz).
 
 **Nicht steuerbare Beträge kommen auf ein eigenes Dokument.** Eine Position der Kategorie
 `O`, etwa eine Mahngebühr oder Verzugszinsen, darf kein Dokument mit steuerbaren
@@ -157,9 +186,10 @@ oder eine Zahlung geändert, antwortet sie mit `409 stale_evidence`, und nichts 
 versiegelt. Bei Erfolg wird die Rechnung versiegelt und gebucht, ihre Positionen verlassen
 die Inbox und ihr Versand wird eingereiht, alles in einer Transaktion.
 
-Das Konto braucht zuerst einen Inhaber: `PUT /v1/accounts/{account}/holder` mit dem
-Käufer ([Rechnungen zustellen](@/docs/delivery.de.md)); ein Lastschriftmandat und der
-Versand per E-Mail sind optional ([Zahlung und Zustellung](@/docs/self-service.de.md)).
+Das Konto braucht zuerst einen Inhaber, gemeldet von der Engine, die den Vertrag geschlossen
+hat, oder erfasst von einem Sachbearbeiter ([Rechnungen
+zustellen](@/docs/delivery.de.md#how-a-holder-receives-bills)); ein Lastschriftmandat und
+der Versand per E-Mail sind optional ([Zahlung und Zustellung](@/docs/self-service.de.md)).
 
 ## Einen Abschnitt allein prüfen {#check-a-section-on-its-own}
 

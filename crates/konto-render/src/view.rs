@@ -5,7 +5,8 @@
 //! for its own syntax.
 
 use konto_bill::{
-    Bill, BillRequest, BillStatus, Charge, ChargeAmount, CorrectionKind, PaymentReceived, Variance,
+    Bill, BillRequest, BillStatus, Charge, ChargeAmount, CorrectionKind, PaymentReceived, Place,
+    Variance,
 };
 use konto_core::{format_date_de, format_decimal_de, format_eur, unit_label};
 use rust_decimal::Decimal;
@@ -143,10 +144,11 @@ pub struct View {
     pub legal: String,
 }
 
-/// How a correction line reads: its tag and what the reader needs beside it.
+/// How a line that is not simply this period's reads: its tag and what the reader needs beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LineLabel {
-    /// „Korrektur“, „Storno“ or „Neu berechnet“.
+    /// „Korrektur“, „Storno“ or „Neu berechnet“ for a correction; „Nachberechnet“ or „Im
+    /// Voraus“ for a service before or after the billing period.
     pub tag: &'static str,
     /// „0,318 €/kWh statt bisher 0,312 €/kWh; zu Rechnung E-2026-000004 vom 05.11.2026“.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,10 +165,25 @@ pub const fn correction_tag(kind: CorrectionKind) -> &'static str {
     }
 }
 
-/// The label of `charge` on the bill of `request`; `None` for a regular line.
+/// The tag of a regular line whose service is not within the billing period.
+#[must_use]
+pub const fn place_tag(place: Place) -> Option<&'static str> {
+    match place {
+        Place::Within => None,
+        Place::Earlier => Some("Nachberechnet"),
+        Place::Later => Some("Im Voraus"),
+    }
+}
+
+/// The label of `charge` on the bill of `request`; `None` for a regular line of the period.
 #[must_use]
 pub fn label(request: &BillRequest, charge: &Charge) -> Option<LineLabel> {
-    let kind = request.correction_kind(charge)?;
+    let Some(kind) = request.correction_kind(charge) else {
+        return Some(LineLabel {
+            tag: place_tag(charge.placed(request.period))?,
+            note: None,
+        });
+    };
     let mut note = Vec::new();
     match kind {
         CorrectionKind::Reversal => note.push("hebt die bisherige Berechnung auf".to_owned()),
@@ -211,7 +228,7 @@ fn price(value: Decimal, unit: &str) -> String {
     format!("{}\u{a0}€/{}", format_decimal_de(value), unit_label(unit))
 }
 
-/// Every correction line's label by charge, for a reader that draws the bill itself.
+/// Every labelled line's label by charge, for a reader that draws the bill itself.
 #[must_use]
 pub fn labels(bill: &Bill) -> std::collections::BTreeMap<String, LineLabel> {
     let r = &bill.request;

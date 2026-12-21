@@ -174,6 +174,14 @@ fn encode_request(c: &mut Canon, request: &BillRequest) {
                 .tag(u8::from(charge.reversal));
         }
     }
+    encode_charges_end(c, request);
+}
+
+/// Appended last and only when present, so every bill without it keeps its digest.
+fn encode_charges_end(c: &mut Canon, request: &BillRequest) {
+    if let Some(end) = request.charges_end {
+        c.text("charges_end").date(end);
+    }
 }
 
 fn encode_computed(c: &mut Canon, computed: &Computed) {
@@ -312,6 +320,7 @@ fn seal_request(
     if let Some(agreement) = &request.self_billing {
         agreement.encode(&mut c);
     }
+    encode_charges_end(&mut c, request);
     c.digest()
 }
 

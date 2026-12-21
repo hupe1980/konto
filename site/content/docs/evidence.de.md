@@ -4,6 +4,7 @@ description = "Verfolgen Sie eine abgerechnete Menge bis zu ihren Viertelstunden
 weight = 35
 
 [extra]
+seo_title = "Viertelstundenwerte hinter der Stromrechnung prüfen"
 topic = "The bill"
 +++
 
@@ -67,7 +68,10 @@ Liefern Sie zuerst die Position. konto lehnt dann ab und speichert nichts:
 | `evidence_invalid` | eine Lücke, ein falscher Beginn, eine andere Einheit, ein fehlerhafter Wert oder eine Summe, die nicht die abgerechnete Menge ist |
 | `evidence_missing` | eine Korrektur, deren vorige Stelle noch keinen Nachweis hat |
 
-Dasselbe Dokument noch einmal ist ein Replay. Eine Position ohne Nachweis wird wie bisher
+Die Engine nennt die Position mit der Referenz, die sie gesendet hat; beim Lesen gilt die
+Kennung der Zeile auf der Rechnung, `mako:gemeinschaft/VK-4000101/2026-10`.
+
+Dasselbe Dokument noch einmal ist ein Replay. Eine Position ohne Nachweis wird trotzdem
 abgerechnet.
 
 ## Tage mit 23 und 25 Stunden {#days-with-23-and-25-hours}
@@ -98,12 +102,12 @@ geliefert; siehe [den Positionseingang](@/docs/charge-inbox.de.md).
 
 Auf einer Zeile mit Nachweis bietet das [Kundenportal](@/docs/portal.de.md) **Herleitung**:
 die Regel, die Tage als Kalender mit der Menge jedes Tages und die Intervalle des gewählten
-Tages mit ihren Faktoren. Die Werte kommen von kontod, aber der Browser glaubt keinem
-davon: Er prüft den Digest gegen die versiegelte Rechnung, den Zeitraum und die Summe, mit
-dem Code, den kontod verwendet hat. Eine Korrektur wird gegen die Stelle davor geprüft,
-aus der versiegelten Rechnung, die sie trug. **Rechnung nachrechnen** prüft jede solche Zeile ebenfalls und
-nennt die erste, die abweicht; Werte, die sich nicht laden lassen, werden als ungeprüft
-gemeldet.
+Tages mit ihren Faktoren. Die Werte kommen von kontod, aber der Browser glaubt keinem davon:
+Er prüft den Digest gegen die versiegelte Rechnung, den Zeitraum und die Summe, mit dem
+Code, den kontod verwendet hat. Eine Korrektur wird gegen die Stelle davor geprüft, aus der
+versiegelten Rechnung, die sie trug. **Rechnung nachrechnen** prüft jede solche Zeile
+ebenfalls und nennt die erste, die abweicht; Werte, die sich nicht laden lassen, werden als
+ungeprüft gemeldet.
 
 Auf einer Gutschrift werden die Mengen so gezeigt, wie der Erzeuger sie liest: Eingespeistes
 ist positiv.

@@ -10,6 +10,7 @@ authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 
 # Without features: `no_std`, no dependencies, the catalogue alone.

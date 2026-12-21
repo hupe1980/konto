@@ -88,6 +88,36 @@ export type Work = {
   remittance?: string | null;
 };
 
+type Recipient = {
+  name: string;
+  address: { lines: string[]; post_code: string; city: string; country: string };
+  electronic_address?: string | null;
+};
+
+/** `GET /v1/accounts/{account}/holder`: who the account's bills go to. */
+export type Holder = {
+  buyer: Recipient;
+  delivery: "email" | "post";
+  /** The engine's statement in use; none when a clerk entered the holder. */
+  stated_by: { holder: string; valid_from_de: string } | null;
+  /** A statement whose day is ahead. */
+  next: { valid_from_de: string; buyer: Recipient } | null;
+};
+
+/** `GET /v1/accounts/{account}/charges`: what was delivered and is not billed yet. */
+export type Inbox = {
+  lines: {
+    charge: string;
+    contract: string;
+    description: string;
+    start: string;
+    /** The day after the last one. */
+    end: string;
+    net: string;
+  }[];
+  net: string;
+};
+
 /** A colleague at the Desk, from `GET /v1/staff`. */
 export type Colleague = {
   grant: string;
@@ -182,11 +212,12 @@ export type BillAnswer = {
   message: string;
   /** The e-invoice the bill carries, as one sentence: „E-Rechnung nach XRechnung 3.0 …“. */
   einvoice?: { profile: string; text: string };
-  /** How each correction line reads, by charge: „Storno“, „Neu berechnet“, „Korrektur“. */
+  /** How a line that needs a word reads, by charge: „Storno“, „Neu berechnet“, „Korrektur“,
+   * „Nachberechnet“ for an earlier period, „Im Voraus“ for a later one. */
   labels?: Record<string, LineLabel>;
 };
 
-/** A correction line's tag and what the reader needs beside it. */
+/** A line's tag and what the reader needs beside it. */
 export type LineLabel = { tag: string; note?: string };
 
 /** One interval of a trace: its time on a German clock and its exact quantities. */

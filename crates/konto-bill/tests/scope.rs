@@ -103,7 +103,7 @@ fn assembly_takes_one_scope() {
         assemble(
             &r.account,
             &r.creditor,
-            r.period,
+            (r.period, None),
             r.issue_date,
             r.due_date,
             (&r.seller, &r.buyer),
@@ -204,7 +204,7 @@ proptest! {
         );
         for scope in [Scope::Taxed, Scope::OutOfScope] {
             let Ok(document) = assemble(
-                &r.account, &r.creditor, r.period, r.issue_date, r.due_date,
+                &r.account, &r.creditor, (r.period, None), r.issue_date, r.due_date,
                 (&r.seller, &r.buyer), &charges, &r.sections, &[], (scope, &[]),
             ) else { continue };
             let computed = compose(&document).unwrap();

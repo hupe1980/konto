@@ -4,6 +4,7 @@ description = "Offene Posten je Rechnung und Vertrag, Zahlungen verrechnet in de
 weight = 50
 
 [extra]
+seo_title = "Nebenbuch: offene Posten und Verrechnung nach § 366 BGB"
 topic = "Money"
 +++
 
@@ -20,7 +21,8 @@ vorausbezahlten Abschläge der Rechnung werden in derselben Buchung mit ihr verr
 
 Jede Buchungszeile trägt die Dimensionen `bill`, `contract` und `due`; der Journaleintrag trägt
 die Rechnungsnummer und ihren Digest. Jede Forderung führt daher auf eine Rechnung zurück, die
-[sich selbst belegt](@/docs/bill.de.md).
+[sich selbst belegt](@/docs/bill.de.md), oder mit Nummer und Digest auf eine
+[Rechnung aus einem anderen System](@/docs/receivables.de.md).
 
 ## Konten {#accounts}
 

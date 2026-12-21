@@ -4,6 +4,7 @@
 
 mod common;
 
+use axum::Router;
 use axum::http::StatusCode;
 use common::*;
 use serde_json::{Value, json};
@@ -170,9 +171,9 @@ async fn electricity_gas_and_fibre_on_one_bill_on(url: &str) {
 
 /// No engine names another engine's contract, or another engine as producer, by REST or by
 /// event; a producer token without an engine is the operator's and trusted as declared.
-/// mako stores `strom`. A reference is the tenant's, not the engine's: telco's own line under
-/// its reference is refused, and mako's line stays.
-async fn a_reference_is_the_tenants(app: &axum::Router, strom: &Value) {
+/// mako stores `strom`. A reference is the engine's: telco's own line under the same one is
+/// another line.
+async fn a_reference_is_the_engines(app: &axum::Router, strom: &Value) {
     as_(
         app,
         TOKEN_P,
@@ -184,13 +185,8 @@ async fn a_reference_is_the_tenants(app: &axum::Router, strom: &Value) {
     let (mut fibre, _) = of("glasfaser");
     fibre["client_reference"] = strom["client_reference"].clone();
     let body = json!({ "account": ACCOUNT, "charges": [fibre] });
-    let (status, problem, _) =
-        call(app, "POST", "/v1/charges", Some(TOKEN_TELCO), Some(&body)).await;
-    assert_eq!(
-        (status, kind(&problem)),
-        (StatusCode::CONFLICT, "duplicate_id".to_owned()),
-        "{problem}"
-    );
+    let answer = as_(app, TOKEN_TELCO, "POST", "/v1/charges", Some(&body)).await;
+    assert_eq!(answer["received"], 1, "{answer}");
 }
 
 async fn no_engine_writes_under_another_engines_contract_on(url: &str) {
@@ -274,7 +270,11 @@ async fn no_engine_writes_under_another_engines_contract_on(url: &str) {
     .await;
     assert_eq!(inbox["charges"], json!([]), "nothing stored");
     // mako's section is unchanged: the bill carries its title.
-    a_reference_is_the_tenants(&app, &strom).await;
+    a_reference_is_the_engines(&app, &strom).await;
+    assert_eq!(
+        deliver_section(TOKEN_TELCO, of("glasfaser").1).await.0,
+        StatusCode::OK
+    );
     let preview = ok(
         &app,
         "POST",
@@ -291,6 +291,142 @@ async fn no_engine_writes_under_another_engines_contract_on(url: &str) {
     own["key"] = json!("hinweis");
     own["title"] = json!("Hinweise der Stadtwerke");
     assert_eq!(deliver_section(TOKEN_FEED, own).await.0, StatusCode::OK);
+}
+
+/// mako and telco choose one reference for a metered line each: one bill carries both, each
+/// with its own evidence, and a correction and its evidence reach their engine's line only.
+async fn two_engines_choose_one_reference_on(url: &str) {
+    const REFERENCE: &str = "2026-10/0001";
+    let (app, _) = service(url).await;
+    holder(&app).await;
+    let october = common::community::october().remove(0);
+    // The month's line under each engine's contract, its evidence naming that contract.
+    let line = |contract: &str, section: &str| {
+        let mut evidence = october.evidence.clone().unwrap();
+        evidence["contract"] = json!(contract);
+        let mut charge = october.charge.clone();
+        charge["client_reference"] = json!(REFERENCE);
+        charge["source_reference"] = json!(contract);
+        charge["section"] = json!(section);
+        charge["account"] = json!(ACCOUNT);
+        charge["rating_evidence_digest"] = json!(format!(
+            "sha256:{}",
+            konto_core::jcs::digest(&evidence).unwrap()
+        ));
+        (charge, evidence)
+    };
+    let engines = [
+        (TOKEN_P, "mako", "mako:vertrag/V-77", "strom"),
+        (TOKEN_TELCO, "telco", "telco:contract/C-1", "glasfaser"),
+    ];
+    let path = format!("/v1/charges/{}/evidence", REFERENCE.replace('/', "%2F"));
+    let mut documents = Vec::new();
+    for (token, _, contract, section) in engines {
+        let (charge, evidence) = line(contract, section);
+        let body = json!({ "charges": [charge] });
+        let answer = as_(&app, token, "POST", "/v1/charges", Some(&body)).await;
+        assert_eq!(answer["received"], 1, "{answer}");
+        let mut own = of(section).1;
+        own["contract"] = json!(contract);
+        as_(
+            &app,
+            token,
+            "POST",
+            "/v1/sections",
+            Some(&json!({ "sections": [own] })),
+        )
+        .await;
+        // The other engine's document is not this line's.
+        if let Some(other) = documents.first() {
+            let (status, problem, _) = call(&app, "PUT", &path, Some(token), Some(other)).await;
+            assert_eq!(
+                (status, kind(&problem), &problem["subject"]),
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "evidence_foreign".to_owned(),
+                    &json!(REFERENCE)
+                ),
+                "refused under the engine's own reference: {problem}"
+            );
+        }
+        let answer = as_(&app, token, "PUT", &path, Some(&evidence)).await;
+        assert_eq!(
+            (&answer["charge"], &answer["replayed"]),
+            (&json!(REFERENCE), &json!(false))
+        );
+        documents.push(evidence);
+    }
+
+    let mut fewer = line("telco:contract/C-1", "glasfaser").0;
+    fewer["client_reference"] = json!("2026-10/0002");
+    fewer["corrects"] = json!(REFERENCE);
+    // One kilowatt hour less, at the line's price.
+    fewer["quantity"]["value"] = json!("-1");
+    let net = format!("-{}", fewer["unit_price"]["value"].as_str().unwrap());
+    fewer["net_amount"] =
+        json!({ "currency": "EUR", "value": net, "scale": fewer["unit_price"]["scale"] });
+    let body = json!({ "charges": [fewer] });
+    as_(&app, TOKEN_TELCO, "POST", "/v1/charges", Some(&body)).await;
+    // mako has no such line to correct under telco's second reference.
+    let mut stray = line("mako:vertrag/V-77", "strom").0;
+    stray["client_reference"] = json!("2026-10/0003");
+    stray["corrects"] = json!("2026-10/0002");
+    let body = json!({ "charges": [stray] });
+    let (_, problem, _) = call(&app, "POST", "/v1/charges", Some(TOKEN_P), Some(&body)).await;
+    assert_eq!(
+        (kind(&problem), &problem["subject"]),
+        ("correction_unknown".to_owned(), &json!("2026-10/0003"))
+    );
+
+    let engines = engines.map(|(_, engine, ..)| engine);
+    one_bill_names_both(&app, REFERENCE, &engines, &documents).await;
+}
+
+/// October's bill names each engine's line with its evidence, and `bill@1` its own reference.
+async fn one_bill_names_both(app: &Router, reference: &str, engines: &[&str], documents: &[Value]) {
+    let bills = format!("/v1/accounts/{ACCOUNT}/bills");
+    let mut bill = json!({
+        "period": { "start": "2026-10-01", "end": "2026-11-01" },
+        "issue_date": "2026-11-03", "due_date": "2026-11-17", "series": "R-2026",
+    });
+    let review = ok(app, "POST", &format!("{bills}/review"), Some(&bill)).await;
+    bill["number"] = review["number"].clone();
+    bill["review"] = review["review"].clone();
+    ok(app, "POST", &format!("{bills}/confirm"), Some(&bill)).await;
+
+    let read = ok(app, "GET", "/v1/bills/R-2026-000001", None).await;
+    let ids: Vec<&str> = read["bill"]["request"]["charges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "mako:2026-10/0001",
+            "telco:2026-10/0001",
+            "telco:2026-10/0002"
+        ]
+    );
+    assert_eq!(read["labels"]["telco:2026-10/0002"]["tag"], "Korrektur");
+    for (engine, document) in engines.iter().zip(documents) {
+        let at = format!("/v1/bills/R-2026-000001/evidence/{engine}:2026-10%2F0001");
+        assert_eq!(ok(app, "GET", &at, None).await["document"], *document);
+    }
+    // The document for other systems names each line as its engine does.
+    let document = ok(app, "GET", "/v1/bills/R-2026-000001/document", None).await;
+    for (section, count) in document["sections"].as_array().unwrap().iter().zip([1, 2]) {
+        assert_eq!(section["lines"].as_array().unwrap().len(), count);
+        assert_eq!(section["lines"][0]["charge"], reference);
+    }
+    assert_eq!(document["sections"][1]["lines"][1]["corrects"], reference);
+}
+
+#[tokio::test]
+async fn two_engines_choose_one_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    two_engines_choose_one_reference_on(&sqlite(&dir)).await;
 }
 
 #[tokio::test]
@@ -332,4 +468,6 @@ async fn the_convergent_scenarios_on_postgres() {
     electricity_gas_and_fibre_on_one_bill_on(&url).await;
     empty().await;
     no_engine_writes_under_another_engines_contract_on(&url).await;
+    empty().await;
+    two_engines_choose_one_reference_on(&url).await;
 }

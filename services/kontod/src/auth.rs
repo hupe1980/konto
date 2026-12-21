@@ -243,7 +243,9 @@ impl Caller {
     pub fn forbidden(&self) -> Problem {
         let may = match self.role {
             Role::Clerk => "alles",
-            Role::Producer => "nur Positionen, Abschnitte und die Aufträge seines Erzeugers",
+            Role::Producer => {
+                "nur Positionen, Abschnitte, Rechnungen und die Aufträge seines Erzeugers"
+            }
             Role::Courier => "nur Rechnungen zustellen",
             Role::Portal => "nur lesen",
             Role::Adapter => "nur Lieferstellen Vertragskonten zuordnen",

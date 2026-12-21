@@ -1,9 +1,10 @@
 +++
 title = "Deliver bills"
-description = "How sealing queues a bill's delivery, how a courier sends it by e-mail or post and reports back, and how consent for electronic invoices is recorded."
+description = "Who a bill goes to and how it gets there: the holder from the contract system, e-mail with consent or post, and a courier that sends and reports back."
 weight = 80
 
 [extra]
+seo_title = "Deliver bills: recipient, consent, e-mail and post"
 topic = "Run kontod"
 +++
 
@@ -13,7 +14,55 @@ mail, print or portal adapter, sends it.
 
 ## How a holder receives bills
 
-A clerk records who bills are addressed to:
+The engine that signed the customer states who bills are addressed to, with its own token:
+
+```json
+POST /v1/accounts/VK-1000123/holder
+{
+  "profile": "account-holder@1",
+  "client_reference": "holder-H-4711-2027-01-01",
+  "producer": "mako",
+  "holder": "mako:holder/H-4711",
+  "party": { "kind": "individual", "given_name": "Erika", "family_name": "Mustermann" },
+  "contracts": ["mako:vertrag/V-77"],
+  "postal_address": { "street": "Musterstraße", "house_number": "4",
+                      "postal_code": "12345", "city": "Musterstadt", "country": "DE" },
+  "contact": { "email": "erika@example.org" },
+  "delivery": { "channel": "email" },
+  "language": "de",
+  "valid_from": "2027-01-01"
+}
+# {"account":"VK-1000123","holder":"mako:holder/H-4711","use":"now","valid_from":"2027-01-01","delivery":"email"}
+```
+
+A move or a new name is a new statement with a new `client_reference` and the day it holds
+from; `use` says what konto made of it:
+
+| `use` | Meaning |
+|---|---|
+| `now` | bills sealed from today on go to this holder |
+| `later` | kept, and used from `valid_from` on |
+| `outdated` | a later statement is already in use |
+| `other_holder` | the account is led by another holder id, the one stated first; kept, not used |
+
+The first statement about an account is used at once, whatever its day, so a first bill
+always finds a recipient. The same document again is a replay; other content under its
+reference is `422 duplicate_id`. Bills go to `billing_address` where there is one, else to
+`postal_address`. konto keeps neither the phone number nor the language.
+
+konto delivers by e-mail or post, so it takes the four channels of a statement like this:
+
+| `channel` | konto |
+|---|---|
+| `email` | by e-mail; the day the statement arrived is recorded as the consent |
+| `post` | by post |
+| `portal` | by e-mail to `contact.email`, by post without one; the bill is in the portal either way |
+| `peppol` | by post; a participant id `0204:…` becomes the Leitweg-ID on the bill |
+
+Once the holder or a clerk has chosen the delivery in konto, that choice stands and later
+statements no longer change it.
+
+Without an engine that states holders, a clerk records the buyer, and may correct one:
 
 ```json
 PUT /v1/accounts/VK-1000123/holder
@@ -25,11 +74,14 @@ PUT /v1/accounts/VK-1000123/holder
 }
 ```
 
-A new holder receives bills by post; the holder or a clerk switches to e-mail with consent
-([Payment and delivery](@/docs/self-service.md)). Sending an invoice electronically needs
-the recipient's consent, unless the B2B e-invoice obligation applies [UStG § 14 Abs. 1
-Satz 5]. Energy suppliers must offer free electronic transmission and paper at least once
-a year [EnWG § 40b Abs. 1 Satz 2 Nr. 2, 3].
+A clerk's correction holds until the engine states something newer. `GET` answers the holder
+in use, its delivery, who stated it (`stated_by`) and a change ahead (`next`).
+
+A holder a clerk entered receives bills by post; the holder or a clerk switches to e-mail
+with consent ([Payment and delivery](@/docs/self-service.md)). Sending an invoice
+electronically needs the recipient's consent, unless the B2B e-invoice obligation applies
+[UStG § 14 Abs. 1 Satz 5]. Energy suppliers must offer free electronic transmission and
+paper at least once a year [EnWG § 40b Abs. 1 Satz 2 Nr. 2, 3].
 
 ## What a delivery carries
 

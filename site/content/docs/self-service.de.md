@@ -4,6 +4,7 @@ description = "Ihre Kunden erteilen im Portal das SEPA-Lastschriftmandat und wä
 weight = 87
 
 [extra]
+seo_title = "SEPA-Mandat und E-Mail-Rechnung im Portal"
 topic = "Run kontod"
 +++
 
@@ -113,5 +114,6 @@ Vorabankündigung (Pre-Notification), die eine SEPA-Lastschrift braucht. Die XRe
 trägt die Zahlungsart 59 mit Mandatsreferenz, Gläubiger-ID und belastetem Konto. Eine
 versiegelte Rechnung behält ihr Mandat, was sich später auch ändert.
 
-konto schreibt keine SEPA-Einzugsdateien (pain.008): Ihr Zahlungssystem zieht zum
-Fälligkeitsdatum der Rechnung mit dem Mandat ein, das die Rechnung nennt.
+konto zieht mit diesem Mandat in einem [Lastschriftlauf](@/docs/bank.de.md#direct-debit-runs)
+ein: Eine Sachbearbeiterin prüft und bestätigt ihn, und er schreibt eine SEPA-Einzugsdatei
+(pain.008) für die Bank.

@@ -1,9 +1,10 @@
 +++
 title = "Die Bank"
-description = "SEPA-Lastschriftläufe als pain.008, Kontoauszüge und Avise (camt.053, camt.054) den Konten zugeordnet, Rücklastschriften mit Grund und Gebühr, und die Übernahme eines anderen Nebenbuchs."
+description = "SEPA-Lastschriftläufe als pain.008, Kontoauszüge (camt.053, camt.054) den Konten zugeordnet, Rücklastschriften mit Grund und Gebühr, Übernahme offener Posten."
 weight = 62
 
 [extra]
+seo_title = "SEPA-Lastschrift und Kontoauszugsabgleich"
 topic = "Money"
 +++
 
@@ -100,7 +101,7 @@ Genau ein Kandidat bucht eine Zahlung `bank-<Umsatz>`; keiner oder mehrere lasse
 `open`, mit einer Notiz, warum. Ein Umsatz ist an der Referenz der Bank erkennbar: Ein
 camt.054 und der camt.053, der ihn wiederholt, buchen einmal, und dieselbe Datei noch einmal
 antwortet mit `replayed`. Eine andere Datei unter einer schon gelesenen Nachrichten-ID wird
-mit `409 bank_file_changed` abgelehnt. Vorgemerkte und informative Umsätze werden gezählt,
+mit `422 bank_file_changed` abgelehnt. Vorgemerkte und informative Umsätze werden gezählt,
 nicht gebucht.
 
 ### Die offenen Umsätze {#the-open-lines}

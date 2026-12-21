@@ -70,6 +70,14 @@ pub struct BillRequest {
     pub currency: String,
     /// The billing period.
     pub period: Period,
+    /// The first day after the last service billed, when charges beyond the period are billed
+    /// in advance; otherwise the period's end.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "konto_core::day_option"
+    )]
+    pub charges_end: Option<Date>,
     /// The issue date (Rechnungsdatum).
     #[serde(with = "day")]
     pub issue_date: Date,
@@ -125,6 +133,12 @@ fn euro(currency: &str) -> Result<(), Refusal> {
 }
 
 impl BillRequest {
+    /// The first day whose service this bill no longer takes.
+    #[must_use]
+    pub fn charges_until(&self) -> Date {
+        self.charges_end.unwrap_or(self.period.end())
+    }
+
     /// What `charge` does to the line it corrects, as this bill carries it: its Storno, the
     /// first correction after a Storno on this bill (the line rated anew), or a difference.
     /// `None` for a regular charge.
@@ -188,16 +202,7 @@ impl BillRequest {
                 "Die Rechnung hat keine Position.",
             ));
         }
-        if self.due_date < self.issue_date {
-            return Err(Refusal::new(
-                RefusalKind::DueBeforeIssue,
-                format!(
-                    "Die Fälligkeit {} liegt vor dem Rechnungsdatum {}.",
-                    day::format(self.due_date),
-                    day::format(self.issue_date)
-                ),
-            ));
-        }
+        self.check_dates()?;
 
         let mut keys = BTreeSet::new();
         for section in &self.sections {
@@ -267,6 +272,27 @@ impl BillRequest {
             if !paid.insert(&payment.id) {
                 return Err(duplicate("Zahlung", payment.id.as_str()));
             }
+        }
+        Ok(())
+    }
+
+    fn check_dates(&self) -> Result<(), Refusal> {
+        if self.due_date < self.issue_date {
+            return Err(Refusal::new(
+                RefusalKind::DueBeforeIssue,
+                format!(
+                    "Die Fälligkeit {} liegt vor dem Rechnungsdatum {}.",
+                    day::format(self.due_date),
+                    day::format(self.issue_date)
+                ),
+            ));
+        }
+
+        if self.charges_end.is_some_and(|end| end <= self.period.end()) {
+            return Err(Refusal::new(
+                RefusalKind::InvalidPeriod,
+                "Das Ende der abgerechneten Positionen muss nach dem Rechnungszeitraum liegen.",
+            ));
         }
         Ok(())
     }
@@ -439,11 +465,11 @@ impl BillRequest {
             .about(about()));
         }
         charge.validate()?;
-        if !charge.is_correction() && !self.period.contains(&charge.period) {
+        if !charge.billable_until(self.charges_until()) {
             return Err(Refusal::new(
                 RefusalKind::ChargeOutsidePeriod,
                 format!(
-                    "Die Position {} ({} bis {}) liegt außerhalb des Rechnungszeitraums.",
+                    "Die Position {} ({} bis {}) endet nach dem Rechnungszeitraum.",
                     charge.id,
                     day::format(charge.period.start()),
                     day::format(charge.period.end())

@@ -9,9 +9,10 @@ topic = "Reference"
 
 kontod spricht JSON über HTTP. Jede `/v1`-Route handelt für den Gläubiger des Bearer-Tokens
 oder der Sitzung des angemeldeten Kunden und lässt nur die aufgeführten Rollen zu: Die
-[Berechtigungsrichtlinie](@/docs/security.de.md#who-may-do-what) entscheidet jede Anfrage. Der maschinenlesbare Vertrag ist
-[openapi.json](https://hupe1980.github.io/konto/openapi.json), den kontod auch unter `GET /openapi.json` ausliefert; ein Test hält
-ihn und diese Seite gleich mit dem Router.
+[Berechtigungsrichtlinie](@/docs/security.de.md#who-may-do-what) entscheidet jede Anfrage.
+Der maschinenlesbare Vertrag ist
+[openapi.json](https://hupe1980.github.io/konto/openapi.json), den kontod auch unter `GET
+/openapi.json` ausliefert; ein Test hält ihn und diese Seite gleich mit dem Router.
 
 ## Routen {#routes}
 
@@ -42,8 +43,10 @@ ihn und diese Seite gleich mit dem Router.
 | `POST /v1/deliveries/{number}/failed` | clerk, courier | eine Zustellung als gescheitert melden, mit Grund |
 | `POST /v1/deliveries/{number}/requeue` | clerk | eine gescheiterte Zustellung erneut senden, auf Wunsch per Post |
 | `POST /v1/payments` | clerk | einen Zahlungseingang buchen |
-| `GET /v1/accounts/{account}/charges` | clerk | die offenen Positionen des Kontos (der Eingang): jede Position, danach ihre Korrekturen in der Reihenfolge ihrer Geschichte |
-| `GET /v1/accounts/{account}/holder` | clerk | der Rechnungsempfänger und die Gutschriftsvereinbarung, mit ihrem `ETag` |
+| `POST /v1/receivables` | producer, clerk | eine [Rechnung aus einem anderen System](@/docs/receivables.de.md) oder ihr Storno buchen, mit Nummer und Digest |
+| `GET /v1/accounts/{account}/charges` | clerk | die offenen Positionen des Kontos (der Eingang): jede Position, danach ihre Korrekturen in der Reihenfolge ihrer Geschichte; dazu als `lines` zum Lesen, das früheste Ende zuerst, mit ihrem Netto |
+| `GET /v1/accounts/{account}/holder` | clerk | der Rechnungsempfänger, seine Zustellung, wer ihn gemeldet hat, eine angekündigte Änderung und die Gutschriftsvereinbarung, mit ihrem `ETag` |
+| `POST /v1/accounts/{account}/holder` | producer (its engine) | [den Inhaber melden](@/docs/delivery.de.md#how-a-holder-receives-bills), dem die Verträge der Engine gehören, mit Anschrift und Zustellweg, ab einem Tag (`account-holder@1`) |
 | `PUT /v1/accounts/{account}/holder` | clerk | der Empfänger, an den Rechnungen gehen, und die Gutschriftsvereinbarung eines Erzeugers; E-Mail-Adresse, Kanal und Mandat bleiben |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | die Kontoansicht: offen, letzte Rechnung mit Änderung, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | der Kontoauszug |
@@ -121,10 +124,11 @@ ihn und diese Seite gleich mit dem Router.
 Nur im [Entwicklungsmodus](@/docs/demo.de.md#the-clock) liest und stellt `/api/v1/dev/clock` die
 Geschäftsuhr; diese Routen gehören nicht zum Vertrag.
 
-Ein `customer` ist eine Sitzung aus der [Kundenanmeldung](@/docs/sign-in.de.md): Sie erreicht nur die
-Konten ihrer aktuellen Freigaben, und ihre ändernden Aufrufe müssen vom Ursprung der
-Anmeldung kommen. Eine Sitzung mit Konten bei [mehreren Unternehmen](@/docs/several-creditors.de.md)
-nennt eines mit `?creditor=` auf Konto- und Rechnungsrouten.
+Ein `customer` ist eine Sitzung aus der [Kundenanmeldung](@/docs/sign-in.de.md): Sie
+erreicht nur die Konten ihrer aktuellen Freigaben, und ihre ändernden Aufrufe müssen vom
+Ursprung der Anmeldung kommen. Eine Sitzung mit Konten bei [mehreren
+Unternehmen](@/docs/several-creditors.de.md) nennt eines mit `?creditor=` auf Konto- und
+Rechnungsrouten.
 
 Eine `staff`-Sitzung gehört zu einer Kollegin oder einem Kollegen, die [an den Arbeitsplatz
 eingeladen](@/docs/desk.de.md) wurden: Sie handelt als `clerk` beim einladenden Unternehmen,
@@ -134,13 +138,14 @@ Kundensitzung.
 ## Anfragen {#requests}
 
 - Bodies sind JSON; ein unbekanntes Feld wird abgelehnt und benannt.
-- Jedes authentifizierte `POST`, `PUT` und `DELETE` nimmt einen optionalen `Idempotency-Key` (1 bis
-  255 druckbare ASCII-Zeichen). Mit derselben Anfrage erneut gesendet, liefert er die erste
-  Antwort mit `Idempotent-Replayed: true`; solange die erste läuft, `409
-  idempotency_key_in_flight`; mit einer anderen Anfrage `422 idempotency_key_reused`. Hat der
-  Body eine eigene Referenz (`client_reference`, sonst `id`), muss der Key ihr gleichen (`400
-  idempotency_key_mismatch`). Ein Key gehört zum Token oder zur Sitzung, die ihn gesendet hat, und wird
-  30 Tage gemerkt; ein Serverfehler vergisst ihn, sodass die Anfrage erneut gesendet werden kann.
+- Jedes authentifizierte `POST`, `PUT` und `DELETE` nimmt einen optionalen `Idempotency-Key`
+  (1 bis 255 druckbare ASCII-Zeichen). Mit derselben Anfrage erneut gesendet, liefert er die
+  erste Antwort mit `Idempotent-Replayed: true`; solange die erste läuft, `409
+  idempotency_key_in_flight`; mit einer anderen Anfrage `422 idempotency_key_reused`. Hat
+  der Body eine eigene Referenz (`client_reference`, sonst `id`), muss der Key ihr gleichen
+  (`400 idempotency_key_mismatch`). Ein Key gehört zum Token oder zur Sitzung, die ihn
+  gesendet hat, und wird 30 Tage gemerkt; ein Serverfehler vergisst ihn, sodass die Anfrage
+  erneut gesendet werden kann.
 - Eine Bestätigung (`…/bills/confirm`, `…/allocations/confirm`, `POST /v1/debits`, `POST
   /v1/payouts`) ist durch ihre Prüfung idempotent, mit oder ohne Key. Erneut vom selben
   Akteur gesendet, antwortet sie, was sie bestätigt hat, mit `Idempotent-Replayed: true`,
@@ -154,7 +159,8 @@ Kundensitzung.
   geändert, `412 precondition_failed`: neu lesen, prüfen, erneut senden. Ein schwacher Tag
   passt nie. Das erste `PUT` des Rechnungsempfängers geht ohne. Eine geänderte Ressource
   antwortet mit ihrem neuen Tag.
-- `429` und `503` tragen `Retry-After` [RFC 9110 § 10.2.3].
+- `429`, `503` und die beiden `409`, die von selbst vergehen, tragen `Retry-After` in
+  Sekunden [RFC 9110 § 10.2.3].
 - Geld ist ein Dezimal-String (`"27.71"`); eine JSON-Zahl für Geld wird abgelehnt.
 - Datumsangaben sind `YYYY-MM-DD`; Zeiträume sind halboffen (`end` ist der erste Tag danach).
 - Der Request-Body umfasst höchstens 16 MiB, ein Nachweisdokument 4 MiB.
@@ -181,10 +187,25 @@ auf Deutsch. [Ablehnungscodes](@/docs/refusals.de.md) listet jeden Code.
 | 401 | kein oder unbekanntes Token, ohne Body; `not_signed_in` oder `signin_failed` für einen Kunden; ein Event ohne gültige Signatur |
 | 403 | der Body nennt einen anderen Gläubiger, die Rolle darf die Route nicht nutzen, oder ein Kundenaufruf von einem anderen Ursprung |
 | 404 | eine unbekannte Rechnung oder Zustellung, eine Zahlung ohne offenen Posten oder ein Konto oder eine Rechnung außerhalb der Freigaben eines Kunden |
-| 409 | eine veraltete oder verbrauchte Prüfung, eine Nummer, die nicht die nächste ist, eine mit anderem Inhalt gelieferte Positionsreferenz, eine bereits anders gemeldete Zustellung, eine mit anderem Inhalt gesehene Event-ID, ein `Idempotency-Key`, dessen erste Anfrage noch läuft |
+| 409 | der Stand ist ein anderer, als die Anfrage annimmt: eine veraltete oder verbrauchte Prüfung, eine Nummer, die nicht die nächste ist, eine bereits anders gemeldete Zustellung, eine im selben Moment korrigierte Position, ein `Idempotency-Key`, dessen erste Anfrage noch läuft |
 | 410 | ein Feed-Cursor, der älter ist als die Events, die konto aufbewahrt; das Detail sagt, wo es weitergeht |
 | 413 | ein Body oder eine Lieferung über ihrer Grenze |
-| 422 | ein ungültiges Feld oder jede andere Ablehnung |
+| 422 | ein ungültiges Feld, eine für anderen Inhalt vergebene ID oder Nummer oder jede andere Ablehnung |
 | 503 | gespeicherte Befehle ergeben beim Replay nicht ihren aufgezeichneten Stand, oder die Kundenanmeldung ist nicht verfügbar |
 
-Das Konto oder die Rechnung eines anderen Gläubigers antwortet genau wie eines, das nicht existiert.
+Das Konto oder die Rechnung eines anderen Gläubigers antwortet genau wie eines, das nicht
+existiert.
+
+### Was eine Outbox mit einer Antwort tut {#what-an-outbox-does-with-an-answer}
+
+Ein Absender, der aus einer Outbox liefert, braucht drei Regeln und keine Liste von Codes:
+
+| Antwort | Tun |
+|---|---|
+| `2xx` | erledigt; `Idempotent-Replayed: true` sagt, dass es schon zuvor erledigt war |
+| `Retry-After`, `5xx` oder keine Antwort | dieselbe Anfrage erneut senden, nach den genannten Sekunden oder mit wachsenden Pausen |
+| jedes andere `4xx` | anhalten und `detail` einem Menschen zeigen: Dieselbe Anfrage wird wieder abgelehnt |
+
+Nur `409 correction_conflict` und `409 idempotency_key_in_flight` vergehen von selbst, und
+beide sagen das mit `Retry-After`. Eine ID oder Nummer, die schon für anderen Inhalt vergeben
+ist, ergibt `422`, denn Wiederholen hilft nicht: Geänderter Inhalt braucht eine neue ID.

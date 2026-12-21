@@ -4,6 +4,7 @@ description = "Hand konto's books to SAP, DATEV or any ERP: a numbered Übergabe
 weight = 55
 
 [extra]
+seo_title = "General ledger handover to SAP and DATEV EXTF"
 topic = "Money"
 +++
 
@@ -27,8 +28,8 @@ konto journal ──cut──▶ Übergabe 7 ──adapter──▶ SAP · any E
 
 | Part | What it is |
 |---|---|
-| `postings` | the lines to post: one per booking date, kind, debit and credit account, summed, with a German text such as „Rechnungen 05.11.2026“ |
-| `documents` | every line of a bill, Gutschrift, payment, payout or returned payout behind them, with its reference and the contract account; the drill-down |
+| `postings` | the lines to post: one per booking date, kind, debit and credit account, summed, with a German text such as „Rechnungen 05.11.2026“, or „Rechnungen aus Vorsystemen 05.11.2026“ for [invoices from elsewhere](@/docs/receivables.md) |
+| `documents` | every line of a bill, an invoice from elsewhere, Gutschrift, payment, payout or returned payout behind them, with its reference and the contract account; the drill-down |
 | `totals` | debit and credit per target account, the figures the general ledger reports back |
 | `from`, `to`, `root` | the journal positions it covers and the journal's root at the cut |
 | `mapping` | the digest of the account mapping it was cut with |

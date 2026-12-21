@@ -109,7 +109,8 @@ async fn the_month_holds_on(url: &str) {
         let mut sold = vec![Decimal::ZERO; pool.len()];
         for (n, member) in MEMBERS.iter().enumerate() {
             let read = &bills[&(member.account, key)];
-            let line = |product: &str| &read.lines[&format!("{product}/{}/{key}", member.account)];
+            let line =
+                |product: &str| &read.lines[&format!("mako:{product}/{}/{key}", member.account)];
             let expected = taken(month, n, "consumption_first");
             assert_eq!(
                 values(line("gemeinschaft")),
@@ -123,7 +124,7 @@ async fn the_month_holds_on(url: &str) {
             // What the community gave and what the supplier gave is what was used.
             let used = decimals(&month["members"][n]["consumption_first"]);
             let residual = &bills[&(member.residual, key)];
-            let grid = &residual.lines[&format!("reststrom/{}/{key}", member.residual)];
+            let grid = &residual.lines[&format!("mako:reststrom/{}/{key}", member.residual)];
             let both: Vec<Decimal> = expected
                 .iter()
                 .zip(values(grid))
@@ -132,7 +133,7 @@ async fn the_month_holds_on(url: &str) {
             assert_eq!(both, used, "{} {key}", member.name);
         }
         let plant = &bills[&(PLANT, key)];
-        let line = |product: &str| values(&plant.lines[&format!("{product}/{PLANT}/{key}")]);
+        let line = |product: &str| values(&plant.lines[&format!("mako:{product}/{PLANT}/{key}")]);
         let (shared, surplus) = (line("anteil"), line("ueberschuss"));
         for q in 0..pool.len() {
             assert_eq!(shared[q], sold[q], "{key} quarter {q}");
@@ -147,7 +148,7 @@ async fn the_month_holds_on(url: &str) {
 
     // October has its 25-hour Sunday, and the cut at six decimals left something behind.
     let october =
-        &bills[&(CORRECTED, "2026-10")].lines[&format!("gemeinschaft/{CORRECTED}/2026-10")];
+        &bills[&(CORRECTED, "2026-10")].lines[&format!("mako:gemeinschaft/{CORRECTED}/2026-10")];
     let sunday = october
         .days
         .iter()
@@ -169,7 +170,7 @@ async fn the_month_holds_on(url: &str) {
     // The correction: three quarter hours, on the member's bill and on both of the plant's
     // lines, and nothing gained or lost between them.
     let november = &bills[&(CORRECTED, "2026-11")];
-    let corrected = &november.lines[&format!("gemeinschaft/{CORRECTED}/2026-10/korrektur")];
+    let corrected = &november.lines[&format!("mako:gemeinschaft/{CORRECTED}/2026-10/korrektur")];
     assert_eq!((corrected.correction, corrected.changed), (true, FAULT.2));
     assert_eq!(corrected.days[0].label, "Mo, 12.10.2026");
     let times: Vec<&str> = corrected.days[0]
@@ -180,7 +181,7 @@ async fn the_month_holds_on(url: &str) {
     assert_eq!(times, ["12:00", "12:15", "12:30"]);
     assert_eq!(corrected.quantity, Decimal::new(-75, 2));
     let plant = &bills[&(PLANT, "2026-11")];
-    let change = |p: &str| plant.lines[&format!("{p}/{PLANT}/2026-10/korrektur")].quantity;
+    let change = |p: &str| plant.lines[&format!("mako:{p}/{PLANT}/2026-10/korrektur")].quantity;
     assert_eq!(
         (change("anteil"), change("ueberschuss")),
         (Decimal::new(-75, 2), Decimal::new(75, 2))
@@ -210,7 +211,7 @@ fn the_new_price_is_billed_once(bills: &BTreeMap<(&str, &str), Read>, inputs: &V
     );
     for (n, member) in MEMBERS.iter().enumerate() {
         let read = &bills[&(member.residual, "2026-11")];
-        let at = |suffix: &str| format!("reststrom/{}/2026-10{suffix}", member.residual);
+        let at = |suffix: &str| format!("mako:reststrom/{}/2026-10{suffix}", member.residual);
         let october = &bills[&(member.residual, "2026-10")].lines[&at("")];
         let reversal = &read.lines[&at("/storno")];
         let rerating = &read.lines[&at("/neu")];
@@ -300,7 +301,7 @@ async fn the_month_on_postgres() {
 
 /// What was stored for a charge.
 async fn stored(store: &kontod::Store, charge: &str) -> Option<String> {
-    store.evidence(A, charge).await.unwrap()
+    store.evidence(A, &format!("mako:{charge}")).await.unwrap()
 }
 
 #[tokio::test]
@@ -438,7 +439,8 @@ async fn evidence_is_read_by_who_reads_the_bill_and_goes_with_the_account() {
     let (app, store, _) = signin_service(&sqlite(&dir)).await;
     let numbers = community::months(&app).await;
     let number = |account: &str| &numbers.iter().find(|(a, _)| *a == account).unwrap().1;
-    let mine = format!("gemeinschaft/{CORRECTED}/2026-10");
+    let own = format!("gemeinschaft/{CORRECTED}/2026-10");
+    let mine = format!("mako:{own}");
     let at = format!(
         "/v1/bills/{}/evidence/{}",
         number(CORRECTED),
@@ -476,8 +478,8 @@ async fn evidence_is_read_by_who_reads_the_bill_and_goes_with_the_account() {
     }
     // Another bill's line and a line without evidence are not there.
     for charge in [
-        format!("gemeinschaft/{}/2026-10", MEMBERS[1].account),
-        format!("grundpreis/{CORRECTED}/2026-10"),
+        format!("mako:gemeinschaft/{}/2026-10", MEMBERS[1].account),
+        format!("mako:grundpreis/{CORRECTED}/2026-10"),
     ] {
         let at = format!(
             "/v1/bills/{}/evidence/{}",
@@ -506,13 +508,13 @@ async fn evidence_is_read_by_who_reads_the_bill_and_goes_with_the_account() {
         (&json!(true), &json!([]))
     );
     let document = community::october()[0].evidence.clone().unwrap();
-    let (status, _) = put(&app, TOKEN_P, &mine, &document).await;
+    let (status, _) = put(&app, TOKEN_P, &own, &document).await;
     assert_eq!(
         status,
         StatusCode::NOT_FOUND,
         "an erased account takes none again"
     );
-    assert!(stored(&store, &mine).await.is_none());
+    assert!(stored(&store, &own).await.is_none());
     // The neighbours keep theirs.
     let others = ok(&app, "GET", &format!("/v1/bills/{}", number(PLANT)), None).await;
     assert_eq!(others["evidence"].as_array().unwrap().len(), 2);

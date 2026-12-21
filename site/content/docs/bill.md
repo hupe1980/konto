@@ -4,6 +4,7 @@ description = "How konto composes and seals a bill, what its digest covers, how 
 weight = 30
 
 [extra]
+seo_title = "A utility bill that recomputes to the cent"
 topic = "The bill"
 +++
 
@@ -21,7 +22,7 @@ then:
   never edits them;
 - derives VAT once per VAT group (category and rate) and rounds every amount once;
 - subtracts payments received (Abschläge); a negative amount payable is a Guthaben;
-- refuses what it cannot bill: an unknown section, a charge outside the period, an
+- refuses what it cannot bill: an unknown section, a charge whose service ends after it, an
   exempt charge without a reason, a fee that is not subject to VAT on an invoice.
 
 Every refusal names what is wrong in German, with a stable code
@@ -32,7 +33,7 @@ Every refusal names what is wrong in German, with a stable code
 `preview` and `seal` are the same computation. A preview has no number and is not
 booked; it answers „Was kommt auf die nächste Rechnung?“. Sealing takes the next number of
 a gapless series (`R-2027-000001`, `R-2027-000002`, …) and refuses a number that is not
-the next one.
+the next one. A bill over 0,00 € is sealed and sent like any other and books nothing.
 
 In kontod, sealing is always reviewed and then confirmed, and the confirm re-assembles the
 bill: if a charge, section or payment changed after the review, the confirm is stale and

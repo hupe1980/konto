@@ -277,3 +277,43 @@ fn every_bill_names_its_einvoice() {
     assert_eq!(profile.profile, "EN 16931");
     assert_eq!(profile.specification, "urn:cen.eu:en16931:2017");
 }
+
+#[test]
+fn a_line_billed_late_or_in_advance_says_so() {
+    let mut r = household();
+    r.charges.retain(|c| !c.is_correction());
+    let line = |name: &str, start: &str, end: &str| Charge {
+        id: id(name),
+        period: konto_core::Period::new(day::parse(start).unwrap(), day::parse(end).unwrap())
+            .unwrap(),
+        ..r.charges[0].clone()
+    };
+    let (late, next) = (
+        line("late", "2026-12-01", "2027-01-01"),
+        line("next", "2027-02-01", "2027-03-01"),
+    );
+    r.charges.extend([late.clone(), next.clone()]);
+    r.charges_end = Some(next.period.end());
+    assert_eq!(label(&r, &r.charges[0]), None);
+    assert_eq!(label(&r, &late).unwrap().tag, "Nachberechnet");
+    assert_eq!(label(&r, &next).unwrap().tag, "Im Voraus");
+    let bill = sealed(&r);
+    let page = html(&bill, None);
+    assert!(page.contains("Nachberechnet") && page.contains("Im Voraus"));
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let back = read_back(&xrechnung(&bill, syntax).unwrap());
+        let notes: Vec<&str> = back
+            .lines
+            .iter()
+            .filter(|l| l.period.is_none())
+            .map(|l| l.note.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                "Strom: Nachberechnet; Leistungszeitraum 01.12.2026 bis 31.12.2026",
+                "Strom: Im Voraus; Leistungszeitraum 01.02.2027 bis 28.02.2027"
+            ]
+        );
+    }
+}

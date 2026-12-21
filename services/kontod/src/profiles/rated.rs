@@ -8,8 +8,7 @@
 
 use konto_bill::{Charge, ChargeAmount, Exemption, VatTreatment};
 use konto_core::{
-    AccountId, ChargeId, ContractRef, CreditorId, Digest, Period, Refusal, RefusalKind, SectionKey,
-    day,
+    AccountId, ContractRef, CreditorId, Digest, Period, Refusal, RefusalKind, SectionKey, day,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -116,8 +115,9 @@ fn invalid(reference: &str, message: impl Into<String>) -> Refusal {
 }
 
 impl RatedCharge {
-    /// konto's charge for this document, received for `creditor`. The account is the
-    /// document's, or else `delivered_for`; when both are given they must agree.
+    /// konto's charge for this document of `producer`, received for `creditor`. The account is
+    /// the document's, or else `delivered_for`; when both are given they must agree. Without a
+    /// `producer` (a clerk delivers) the line is that of the engine whose contract it names.
     ///
     /// # Errors
     ///
@@ -127,6 +127,7 @@ impl RatedCharge {
         &self,
         delivered_for: Option<&AccountId>,
         creditor: CreditorId,
+        producer: Option<&str>,
     ) -> Result<Rated, Refusal> {
         let reference = self.client_reference.as_str();
         if self.profile != RATED_CHARGE {
@@ -168,9 +169,11 @@ impl RatedCharge {
             .strip_prefix("sha256:")
             .and_then(Digest::from_hex)
             .ok_or_else(|| invalid(reference, "Die Bewertungs-Prüfsumme ist kein sha256-Wert."))?;
+        let producer = producer.or_else(|| super::contract_owner(&self.source_reference));
+        let line = |reference: &str| super::line_id(producer, reference);
         Ok(Rated {
             charge: Charge {
-                id: ChargeId::new(reference)?,
+                id: line(reference)?,
                 account,
                 creditor,
                 contract: ContractRef::new(self.source_reference.as_str())?,
@@ -184,7 +187,7 @@ impl RatedCharge {
                 source: self.source_reference.clone(),
                 evidence,
                 position: None,
-                corrects: self.corrects.as_deref().map(ChargeId::new).transpose()?,
+                corrects: self.corrects.as_deref().map(line).transpose()?,
                 reversal: false,
             },
             zone: self.service_period.zone.clone(),

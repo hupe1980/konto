@@ -672,9 +672,17 @@ fn party(name: &str, street: &str) -> Value {
 /// site and verified payout account, and each company's sections.
 pub async fn open(send: &impl AsyncFn(Who, &'static str, String, Value) -> Value) {
     for m in &MEMBERS {
-        for (who, account) in [(Who::Clerk, m.account), (Who::SupplierClerk, m.residual)] {
-            let body = json!({ "buyer": party(m.name, m.street) });
-            send(who, "PUT", format!("/v1/accounts/{account}/holder"), body).await;
+        for (who, account) in [
+            (Who::Producer, m.account),
+            (Who::SupplierProducer, m.residual),
+        ] {
+            let doc = super::stated(
+                &format!("mako:holder/{account}"),
+                &[&format!("mako:vertrag/{account}")],
+                &party(m.name, m.street),
+                "2026-10-01",
+            );
+            send(who, "POST", format!("/v1/accounts/{account}/holder"), doc).await;
         }
     }
     let site = json!({

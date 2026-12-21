@@ -6,6 +6,7 @@ mod common;
 
 mod erasure;
 mod golden;
+mod holder;
 mod probes;
 mod rated;
 mod section;

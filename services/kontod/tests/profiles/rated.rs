@@ -11,7 +11,11 @@ const EXAMPLE: &str = include_str!("fixtures/rated-charge@1.example.json");
 fn map(text: &str, delivered_for: Option<&str>) -> Result<Rated, konto_core::Refusal> {
     let rated: RatedCharge = serde_json::from_str(text).unwrap();
     let account = delivered_for.map(|a| AccountId::new(a).unwrap());
-    rated.to_charge(account.as_ref(), CreditorId::new("sw").unwrap())
+    rated.to_charge(
+        account.as_ref(),
+        CreditorId::new("sw").unwrap(),
+        Some("mako"),
+    )
 }
 
 #[test]

@@ -241,7 +241,8 @@ fn fits(batch: &Batch, field: u8, text: &str) -> bool {
 /// One document of a kind, as a line's text begins.
 fn kind_word(kind: &str) -> &'static str {
     match kind {
-        "bill" => "Rechnung",
+        "bill" | "receivable" => "Rechnung",
+        "cancellation" => "Storno",
         "gutschrift" => "Gutschrift",
         "statement" => "Aufstellung",
         "payment" => "Zahlungseingang",

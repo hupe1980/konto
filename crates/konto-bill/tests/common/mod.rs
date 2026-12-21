@@ -108,6 +108,7 @@ pub fn request(
         creditor: CreditorId::new("sw").unwrap(),
         currency: "EUR".into(),
         period,
+        charges_end: None,
         issue_date: period.end(),
         due_date: period.end(),
         seller: seller(),

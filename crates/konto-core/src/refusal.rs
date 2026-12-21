@@ -187,11 +187,13 @@ pub enum RefusalKind {
     ImportUnbalanced,
     /// An import of an account that already holds items, or of an import id used with other content.
     ImportConflict,
+    /// A cancellation that is not the exact opposite of an uncancelled invoice from elsewhere.
+    CancellationMismatch,
 }
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 87] = [
+    pub const ALL: [Self; 88] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -279,6 +281,7 @@ impl RefusalKind {
         Self::NotATargetDay,
         Self::ImportUnbalanced,
         Self::ImportConflict,
+        Self::CancellationMismatch,
     ];
 
     /// The stable code, as serialised.
@@ -372,6 +375,7 @@ impl RefusalKind {
             Self::NotATargetDay => "not_a_target_day",
             Self::ImportUnbalanced => "import_unbalanced",
             Self::ImportConflict => "import_conflict",
+            Self::CancellationMismatch => "cancellation_mismatch",
         }
     }
 
@@ -390,7 +394,9 @@ impl RefusalKind {
             Self::ForeignContract => {
                 "Nur zu eigenen Verträgen liefern: Vertrag und Erzeuger müssen die eigene Sparte nennen."
             }
-            Self::DuplicateId => "Die doppelte Position nur einmal übergeben.",
+            Self::DuplicateId => {
+                "Jede Kennung nur einmal vergeben; geänderter Inhalt braucht eine neue."
+            }
             Self::UnknownSection => "Den fehlenden Abschnitt vom Erzeuger mitliefern lassen.",
             Self::EmptySection => "Den Abschnitt ohne Position weglassen.",
             Self::ChargeOutsidePeriod => {
@@ -570,6 +576,9 @@ impl RefusalKind {
             }
             Self::ImportConflict => {
                 "Konten mit Buchungen nicht erneut übernehmen; für eine neue Übernahme eine neue Kennung wählen."
+            }
+            Self::CancellationMismatch => {
+                "Das Storno mit genau den umgekehrten Beträgen der stornierten Rechnung senden, je Rechnung einmal."
             }
         }
     }

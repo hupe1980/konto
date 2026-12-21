@@ -7,8 +7,9 @@ use konto_bill::{Bill, Charge, Evidence, Previous, explain};
 use konto_core::{ChargeId, Refusal, RefusalKind, jcs};
 use serde_json::{Value, json};
 
-use crate::auth::{Producer, Reader};
+use crate::auth::{Caller, Producer, Reader};
 use crate::problem::Problem;
+use crate::profiles::{line_id, to_producer};
 use crate::routes::{Body, db, sealed_bill};
 use crate::state::AppState;
 
@@ -79,17 +80,38 @@ async fn previous_of(
     Ok(before.map(|c| c.id))
 }
 
-/// `PUT /v1/charges/{charge}/evidence`: the producer's document for a charge it delivered.
+/// `PUT /v1/charges/{charge}/evidence`: the producer's document for a charge it delivered,
+/// under the producer's own reference; a clerk names konto's id of the line.
 pub(crate) async fn put(
     State(state): State<AppState>,
     Producer(caller): Producer,
-    Path(id): Path<ChargeId>,
+    Path(reference): Path<String>,
     Body(document): Body<Value>,
 ) -> Result<Json<Value>, Problem> {
+    let engine = caller.engine.as_deref();
+    let id = match engine {
+        Some(engine) => line_id(Some(engine), &reference)?,
+        None => ChargeId::new(reference.as_str())?,
+    };
+    keep(&state, &caller, (&id, &reference), document)
+        .await
+        .map_err(|problem| match problem {
+            Problem::Refused(r) => Problem::Refused(to_producer(engine, r)),
+            other => other,
+        })
+}
+
+/// Check and store `document` for the line `id`, which its sender calls `reference`.
+async fn keep(
+    state: &AppState,
+    caller: &Caller,
+    (id, reference): (&ChargeId, &str),
+    document: Value,
+) -> Result<Json<Value>, Problem> {
     let creditor = caller.creditor.as_str();
-    let (charge, _, zone) = charge_of(&state, creditor, &id)
+    let (charge, _, zone) = charge_of(state, creditor, id)
         .await?
-        .ok_or_else(|| unknown(&id))?;
+        .ok_or_else(|| unknown(id))?;
     if zone != ZONE {
         return Err(Problem::Refused(
             Refusal::new(
@@ -99,11 +121,11 @@ pub(crate) async fn put(
             .about(id.as_str()),
         ));
     }
-    let previous = match previous_of(&state, creditor, &charge).await? {
-        Some(id) => charge_of(&state, creditor, &id)
+    let previous = match previous_of(state, creditor, &charge).await? {
+        Some(id) => charge_of(state, creditor, &id)
             .await?
             .map(|(charge, _, _)| charge)
-            .zip(document_of(&state, creditor, &id).await?),
+            .zip(document_of(state, creditor, &id).await?),
         None => None,
     };
     let explanation = explain(
@@ -130,7 +152,7 @@ pub(crate) async fn put(
         ))
     })?;
     Ok(Json(json!({
-        "charge": id,
+        "charge": reference,
         "intervals": explanation.intervals,
         "changed": explanation.changed,
         "message": explanation.message,

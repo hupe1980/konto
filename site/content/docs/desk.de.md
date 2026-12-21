@@ -1,9 +1,10 @@
 +++
 title = "Der Arbeitsplatz"
-description = "Mitarbeitende melden sich mit Passkey oder dem Login des Betreibers an und arbeiten am Arbeitsplatz: Konto nach Name, Nummer, Rechnung oder Mandat finden, die Arbeitsliste erledigen, Kunden und Kollegen einladen."
+description = "Mitarbeitende melden sich persönlich an, finden ein Konto nach Name, Nummer, Rechnung oder Mandat und erledigen, was auf einen Menschen wartet."
 weight = 89
 
 [extra]
+seo_title = "Arbeitsplatz für die Sachbearbeitung: Konto und Arbeitsliste"
 topic = "Run kontod"
 +++
 
@@ -81,14 +82,18 @@ andere erfährt, dass er erledigt ist.
 
 ## Der Arbeitsplatz im Portal {#the-arbeitsplatz}
 
-Eine angemeldete Kollegin sieht statt der Konten einer Kundin den Arbeitsplatz. Oben steht
-die Suche (`/` springt hinein, ↓ und ↑ gehen durch die gefundenen Konten, Enter öffnet das
-erste). Darunter filtert eine Zahl je Art die Arbeitsliste; jeder Eintrag zeigt, wie lange
-er wartet, und wird an Ort und Stelle erledigt: Eine Zahlung wird nach einer Suche, die beim
-Zahler beginnt, und einer Bestätigung zugeordnet oder mit Grund verworfen; ein
-Auszahlungskonto wird freigegeben; eine Rechnung erneut oder per Post gesendet. Ein
-geöffnetes Konto zeigt Übersicht und Rechnung der Kundin, Zurück im Browser führt zur Liste,
-und **Kunden einladen** erzeugt den Einladungscode zum Vorlesen am Telefon oder zum Drucken.
-Die Kollegen stehen neben der Liste, mit Einladen und Beenden.
+- **Die Suche** steht oben: `/` springt hinein, ↓ und ↑ gehen durch die gefundenen Konten,
+  Enter öffnet das erste.
+- **Die Arbeitsliste** filtert eine Zahl je Art und zeigt, wie lange jeder Eintrag wartet.
+  Alles wird an Ort und Stelle erledigt: Eine Zahlung wird nach einer Suche, die beim Zahler
+  beginnt, zugeordnet oder mit Grund verworfen; ein Auszahlungskonto wird freigegeben; eine
+  Rechnung erneut oder per Post gesendet.
+- **Ein geöffnetes Konto** zeigt den **Rechnungsempfänger** (an wen und wie die Rechnungen
+  gehen, wer ihn gemeldet hat, eine angekündigte Änderung), **Noch nicht abgerechnet**
+  (gelieferte Positionen, die auf keiner Rechnung stehen) und danach Übersicht und Rechnung
+  des Kunden. Zurück im Browser führt zur Liste.
+- **Kunden einladen** erzeugt den Einladungscode zum Vorlesen am Telefon oder zum Drucken.
+- **Die Kollegen** stehen neben der Liste, mit Einladen und Beenden.
+
 Die Sandbox (`just portal`) gibt die Einladung einer Kollegin aus und legt je einen Eintrag
 jeder Art außer einer Rückgabe an.

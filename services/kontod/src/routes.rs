@@ -15,7 +15,7 @@ use konto_bill::{
 use konto_collect::{AccountCase, ClaimState, ContractCase, Letters, assess};
 use konto_core::{
     AccountId, ChargeId, Confirmation, Digest, PaymentId, Period, Refusal, RefusalKind, Review,
-    ReviewId, day, day_list,
+    ReviewId, day, day_list, format_date_de,
 };
 use konto_ledger::{Allocation, Item, Purpose, Side};
 use serde::de::DeserializeOwned;
@@ -34,7 +34,7 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 100] = [
+pub const ROUTES: [(&str, &str); 102] = [
     ("GET", "/health"),
     ("GET", "/.well-known/security.txt"),
     ("GET", "/security.txt"),
@@ -59,8 +59,10 @@ pub const ROUTES: [(&str, &str); 100] = [
     ("POST", "/v1/deliveries/{number}/failed"),
     ("POST", "/v1/deliveries/{number}/requeue"),
     ("POST", "/v1/payments"),
+    ("POST", "/v1/receivables"),
     ("GET", "/v1/accounts/{account}/charges"),
     ("GET", "/v1/accounts/{account}/holder"),
+    ("POST", "/v1/accounts/{account}/holder"),
     ("PUT", "/v1/accounts/{account}/holder"),
     ("POST", "/v1/accounts/{account}/bills/preview"),
     ("POST", "/v1/accounts/{account}/bills/review"),
@@ -813,6 +815,20 @@ pub(crate) async fn store_charges(
     account: Option<&AccountId>,
     delivered: &[RatedCharge],
 ) -> Result<(usize, usize), Problem> {
+    store_lines(state, (creditor, engine), account, delivered)
+        .await
+        .map_err(|problem| match problem {
+            Problem::Refused(r) => Problem::Refused(crate::profiles::to_producer(engine, r)),
+            other => other,
+        })
+}
+
+async fn store_lines(
+    state: &AppState,
+    (creditor, engine): (&konto_core::CreditorId, Option<&str>),
+    account: Option<&AccountId>,
+    delivered: &[RatedCharge],
+) -> Result<(usize, usize), Problem> {
     let mut charges = Vec::with_capacity(delivered.len());
     let mut zones = Vec::with_capacity(delivered.len());
     for rated in delivered {
@@ -828,7 +844,7 @@ pub(crate) async fn store_charges(
             None => None,
         };
         let Rated { charge, zone } =
-            rated.to_charge(resolved.as_ref().or(account), creditor.clone())?;
+            rated.to_charge(resolved.as_ref().or(account), creditor.clone(), engine)?;
         charge.validate()?;
         charges.push(charge);
         zones.push(zone);
@@ -1051,7 +1067,8 @@ pub(crate) async fn sections(
     Ok(Json(json!({ "stored": rows.len() })))
 }
 
-/// `GET /v1/accounts/{account}/charges`: the inbox, charges not yet billed.
+/// `GET /v1/accounts/{account}/charges`: the inbox, charges not yet billed, and the same as
+/// lines to read: the earliest end first, each with its net and all of them summed.
 pub(crate) async fn inbox(
     State(state): State<AppState>,
     Sealer(caller): Sealer,
@@ -1064,7 +1081,18 @@ pub(crate) async fn inbox(
         .map_err(|e| db(&e))?;
     let bodies: Vec<String> = rows.into_iter().map(|(body, _)| body).collect();
     let charges = parse::<Charge>(&bodies)?;
-    Ok(Json(json!({ "charges": charges })))
+    let mut lines = charges
+        .iter()
+        .map(Unbilled::of)
+        .collect::<Result<Vec<_>, _>>()?;
+    lines.sort_by(|a, b| (a.end, &a.charge).cmp(&(b.end, &b.charge)));
+    let net: rust_decimal::Decimal = lines.iter().map(|l| l.net).sum();
+    Ok(Json(json!({
+        "charges": charges,
+        "lines": lines,
+        "net": net.to_string(),
+        "net_de": konto_core::format_eur(net),
+    })))
 }
 
 fn parse<T: DeserializeOwned>(bodies: &[String]) -> Result<Vec<T>, Problem> {
@@ -1088,6 +1116,10 @@ pub(crate) struct BillPeriod {
     #[serde(default)]
     number: Option<InvoiceNumber>,
     period: Period,
+    /// The first day after the last service taken: later than the period's end to bill
+    /// charges in advance.
+    #[serde(default, with = "konto_core::day_option")]
+    charges_end: Option<Date>,
     #[serde(with = "day")]
     issue_date: Date,
     #[serde(with = "day")]
@@ -1106,12 +1138,44 @@ pub(crate) struct Waiting {
     count: usize,
 }
 
+/// A charge not billed yet, as a person reads it. In a preview or review it is one whose
+/// service ends after what the bill takes: a later bill or a later `charges_end` takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Unbilled {
+    charge: ChargeId,
+    contract: konto_core::ContractRef,
+    description: String,
+    #[serde(with = "day")]
+    start: Date,
+    #[serde(with = "day")]
+    end: Date,
+    #[serde(with = "rust_decimal::serde::str")]
+    net: rust_decimal::Decimal,
+    net_de: String,
+}
+
+impl Unbilled {
+    fn of(charge: &Charge) -> Result<Self, Refusal> {
+        let net = charge.net()?;
+        Ok(Self {
+            charge: charge.id.clone(),
+            contract: charge.contract.clone(),
+            description: charge.description.clone(),
+            start: charge.period.start(),
+            end: charge.period.end(),
+            net,
+            net_de: konto_core::format_eur(net),
+        })
+    }
+}
+
 /// What a bill is assembled from, and what waits for another document.
 struct Assembled {
     request: BillRequest,
     channel: Channel,
     context: Context,
     waiting: Option<Waiting>,
+    later: Vec<Unbilled>,
 }
 
 /// The account's bill request for a period, from the inbox, the sections and the payments
@@ -1134,9 +1198,16 @@ async fn assembled(
         let charge: Charge = serde_json::from_str(&body_json).map_err(|_| Problem::Internal)?;
         all.push((charge, zone));
     }
+    let until = body.charges_end.unwrap_or(body.period.end());
+    let mut later = all
+        .iter()
+        .filter(|(c, _)| !c.billable_until(until))
+        .map(|(c, _)| Unbilled::of(c))
+        .collect::<Result<Vec<_>, _>>()?;
+    later.sort_by(|a, b| (a.end, &a.charge).cmp(&(b.end, &b.charge)));
     let in_period = |scope: Scope| {
         all.iter()
-            .filter(move |(c, _)| c.billable_in(body.period) && Scope::of(&c.vat) == scope)
+            .filter(move |(c, _)| c.billable_until(until) && Scope::of(&c.vat) == scope)
     };
     let scope = body
         .scope
@@ -1160,8 +1231,8 @@ async fn assembled(
         .filter(|(c, _)| Scope::of(&c.vat) == scope)
         .map(|(c, _)| c.clone())
         .collect();
-    let preceding = preceding(state, creditor, &charges, body.period).await?;
-    let (sections, section_digests) = sections_for(state, creditor, &charges, body.period).await?;
+    let preceding = preceding(state, creditor, &charges, until).await?;
+    let (sections, section_digests) = sections_for(state, creditor, &charges, until).await?;
     let zone = match zones.len() {
         0 | 1 => zones.into_iter().next().unwrap_or_default(),
         _ => {
@@ -1185,7 +1256,7 @@ async fn assembled(
     let mut request = assemble(
         account,
         &caller.creditor,
-        body.period,
+        (body.period, body.charges_end),
         body.issue_date,
         body.due_date,
         (seller, &buyer),
@@ -1193,7 +1264,8 @@ async fn assembled(
         &sections,
         &payments,
         (scope, &preceding),
-    )?;
+    )
+    .map_err(|r| nothing_yet(r, &later))?;
     request.self_billing = self_billing;
     Ok(Assembled {
         request,
@@ -1203,7 +1275,34 @@ async fn assembled(
             section_digests,
         },
         waiting,
+        later,
     })
+}
+
+/// An empty bill's refusal, saying what waits and which `charges_end` takes it.
+fn nothing_yet(refusal: Refusal, later: &[Unbilled]) -> Refusal {
+    let Some(next) = later
+        .first()
+        .filter(|_| refusal.kind == RefusalKind::EmptySection)
+    else {
+        return refusal;
+    };
+    let waiting = match later.len() {
+        1 => "Eine Position endet später".to_owned(),
+        n => format!("{n} Positionen enden später"),
+    };
+    let last = next.end.previous_day().unwrap_or(next.end);
+    Refusal::new(
+        refusal.kind,
+        format!(
+            "{} {waiting}, die nächste ({}) am {}: mit charges_end {} wird sie im Voraus abgerechnet.",
+            refusal.message,
+            next.charge,
+            format_date_de(last),
+            day::format(next.end)
+        ),
+    )
+    .about(next.charge.as_str())
 }
 
 /// The account's payments with an open amount. What an earlier bill left of an instalment comes
@@ -1306,11 +1405,8 @@ async fn buyer_of(
     creditor: &str,
     account: &AccountId,
 ) -> Result<(Buyer, Channel), Problem> {
-    let (holder, channel) = state
-        .store
-        .holder(creditor, account.as_str())
-        .await
-        .map_err(|e| db(&e))?
+    let (holder, channel) = crate::holders::current(state, creditor, account)
+        .await?
         .ok_or_else(|| {
             Problem::Refused(Refusal::new(
                 RefusalKind::HolderMissing,
@@ -1330,19 +1426,19 @@ async fn buyer_of(
     Ok((buyer, channel))
 }
 
-/// The earlier bills that the period's corrections correct, each once, in the order first
+/// The earlier bills that the corrections taken until `until` correct, each once, in the order first
 /// named, with their issue dates and the corrected charges of each (EN 16931 BG-3). A
 /// correction whose charge is still open is billed with it and names no bill.
 async fn preceding(
     state: &AppState,
     creditor: &str,
     charges: &[Charge],
-    period: Period,
+    until: Date,
 ) -> Result<Vec<PrecedingInvoice>, Problem> {
     let mut out: Vec<PrecedingInvoice> = Vec::new();
     for corrects in charges
         .iter()
-        .filter(|c| c.billable_in(period))
+        .filter(|c| c.billable_until(until))
         .filter_map(|c| c.corrects.as_ref())
     {
         let Some((_, _, Some(number))) = state
@@ -1377,17 +1473,17 @@ async fn preceding(
     Ok(out)
 }
 
-/// The sections the charges of the period name, each from the contract its charges came
+/// The sections the charges taken until `until` name, each from the contract its charges came
 /// from, with their `bill-section@1` digests by key. One key from two contracts is refused:
 /// the producer gives each contract's section its own key.
 async fn sections_for(
     state: &AppState,
     creditor: &str,
     charges: &[Charge],
-    period: Period,
+    until: Date,
 ) -> Result<(Vec<Section>, BTreeMap<String, String>), Problem> {
     let mut wanted: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for charge in charges.iter().filter(|c| c.billable_in(period)) {
+    for charge in charges.iter().filter(|c| c.billable_until(until)) {
         wanted
             .entry(charge.section.as_str())
             .or_default()
@@ -1445,7 +1541,7 @@ pub(crate) async fn account_preview(
     let tenant = tenant.lock().await;
     let a = assembled(&state, &caller, &tenant, &account, &body).await?;
     Ok(Json(
-        json!({ "bill": preview(&a.request)?, "waiting": a.waiting }),
+        json!({ "bill": preview(&a.request)?, "waiting": a.waiting, "later": a.later }),
     ))
 }
 
@@ -1460,7 +1556,10 @@ pub(crate) async fn account_review(
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
     let Assembled {
-        request, waiting, ..
+        request,
+        waiting,
+        later,
+        ..
     } = assembled(&state, &caller, &tenant, &account, &body).await?;
     let last = state
         .store
@@ -1490,7 +1589,7 @@ pub(crate) async fn account_review(
         previous.as_ref(),
     )?;
     Ok(Json(
-        json!({ "number": number, "review": review, "bill": bill, "waiting": waiting }),
+        json!({ "number": number, "review": review, "bill": bill, "waiting": waiting, "later": later }),
     ))
 }
 
@@ -1614,16 +1713,6 @@ pub(crate) enum Channel {
     },
 }
 
-/// The body of `PUT /v1/accounts/{account}/holder`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Holder {
-    buyer: Buyer,
-    /// A generator's agreement that the creditor self-bills its supply (Gutschrift).
-    #[serde(default)]
-    self_billing: Option<Agreement>,
-}
-
 /// A holder's self-billing agreement [UStG § 14 Abs. 2 Satz 5], kept with the holder; the
 /// payee IBAN joins it at sealing from the verified payout account.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1649,117 +1738,6 @@ impl Agreement {
             payee_iban,
         }
     }
-}
-
-/// `PUT /v1/accounts/{account}/holder`: who the account's bills are addressed to. The
-/// delivery channel and its e-mail address stay (by post for a new holder) and change through
-/// `…/delivery`; the mandate through `…/payment`. Bills already sealed keep the holder they were sealed with.
-pub(crate) async fn holder(
-    State(state): State<AppState>,
-    Ledger(caller): Ledger,
-    Path(account): Path<AccountId>,
-    headers: axum::http::HeaderMap,
-    Body(holder): Body<Holder>,
-) -> Result<Response, Problem> {
-    holder.buyer.validate()?;
-    let tenant = state.tenant(&caller.creditor).await?;
-    let _unchanged = tenant.lock().await;
-    let current = holder_view(&state, &caller, &account).await?;
-    crate::conditional::check(
-        &headers,
-        current.as_ref().map(crate::conditional::etag).as_deref(),
-    )?;
-    let agreement = match &holder.self_billing {
-        Some(a) => {
-            // The payee IBAN joins at sealing; any placeholder lets the rest be checked now.
-            a.clone().with_payee("-".into()).validate()?;
-            Some(serde_json::to_string(a).map_err(|_| Problem::Internal)?)
-        }
-        None => None,
-    };
-    if holder.buyer.mandate.is_some() || holder.buyer.iban.is_some() {
-        return Err(Problem::Refused(Refusal::new(
-            RefusalKind::InvalidText,
-            format!(
-                "Das Lastschriftmandat wird mit PUT /v1/accounts/{account}/payment erteilt, nicht mit dem Rechnungsempfänger."
-            ),
-        )));
-    }
-    if holder.buyer.electronic_address.is_some() {
-        return Err(Problem::Refused(Refusal::new(
-            RefusalKind::InvalidText,
-            format!(
-                "Die E-Mail-Adresse für Rechnungen wird mit PUT /v1/accounts/{account}/delivery gewählt, nicht mit dem Rechnungsempfänger."
-            ),
-        )));
-    }
-    // The address bills are e-mailed to belongs to the delivery choice and stays with it.
-    let mut buyer = holder.buyer;
-    if let Some((stored, _)) = state
-        .store
-        .holder(caller.creditor.as_str(), account.as_str())
-        .await
-        .map_err(|e| db(&e))?
-    {
-        let stored: Buyer = serde_json::from_str(&stored).map_err(|_| Problem::Internal)?;
-        buyer.electronic_address = stored.electronic_address;
-    }
-    let body = serde_json::to_string(&buyer).map_err(|_| Problem::Internal)?;
-    let at = state.now().unix_timestamp();
-    state
-        .store
-        .put_holder(
-            caller.creditor.as_str(),
-            account.as_str(),
-            (&body, agreement.as_deref()),
-            (&caller.actor, at),
-        )
-        .await
-        .map_err(|e| db(&e))?;
-    let stored = holder_view(&state, &caller, &account)
-        .await?
-        .ok_or(Problem::Internal)?;
-    Ok(crate::conditional::tagged(stored))
-}
-
-/// The account's holder and self-billing agreement as stored, or `None` before the first.
-async fn holder_view(
-    state: &AppState,
-    caller: &Caller,
-    account: &AccountId,
-) -> Result<Option<Value>, Problem> {
-    let creditor = caller.creditor.as_str();
-    let Some((buyer, _)) = state
-        .store
-        .holder(creditor, account.as_str())
-        .await
-        .map_err(|e| db(&e))?
-    else {
-        return Ok(None);
-    };
-    let agreement = state
-        .store
-        .self_billing(creditor, account.as_str())
-        .await
-        .map_err(|e| db(&e))?;
-    let parse = |text: &str| serde_json::from_str::<Value>(text).map_err(|_| Problem::Internal);
-    Ok(Some(json!({
-        "account": account,
-        "buyer": parse(&buyer)?,
-        "self_billing": agreement.as_deref().map(parse).transpose()?,
-    })))
-}
-
-/// `GET /v1/accounts/{account}/holder`: who the bills are addressed to, with its `ETag`.
-pub(crate) async fn holder_read(
-    State(state): State<AppState>,
-    Ledger(caller): Ledger,
-    Path(account): Path<AccountId>,
-) -> Result<Response, Problem> {
-    holder_view(&state, &caller, &account)
-        .await?
-        .map(crate::conditional::tagged)
-        .ok_or_else(|| Problem::NotFound(format!("Rechnungsempfänger von {account}")))
 }
 
 /// The buyer's postal address, one line each.

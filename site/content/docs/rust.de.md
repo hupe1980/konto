@@ -1,6 +1,6 @@
 +++
 title = "Die Rust-Crates nutzen"
-description = "Besiegeln, nachrechnen und rendern Sie Rechnungen, führen Sie Bücher und bewerten Sie Mahnungen in Rust, mit reinen Crates ohne I/O, Uhr und Fließkomma."
+description = "Versiegeln, prüfen und rendern Sie Rechnungen, führen Sie Bücher und bewerten Sie Mahnungen in Rust, mit reinen Crates ohne I/O, Uhr und Fließkomma."
 weight = 100
 
 [extra]
@@ -8,19 +8,19 @@ topic = "Embed and integrate"
 +++
 
 Die Crates sind der Service ohne den Service: reine Funktionen über einfachen Werten. Sie
-lesen keine Uhr, öffnen keine Datei und keinen Socket, ziehen keinen Zufall und verwenden keine
-Fließkommazahlen. Datumsangaben, Schlüssel und Kennungen sind Argumente, sodass ein Ergebnis nur von seinen
-Eingaben abhängt.
+lesen keine Uhr, öffnen keine Datei und keinen Socket, ziehen keinen Zufall und verwenden
+keine Fließkommazahlen. Datumsangaben, Schlüssel und Kennungen sind Argumente, sodass ein
+Ergebnis nur von seinen Eingaben abhängt.
 
 ## Crates einbinden {#add-the-crates}
 
 ```toml
 [dependencies]
-konto-core = "0.13"
-konto-bill = "0.13"
-konto-render = "0.13"    # documents
-konto-ledger = "0.13"    # books
-konto-collect = "0.13"   # collections
+konto-core = "0.16"
+konto-bill = "0.16"
+konto-render = "0.16"    # documents
+konto-ledger = "0.16"    # books
+konto-collect = "0.16"   # collections
 ```
 
 Die minimal unterstützte Rust-Version ist 1.96. `konto-core`, `konto-bill` und
@@ -40,13 +40,13 @@ println!("{}", variance(&last_month, &bill)?.summary_de());   // Der Rechnungsbe
 ```
 
 `explain_line(&bill, &charge, &evidence)` verfolgt eine Zeile bis zu ihren Messintervallen
-([Nachweis](@/docs/evidence.de.md)), und `bill.as_read()` gibt einer Gutschrift die Vorzeichen, die ihr
-Leser erwartet.
+([Nachweis](@/docs/evidence.de.md)), und `bill.as_read()` gibt einer Gutschrift die
+Vorzeichen, die ihr Leser erwartet.
 
 `seal` lehnt eine Nummer ab, die in ihrer Reihe nicht auf `previous` folgt. Um das Besiegeln
-hinter Prüfen-dann-Bestätigen zu stellen, verwenden Sie `review_seal` und `confirm_seal` mit einem `ReviewKey`;
-`assemble` baut die Anfrage aus gehaltenen Positionen, Abschnitten und offenen Zahlungen, wie kontod
-es tut.
+hinter Prüfen-dann-Bestätigen zu stellen, verwenden Sie `review_seal` und `confirm_seal` mit
+einem `ReviewKey`; `assemble` baut die Anfrage aus gehaltenen Positionen, Abschnitten und
+offenen Zahlungen, wie kontod es tut.
 
 ## Rendern {#render-it}
 

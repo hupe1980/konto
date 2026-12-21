@@ -4,6 +4,7 @@ description = "Configure and run the kontod service: database, review key, token
 weight = 70
 
 [extra]
+seo_title = "Run kontod: configuration, tokens and roles"
 topic = "Run kontod"
 +++
 
@@ -89,7 +90,7 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 | Role | May |
 |---|---|
 | `clerk` (default) | everything for its creditor; verifying a payout account takes a second clerk |
-| `producer` | deliver charges with their [evidence](@/docs/evidence.md) and sections, preview an explicit bill request, pull its engine's orders and the claims behind them, read its sites' bindings and its engine's [events](@/docs/subscribe.md) |
+| `producer` | deliver charges with their [evidence](@/docs/evidence.md) and sections, state the [holder](@/docs/delivery.md#how-a-holder-receives-bills) of its contracts, preview an explicit bill request, pull its engine's orders and the claims behind them, read its sites' bindings and its engine's [events](@/docs/subscribe.md) |
 | `courier` | list deliveries, fetch a bill's PDF and XRechnung, report sent or failed |
 | `portal` | read the overview, statement, items and a bill's JSON, evidence, HTML, PDF and XRechnung |
 | `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |
@@ -150,21 +151,22 @@ Back up the database before you start a new kontod.
 ## Erasure
 
 `POST /v1/accounts/{account}/erasure` with `{"basis":"request","client_reference":"…"}`
-erases an account's personal data that no law requires konto to keep: the holder and the
-delivery choice, mandates, the change log, unbilled charges, the
+erases an account's personal data that no law requires konto to keep: the holder, what
+engines stated about it and the delivery choice, mandates, the change log, unbilled charges, the
 [evidence](@/docs/evidence.md) of every charge, invitations and grants, and
 the sign-in of every person left without a grant. The sealed bills, their deliveries,
-the payments and the books stay. Treating an issued invoice as a Buchungsbeleg, bills are
+the numbers and amounts of [invoices from elsewhere](@/docs/receivables.md), the payments and
+the books stay. Treating an issued invoice as a Buchungsbeleg, bills are
 kept eight years [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 4] [HGB § 257 Abs. 4 Satz 1, Abs. 1
 Nr. 4] and the books ten [AO § 147 Abs. 3 Satz 1, Abs. 1 Nr. 1] [HGB § 257 Abs. 4 Satz 1,
 Abs. 1 Nr. 1], counted from the end of the year of the last bill or booking [AO § 147
 Abs. 4] [HGB § 257 Abs. 5].
 
-The answer is the `erasure@1` document, and konto emits it as `de.konto.account.erased`
-to the operator and to every engine that held a site of the account: it names every
-engine contract the account had, what konto keeps and until when, and with
-`KONTO_PUBLIC_URL` where to confirm. Engines confirm with `POST /v1/erasures/{id}/confirmations`; a clerk
-reads them at `GET /v1/erasures/{id}`.
+The answer is the `erasure@1` document, and konto emits it as `de.konto.account.erased` to
+the operator and to every engine that held a site of the account or stated its holder: it
+names every engine contract the account had, what konto keeps and until when, and with
+`KONTO_PUBLIC_URL` where to confirm. Engines confirm with `POST
+/v1/erasures/{id}/confirmations`; a clerk reads them at `GET /v1/erasures/{id}`.
 
 ## One clock, for the customer's own actions
 

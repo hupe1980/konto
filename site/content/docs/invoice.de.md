@@ -4,6 +4,7 @@ description = "Rechnung nach § 14 UStG: XRechnung 3.0 oder EN 16931 in CII und 
 weight = 40
 
 [extra]
+seo_title = "XRechnung, ZUGFeRD und barrierefreies PDF"
 topic = "The bill"
 +++
 
@@ -26,7 +27,9 @@ konto lehnt eine Rechnung ohne diese Angaben ab.
 
 - **Der Verkäufer** stammt ausschließlich aus `KONTO_CREDITORS`
   ([kontod betreiben](@/docs/kontod.de.md#the-invoicing-profile)).
-- **Der Käufer** ist der Inhaber des Kontos, erfasst von einem Sachbearbeiter. Eine
+- **Der Käufer** ist der Inhaber des Kontos,
+  [gemeldet von der Engine](@/docs/delivery.de.md#how-a-holder-receives-bills), die den
+  Vertrag geschlossen hat, oder erfasst von einem Sachbearbeiter. Eine
   versiegelte Rechnung behält den Inhaber, mit dem sie versiegelt wurde; eine spätere
   Adressänderung betrifft nur spätere Rechnungen.
 
@@ -94,10 +97,10 @@ des Käufers. Der Download heißt `R-2027-000001-xrechnung.xml` oder
 | Artikelnummer des Verkäufers (BT-155) | das Produkt des Erzeugers |
 | Positionsbemerkung (BT-127) | die Sparte, die Art der Korrektur und die korrigierte Rechnung sowie der Leistungszeitraum einer Position außerhalb des Rechnungszeitraums; höchstens 512 Zeichen |
 
-Jede Position sagt daher ohne das PDF daneben, was sie abrechnet: „Strom aus dem Netz: Neu berechnet zu
-Rechnung N-2026-000001 vom 05.11.2026; Leistungszeitraum 01.10.2026 bis 31.10.2026“. Ein
-Positionszeitraum muss im Rechnungszeitraum liegen (`PEPPOL-EN16931-R110`, `R111`), daher
-trägt eine Korrektur eines früheren Monats ihren Zeitraum in der Bemerkung.
+Jede Position sagt daher ohne das PDF daneben, was sie abrechnet: „Strom aus dem Netz: Neu
+berechnet zu Rechnung N-2026-000001 vom 05.11.2026; Leistungszeitraum 01.10.2026 bis
+31.10.2026“. Ein Positionszeitraum muss im Rechnungszeitraum liegen (`PEPPOL-EN16931-R110`,
+`R111`), daher trägt eine Korrektur eines früheren Monats ihren Zeitraum in der Bemerkung.
 
 Jede Rechnung nennt die E-Rechnung, die sie trägt, im HTML, im PDF und in `GET
 /v1/bills/{number}` (`einvoice`): „E-Rechnung nach XRechnung 3.0 (EN 16931), als XML in CII

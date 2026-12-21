@@ -64,6 +64,14 @@ pub(crate) async fn erase(
         let charge: Charge = serde_json::from_str(text).map_err(|_| Problem::Internal)?;
         contracts.insert(charge.contract.to_string());
     }
+    let stated = state
+        .store
+        .stated_contracts(creditor, account.as_str())
+        .await
+        .map_err(|e| db(&e))?;
+    for list in &stated {
+        contracts.extend(serde_json::from_str::<Vec<String>>(list).map_err(|_| Problem::Internal)?);
+    }
     let last_bill_year = state
         .store
         .bills_of(creditor, account.as_str())

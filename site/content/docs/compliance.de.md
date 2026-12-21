@@ -4,6 +4,7 @@ description = "Welche deutschen Vorgaben konto für Rechnung, E-Rechnung, elektr
 weight = 120
 
 [extra]
+seo_title = "Rechnungsrecht und E-Rechnungspflicht in konto"
 topic = "Reference"
 +++
 

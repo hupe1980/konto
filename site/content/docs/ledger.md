@@ -4,6 +4,7 @@ description = "Open items per bill and contract, payments allocated in the statu
 weight = 50
 
 [extra]
+seo_title = "Customer sub-ledger: open items and § 366 BGB allocation"
 topic = "Money"
 +++
 
@@ -20,7 +21,8 @@ it in the same booking.
 
 Each posting carries the dimensions `bill`, `contract` and `due`; the journal entry
 carries the bill number and its digest. Every receivable therefore traces back to a bill
-that [proves itself](@/docs/bill.md).
+that [proves itself](@/docs/bill.md), or to an [invoice from elsewhere](@/docs/receivables.md)
+by its number and digest.
 
 ## Accounts
 

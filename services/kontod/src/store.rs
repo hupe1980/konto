@@ -13,8 +13,10 @@ use sqlx::{AnyPool, Row};
 mod bank;
 mod desk;
 mod handovers;
+mod holders;
 mod payouts;
 mod profiles;
+mod receivables;
 
 pub use konto_service::migrate::{Migration, OpenError};
 use konto_service::outbox::{self, Outbox, Outgoing};
@@ -23,8 +25,10 @@ pub use bank::{
     BankFile, DebitOutcome, DebitRow, DebitRunRow, ImportRow, Imported, LineRow, MandateEnd,
 };
 pub use handovers::{HandoverRow, Report};
+pub use holders::{Kept, StatementRow, Use};
 pub use payouts::{PayoutAccount, PayoutRow, RunRow};
 pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
+pub use receivables::ReceivableRow;
 
 /// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. Until konto's first
 /// production deployment the schema is this one baseline, edited in place; a database of an
@@ -33,12 +37,15 @@ pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow
 /// digest (a test keeps it so), so an older database is refused by name instead of failing on
 /// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod baseline aac072623d02",
+    name: "kontod baseline 3edaa3fb1114",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
         "CREATE TABLE series (creditor TEXT NOT NULL, series TEXT NOT NULL, last BIGINT NOT NULL, PRIMARY KEY (creditor, series))",
         "CREATE TABLE bills (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, context TEXT NOT NULL, PRIMARY KEY (creditor, number))",
+        // Invoices other systems sealed. One is cancelled at most once.
+        "CREATE TABLE receivables (creditor TEXT NOT NULL, number TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, issued TEXT NOT NULL, mandate TEXT, cancels TEXT, engine TEXT, PRIMARY KEY (creditor, number))",
+        "CREATE UNIQUE INDEX receivables_cancels ON receivables (creditor, cancels)",
         // A confirmed review with the answer it was confirmed with, written with its effect, so a
         // retry after a crash past the commit gets that answer instead of a refusal.
         "CREATE TABLE used_reviews (review_id TEXT PRIMARY KEY, creditor TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, seq BIGINT NOT NULL, outcome TEXT NOT NULL)",
@@ -51,7 +58,10 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE evidence (creditor TEXT NOT NULL, charge TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, charge))",
         "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
         "CREATE TABLE payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
-        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, folded TEXT NOT NULL, PRIMARY KEY (creditor, account))",
+        "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, folded TEXT NOT NULL, lead TEXT, since TEXT, stated BIGINT, PRIMARY KEY (creditor, account))",
+        // What engines stated about an account's holder, in the order received. `holders`
+        // names the holder id that leads (`lead`) and the statement in use (`since`, `stated`).
+        "CREATE TABLE holder_statements (creditor TEXT NOT NULL, engine TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, holder TEXT NOT NULL, valid_from TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, contracts TEXT NOT NULL, PRIMARY KEY (creditor, engine, reference), UNIQUE (creditor, account, seq))",
         "CREATE TABLE deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, number))",
         "CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
         "CREATE TABLE passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
@@ -112,18 +122,20 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 42] = [
+pub const TABLES: [&str; 44] = [
     "schema_migrations",
     "tenants",
     "commands",
     "series",
     "bills",
+    "receivables",
     "used_reviews",
     "charges",
     "evidence",
     "sections",
     "payments",
     "holders",
+    "holder_statements",
     "deliveries",
     "people",
     "passkeys",
@@ -209,6 +221,8 @@ pub struct Write {
     pub series: Option<(String, u64, u64)>,
     /// A sealed bill.
     pub bill: Option<BillRow>,
+    /// An invoice another system sealed.
+    pub receivable: Option<ReceivableRow>,
     /// The confirmed review, with the answer it is confirmed with.
     pub review: Option<UsedReview>,
     /// `(id, account, body)` of a received payment.
@@ -577,6 +591,10 @@ impl Store {
     /// # Errors
     ///
     /// [`CommitError::Conflict`] when another booking won; [`CommitError::Database`] otherwise.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one write per part of a booking, in order"
+    )]
     pub async fn commit(&self, w: &Write) -> Result<(), CommitError> {
         let db = CommitError::Database;
         let writer = self.outbox.writer().await;
@@ -624,6 +642,11 @@ impl Store {
         }
         if let Some(bill) = &w.bill {
             keep_bill(&mut tx, w, bill).await.map_err(conflict)?;
+        }
+        if let Some(receivable) = &w.receivable {
+            receivables::keep(&mut tx, w, receivable)
+                .await
+                .map_err(conflict)?;
         }
         if let Some(review) = &w.review {
             sqlx::query("INSERT INTO used_reviews (review_id, creditor, actor, action, seq, outcome) VALUES ($1, $2, $3, $4, $5, $6)")
@@ -2318,6 +2341,7 @@ impl Store {
         let account = e.account.as_str();
         for statement in [
             "DELETE FROM holders WHERE creditor = $1 AND account = $2",
+            "DELETE FROM holder_statements WHERE creditor = $1 AND account = $2",
             "DELETE FROM mandates WHERE creditor = $1 AND account = $2",
             "DELETE FROM account_changes WHERE creditor = $1 AND account = $2",
             "DELETE FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL",

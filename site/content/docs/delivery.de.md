@@ -1,9 +1,10 @@
 +++
 title = "Rechnungen zustellen"
-description = "So stellt kontod Rechnungen zu: beim Versiegeln eingereiht, von einem Kurier per E-Mail oder Post versendet, mit festgehaltener Zustimmung zur E-Rechnung."
+description = "An wen eine Rechnung geht und wie sie ankommt: der Inhaber aus dem Vertragssystem, E-Mail mit Zustimmung oder Post, und ein Kurier, der versendet und meldet."
 weight = 80
 
 [extra]
+seo_title = "Rechnungen zustellen: Empfänger, Zustimmung, Versand"
 topic = "Run kontod"
 +++
 
@@ -13,7 +14,57 @@ die sie versiegelt, und ein Kurier, Ihr Mail-, Druck- oder Portal-Adapter, verse
 
 ## Wie ein Inhaber Rechnungen erhält {#how-a-holder-receives-bills}
 
-Ein Sachbearbeiter hält fest, an wen Rechnungen adressiert werden:
+Die Engine, die den Vertrag mit dem Kunden geschlossen hat, meldet mit ihrem eigenen Token,
+an wen Rechnungen adressiert werden:
+
+```json
+POST /v1/accounts/VK-1000123/holder
+{
+  "profile": "account-holder@1",
+  "client_reference": "holder-H-4711-2027-01-01",
+  "producer": "mako",
+  "holder": "mako:holder/H-4711",
+  "party": { "kind": "individual", "given_name": "Erika", "family_name": "Mustermann" },
+  "contracts": ["mako:vertrag/V-77"],
+  "postal_address": { "street": "Musterstraße", "house_number": "4",
+                      "postal_code": "12345", "city": "Musterstadt", "country": "DE" },
+  "contact": { "email": "erika@example.org" },
+  "delivery": { "channel": "email" },
+  "language": "de",
+  "valid_from": "2027-01-01"
+}
+# {"account":"VK-1000123","holder":"mako:holder/H-4711","use":"now","valid_from":"2027-01-01","delivery":"email"}
+```
+
+Ein Umzug oder ein neuer Name ist eine neue Meldung mit neuer `client_reference` und dem Tag,
+ab dem sie gilt; `use` sagt, was konto daraus gemacht hat:
+
+| `use` | Bedeutung |
+|---|---|
+| `now` | ab heute versiegelte Rechnungen gehen an diesen Inhaber |
+| `later` | aufbewahrt und ab `valid_from` verwendet |
+| `outdated` | eine spätere Meldung ist bereits in Gebrauch |
+| `other_holder` | das Konto führt eine andere Inhaberkennung, die zuerst gemeldete; aufbewahrt, nicht verwendet |
+
+Die erste Meldung zu einem Konto gilt sofort, unabhängig von ihrem Tag, damit die erste
+Rechnung immer einen Empfänger hat. Dasselbe Dokument erneut ist ein Replay; anderer Inhalt
+unter seiner Referenz ist `422 duplicate_id`. Rechnungen gehen an die `billing_address`, wo es
+eine gibt, sonst an die `postal_address`. Telefonnummer und Sprache bewahrt konto nicht auf.
+
+konto stellt per E-Mail oder Post zu und übernimmt die vier Kanäle einer Meldung deshalb so:
+
+| `channel` | konto |
+|---|---|
+| `email` | per E-Mail; der Tag, an dem die Meldung eintraf, wird als Zustimmung festgehalten |
+| `post` | per Post |
+| `portal` | per E-Mail an `contact.email`, ohne Adresse per Post; im Portal steht die Rechnung in jedem Fall |
+| `peppol` | per Post; eine Teilnehmerkennung `0204:…` wird zur Leitweg-ID auf der Rechnung |
+
+Hat der Inhaber oder ein Sachbearbeiter die Zustellung in konto gewählt, gilt diese Wahl;
+spätere Meldungen ändern sie nicht mehr.
+
+Ohne eine Engine, die Inhaber meldet, erfasst ein Sachbearbeiter den Käufer; er kann ihn auch
+berichtigen:
 
 ```json
 PUT /v1/accounts/VK-1000123/holder
@@ -25,12 +76,17 @@ PUT /v1/accounts/VK-1000123/holder
 }
 ```
 
-Ein neuer Inhaber erhält Rechnungen per Post; der Inhaber oder ein Sachbearbeiter wechselt
-mit Zustimmung auf E-Mail ([Zahlung und Zustellung](@/docs/self-service.de.md)). Eine
-Rechnung elektronisch zu versenden erfordert die Zustimmung des Empfängers, sofern nicht
-die E-Rechnungspflicht zwischen Unternehmen greift [UStG § 14 Abs. 1 Satz 5].
-Energielieferanten müssen die elektronische Übermittlung unentgeltlich anbieten und
-mindestens einmal jährlich Papier [EnWG § 40b Abs. 1 Satz 2 Nr. 2, 3].
+Die Berichtigung gilt, bis die Engine etwas Neueres meldet. `GET` liefert den Inhaber in
+Gebrauch, seine Zustellung, wer ihn gemeldet hat (`stated_by`) und eine angekündigte Änderung
+(`next`).
+
+Ein vom Sachbearbeiter erfasster Inhaber erhält Rechnungen per Post; der Inhaber oder ein
+Sachbearbeiter wechselt mit Zustimmung auf E-Mail ([Zahlung und
+Zustellung](@/docs/self-service.de.md)). Eine Rechnung elektronisch zu versenden erfordert
+die Zustimmung des Empfängers, sofern nicht die E-Rechnungspflicht zwischen Unternehmen
+greift [UStG § 14 Abs. 1 Satz 5]. Energielieferanten müssen die elektronische Übermittlung
+unentgeltlich anbieten und mindestens einmal jährlich Papier [EnWG § 40b Abs. 1 Satz 2 Nr.
+2, 3].
 
 ## Was eine Zustellung enthält {#what-a-delivery-carries}
 

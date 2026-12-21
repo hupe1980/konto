@@ -171,11 +171,11 @@ async fn a_correction_names_the_bill_it_corrects_on(url: &str) {
         read["bill"]["request"]["preceding"],
         json!([{
             "number": { "series": "R-2026", "sequence": 1 }, "issue_date": "2027-01-04",
-            "charges": ["strom-2026-12-arbeit"],
+            "charges": ["mako:strom-2026-12-arbeit"],
         }])
     );
     let label = json!({ "tag": "Korrektur", "note": "zu Rechnung R-2026-000001 vom 04.01.2027" });
-    assert_eq!(read["labels"]["strom-2026-12-korrektur"], label);
+    assert_eq!(read["labels"]["mako:strom-2026-12-korrektur"], label);
     assert_eq!(read["einvoice"]["profile"], "XRechnung 3.0");
     let (status, html) = raw(&app, "/v1/bills/R-2027-000001/html").await;
     assert_eq!(status, StatusCode::OK);
@@ -366,7 +366,10 @@ async fn every_profile_arrives_once_through_the_signed_inbox_on(url: &str) {
     let (status, problem) = send(&app, MAKO_KEY, &[changed]).await;
     assert_eq!(
         (status, kind(&problem)),
-        (StatusCode::CONFLICT, "event_conflict".to_owned())
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "event_conflict".to_owned()
+        )
     );
 
     // What is not a signed event of a configured sender changes nothing.

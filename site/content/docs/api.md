@@ -8,10 +8,10 @@ topic = "Reference"
 +++
 
 kontod speaks JSON over HTTP. Every `/v1` route acts for the creditor of the bearer token,
-or of the signed-in customer's session, and admits only the roles listed: the
-[authorization policy](@/docs/security.md#who-may-do-what) decides every request. The machine-readable contract is
-[openapi.json](https://hupe1980.github.io/konto/openapi.json), also served by kontod at `GET /openapi.json`; a test keeps
-it, and this page, equal to the router.
+or of the signed-in customer's session, and admits only the roles listed: the [authorization
+policy](@/docs/security.md#who-may-do-what) decides every request. The machine-readable
+contract is [openapi.json](https://hupe1980.github.io/konto/openapi.json), also served by
+kontod at `GET /openapi.json`; a test keeps it, and this page, equal to the router.
 
 ## Routes
 
@@ -42,8 +42,10 @@ it, and this page, equal to the router.
 | `POST /v1/deliveries/{number}/failed` | clerk, courier | report a delivery failed, with a reason |
 | `POST /v1/deliveries/{number}/requeue` | clerk | send a failed delivery again, by post if asked |
 | `POST /v1/payments` | clerk | book a received payment |
-| `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox): each line, then its corrections in the order of its history |
-| `GET /v1/accounts/{account}/holder` | clerk | the buyer and self-billing agreement, with its `ETag` |
+| `POST /v1/receivables` | producer, clerk | book an [invoice another system sealed](@/docs/receivables.md), or its cancellation, by number and digest |
+| `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox): each line, then its corrections in the order of its history; and as `lines` to read, the earliest end first, with their net |
+| `GET /v1/accounts/{account}/holder` | clerk | the buyer, its delivery, who stated it, a change ahead and the self-billing agreement, with its `ETag` |
+| `POST /v1/accounts/{account}/holder` | producer (its engine) | [state the holder](@/docs/delivery.md#how-a-holder-receives-bills) of the engine's contracts, with an address and a delivery channel, from a day on (`account-holder@1`) |
 | `PUT /v1/accounts/{account}/holder` | clerk | the buyer bills are addressed to, and a generator's self-billing agreement; e-mail address, channel and mandate stay |
 | `GET /v1/accounts/{account}/overview` | clerk, portal, customer | the account screen: open, last bill with change, Verlauf |
 | `GET /v1/accounts/{account}/statement` | clerk, portal, customer | the Kontoauszug |
@@ -151,7 +153,8 @@ rules for changes as a customer's.
   `428 precondition_required` [RFC 6585 § 3]; when someone changed it since, `412
   precondition_failed`: read again, check, send again. A weak tag never matches. The
   holder's first `PUT` goes without one. A changed resource answers with its new tag.
-- `429` and `503` carry `Retry-After` [RFC 9110 § 10.2.3].
+- `429`, `503` and the two `409`s that pass by themselves carry `Retry-After` in seconds
+  [RFC 9110 § 10.2.3].
 - Money is a decimal string (`"27.71"`); a JSON number for money is refused.
 - Dates are `YYYY-MM-DD`; periods are half-open (`end` is the first day after).
 - The request body is at most 16 MiB, an evidence document 4 MiB.
@@ -178,10 +181,24 @@ German. [Refusal codes](@/docs/refusals.md) lists every code.
 | 401 | no or unknown token, without a body; `not_signed_in` or `signin_failed` for a customer; an event without a valid signature |
 | 403 | the body names another creditor, the role may not use the route, or a customer call from another origin |
 | 404 | an unknown bill or delivery, a payment with nothing open, or an account or bill outside a customer's grants |
-| 409 | a stale or used review, a number that is not the next one, a charge reference delivered with other content, a delivery already reported otherwise, an event id seen with other content, an `Idempotency-Key` whose first request still runs |
+| 409 | the state is another than the request assumes: a stale or used review, a number that is not the next one, a delivery already reported otherwise, a line corrected at the same moment, an `Idempotency-Key` whose first request still runs |
 | 410 | a feed cursor older than the events konto keeps; the detail says where to continue |
 | 413 | a body or a delivery above its limit |
-| 422 | an invalid field, or any other refusal |
+| 422 | an invalid field, an id or number taken by other content, or any other refusal |
 | 503 | stored commands do not replay to their recorded state, or customer sign-in is not available |
 
 Another creditor's account or bill answers exactly like one that does not exist.
+
+### What an outbox does with an answer
+
+A sender that delivers from an outbox needs three rules, and no list of codes:
+
+| Answer | Do |
+|---|---|
+| `2xx` | done; `Idempotent-Replayed: true` says it was done before |
+| `Retry-After`, `5xx`, or no answer | send the same request again, after the seconds named or with growing pauses |
+| any other `4xx` | stop and show `detail` to a person: the same request will be refused again |
+
+Only `409 correction_conflict` and `409 idempotency_key_in_flight` pass by themselves, and
+both say so with `Retry-After`. An id or number already taken by other content is `422`,
+because no repetition helps: changed content needs a new id.

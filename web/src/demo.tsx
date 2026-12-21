@@ -8,6 +8,7 @@ import type { BillAnswer } from "./types.ts";
 import { Button, Failure, Loading } from "./ui.tsx";
 import "./design/tokens.css";
 
+/** The Arbeitspreis; a bill from kontod has its engine in front, `mako:strom-…`. */
 const LINE = "strom-2027-01-arbeit";
 
 /** A decimal string plus 10.00, in cents: never a float. */
@@ -22,7 +23,7 @@ export function plusTen(net: string): string {
 export function forged(answer: BillAnswer): BillAnswer {
   const copy = structuredClone(answer);
   for (const section of copy.bill.computed.sections)
-    for (const line of section.lines) if (line.charge === LINE) line.net = plusTen(line.net);
+    for (const line of section.lines) if (line.charge.endsWith(LINE)) line.net = plusTen(line.net);
   return copy;
 }
 

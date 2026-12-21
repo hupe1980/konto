@@ -7,9 +7,10 @@ weight = 110
 topic = "Reference"
 +++
 
-Kann konto nicht tun, was verlangt wurde, lehnt es mit einem stabilen Code ab, einer deutschen Meldung,
-die benennt, was falsch ist, und einem deutschen Hinweis, was zu tun ist. Die Crates liefern eine
-`Refusal`; kontod antwortet mit einem Problem-Dokument nach RFC 9457:
+Kann konto nicht tun, was verlangt wurde, lehnt es mit einem stabilen Code ab, einer
+deutschen Meldung, die benennt, was falsch ist, und einem deutschen Hinweis, was zu tun ist.
+Die Crates liefern eine `Refusal`; kontod antwortet mit einem Problem-Dokument nach RFC
+9457:
 
 ```json
 {
@@ -21,7 +22,8 @@ die benennt, was falsch ist, und einem deutschen Hinweis, was zu tun ist. Die Cr
 ```
 
 `type` trägt den Code, `title` den Hinweis und `detail` die Meldung. Werten Sie den Code aus;
-die Texte sind für Menschen und können umformuliert werden. Ein Test hält diese Tabelle gleich mit dem Code.
+die Texte sind für Menschen und können umformuliert werden. Ein Test hält diese Tabelle
+gleich mit dem Code.
 
 | Code | Status | Wann | Hinweis |
 |---|---|---|---|
@@ -31,7 +33,8 @@ die Texte sind für Menschen und können umformuliert werden. Ein Test hält die
 | `currency_not_supported` | 422 | Nur Euro wird unterstützt. | Nur Beträge in Euro (EUR) abrechnen. |
 | `foreign_input` | 403 | Eine Position oder Zahlung gehört zu einem anderen Vertragskonto oder Gläubiger. | Die Position gehört zu einem anderen Vertragskonto oder Gläubiger; aus dieser Rechnung entfernen. |
 | `foreign_contract` | 403 | Eine Engine nennt einen Vertrag oder den Erzeuger eines Abschnitts einer anderen Engine. | Nur zu eigenen Verträgen liefern: Vertrag und Erzeuger müssen die eigene Sparte nennen. |
-| `duplicate_id` | 409 | Eine Kennung kommt doppelt vor. | Die doppelte Position nur einmal übergeben. |
+| `duplicate_id` | 422 | Eine Kennung kommt in einer Anfrage doppelt vor oder benennt schon anderen Inhalt. | Jede Kennung nur einmal vergeben; geänderter Inhalt braucht eine neue. |
+| `cancellation_mismatch` | 422 | Ein Storno ist nicht genau das Gegenteil der genannten Rechnung, ist das zweite oder nennt eine von konto erstellte Rechnung. | Das Storno mit genau den umgekehrten Beträgen der stornierten Rechnung senden, je Rechnung einmal. |
 | `unknown_section` | 422 | Eine Position nennt einen Abschnitt, der nicht geliefert wurde. | Den fehlenden Abschnitt vom Erzeuger mitliefern lassen. |
 | `empty_section` | 422 | Ein Abschnitt wurde ohne Position geliefert. | Den Abschnitt ohne Position weglassen. |
 | `charge_outside_period` | 422 | Eine reguläre Position liegt außerhalb des Rechnungszeitraums. | Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen. |
@@ -79,7 +82,7 @@ die Texte sind für Menschen und können umformuliert werden. Ein Test hält die
 | `correction_conflict` | 409 | Eine andere Lieferung hat dieselbe Position im selben Moment korrigiert; nichts wurde gespeichert. | Die Lieferung unverändert erneut senden. |
 | `event_signature` | 401 | Ein Event ohne gültige Webhook-Signatur eines konfigurierten Absenders. | Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen. |
 | `event_invalid` | 422 | Ein Event, dessen Envelope oder Daten das Profil nicht zulässt. | Das Ereignis nach dem Profil im dataschema korrigieren. |
-| `event_conflict` | 409 | Eine Event-ID, die zuvor vom selben Absender und derselben Quelle mit anderem Inhalt gesehen wurde. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
+| `event_conflict` | 422 | Eine Event-ID, die zuvor vom selben Absender und derselben Quelle mit anderem Inhalt gesehen wurde. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
 | `profile_not_consumed` | 422 | Ein Event eines Profils, das konto nicht verarbeitet. | Dieses Profil nicht an konto senden; konto liest es nicht. |
 | `terms_missing` | 422 | Für den Vertrag sind keine Inkassobedingungen gespeichert. | Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben. |
 | `site_not_eligible` | 422 | Eine Lieferstelle, die dem Konto bei der Engine des Vertrags nicht zugeordnet oder nicht aktiv ist. | Nur Lieferstellen nennen, die diesem Vertragskonto beim Erzeuger des Vertrags zugeordnet und aktiv sind. |
@@ -108,12 +111,12 @@ die Texte sind für Menschen und können umformuliert werden. Ein Test hält die
 | `datev_refused` | 422 | DATEV würde den Buchungsstapel nicht importieren; das Detail nennt Zeile und Feld, nie den Wert. | Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen. |
 | `statement_foreign` | 403 | Die Bankdatei gehört zu einem anderen Konto als dem eigenen, oder ein Statusbericht nennt keinen Lauf von konto. | Nur Auszüge und Meldungen des eigenen Kontos (IBAN aus der Konfiguration) hochladen. |
 | `statement_unbalanced` | 422 | Die Bankdatei ist nicht lesbar, oder ihre Salden oder Einzelumsätze gehen nicht auf. | Die Datei unverändert erneut bei der Bank abrufen; sie ist unvollständig oder verändert. |
-| `bank_file_changed` | 409 | Unter derselben Nachrichten-ID der Bank wurde eine andere Datei gelesen. | Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank. |
+| `bank_file_changed` | 422 | Unter derselben Nachrichten-ID der Bank wurde eine andere Datei gelesen. | Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank. |
 | `not_a_target_day` | 422 | Der Einzugstag ist kein TARGET-Geschäftstag nach dem Tag des Laufs innerhalb von 14 Tagen; der Betreff nennt den nächsten möglichen Tag. | Einen TARGET2-Geschäftstag wählen, frühestens den nächsten und höchstens 14 Tage im Voraus. |
 | `import_unbalanced` | 422 | Die Posten eines übernommenen Kontos ergeben nicht seinen Saldo oder die Salden nicht die Summe; der Betreff nennt jedes abweichende Konto. | Die genannten Konten im Altsystem abstimmen und die Übernahme vollständig erneut senden. |
 | `import_conflict` | 409 | Ein übernommenes Konto hat in konto bereits Buchungen oder ein Mandat, oder die Kennung der Übernahme wurde für andere Daten verwendet. | Konten mit Buchungen nicht erneut übernehmen; für eine neue Übernahme eine neue Kennung wählen. |
 
-kontod antwortet außerdem in vier Fällen ohne Ablehnungscode: `400 bad_request` für einen Body,
-der kein JSON ist, `422 unprocessable_body` für ein unbekanntes oder ungültiges Feld (im
-Detail benannt), `404 not_found` für eine unbekannte Rechnung oder Zustellung und `401` ohne Body für ein
-fehlendes oder unbekanntes Token.
+kontod antwortet außerdem in vier Fällen ohne Ablehnungscode: `400 bad_request` für einen
+Body, der kein JSON ist, `422 unprocessable_body` für ein unbekanntes oder ungültiges Feld
+(im Detail benannt), `404 not_found` für eine unbekannte Rechnung oder Zustellung und `401`
+ohne Body für ein fehlendes oder unbekanntes Token.

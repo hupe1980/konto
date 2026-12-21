@@ -48,7 +48,7 @@ impl Store {
         text: &str,
     ) -> Result<Vec<(String, &'static str)>, sqlx::Error> {
         let rows = sqlx::query(
-            "SELECT account, 'bill' FROM bills WHERE creditor = $1 AND UPPER(number) = UPPER($2) UNION ALL SELECT account, 'mandate' FROM mandates WHERE creditor = $1 AND UPPER(reference) = UPPER($2)",
+            "SELECT account, 'bill' FROM bills WHERE creditor = $1 AND UPPER(number) = UPPER($2) UNION ALL SELECT account, 'bill' FROM receivables WHERE creditor = $1 AND UPPER(number) = UPPER($2) UNION ALL SELECT account, 'mandate' FROM mandates WHERE creditor = $1 AND UPPER(reference) = UPPER($2)",
         )
         .bind(creditor)
         .bind(text)

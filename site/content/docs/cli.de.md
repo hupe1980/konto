@@ -4,6 +4,7 @@ description = "Mit dem Befehl konto prüfen Sie Rechnungen auf den Cent und Übe
 weight = 108
 
 [extra]
+seo_title = "Der Befehl konto: E-Rechnungen prüfen und erzeugen"
 topic = "Reference"
 +++
 

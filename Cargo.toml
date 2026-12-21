@@ -14,30 +14,31 @@ members = [
 ]
 
 [workspace.package]
-version      = "0.15.0"
+version      = "0.16.0"
 authors      = ["hupe1980"]
 edition      = "2024"
 license      = "MIT OR Apache-2.0"
 repository   = "https://github.com/hupe1980/konto"
+homepage     = "https://hupe1980.github.io/konto/"
 rust-version = "1.96"
 
 # konto stands on the money layer and on generic crates only. It never depends on an
 # engine (mako, telco, emob), and no engine on konto.
 [workspace.dependencies]
-konto-core = { path = "crates/konto-core", version = "0.15.0" }
-konto-bill = { path = "crates/konto-bill", version = "0.15.0" }
-konto-collect = { path = "crates/konto-collect", version = "0.15.0" }
-konto-ledger = { path = "crates/konto-ledger", version = "0.15.0" }
-konto-render = { path = "crates/konto-render", version = "0.15.0" }
-konto-events = { path = "crates/konto-events", version = "0.15.0" }
-konto-service = { path = "crates/konto-service", version = "0.15.0" }
+konto-core = { path = "crates/konto-core", version = "0.16.0" }
+konto-bill = { path = "crates/konto-bill", version = "0.16.0" }
+konto-collect = { path = "crates/konto-collect", version = "0.16.0" }
+konto-ledger = { path = "crates/konto-ledger", version = "0.16.0" }
+konto-render = { path = "crates/konto-render", version = "0.16.0" }
+konto-events = { path = "crates/konto-events", version = "0.16.0" }
+konto-service = { path = "crates/konto-service", version = "0.16.0" }
 clap          = { version = "4.6", features = ["derive"] }
 
 billing    = { version = "0.21", default-features = false, features = ["serde"] }
 # The e-invoice: the EN 16931 model with its business rules, and its CII and UBL syntaxes.
 en16931         = { version = "0.14", default-features = false, features = ["billing", "time"] }
 en16931-formats = { version = "0.14", default-features = false, features = ["cii", "ubl", "zugferd"] }
-# The PDF: typeset by Typst as PDF/A-3b and PDF/UA-1, as in the sibling platforms.
+# The PDF: typeset by Typst as PDF/A-3b and PDF/UA-1.
 typst           = "0.15.1"
 typst-layout    = "0.15.1"
 typst-pdf       = "0.15.1"

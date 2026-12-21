@@ -100,6 +100,7 @@ fn bill(
         creditor: creditor(),
         currency: "EUR".into(),
         period: p,
+        charges_end: None,
         issue_date: on("2027-02-01"),
         due_date: on("2027-02-15"),
         seller: serde_json::from_value(household()["seller"].clone()).unwrap(),
@@ -173,6 +174,22 @@ fn mapping() -> Mapping {
 
 fn books() -> Books {
     Books::new(&creditor(), 2026..=2028).unwrap()
+}
+
+#[test]
+fn a_bill_over_nothing_is_sealed_and_books_nothing() {
+    let mut books = books();
+    let nothing = bill("VK-1", &[("strom", 0, false)], "R", 1, false);
+    assert!(books.post_bill(&nothing).unwrap().is_none());
+    assert!(books.post_bill(&nothing).unwrap().is_none(), "nor again");
+    let account = AccountId::new("VK-1").unwrap();
+    assert_eq!(books.items(&account).unwrap().len(), 0);
+    books.audit().unwrap();
+    // Two contracts that cancel each other out still owe each other.
+    let both = [("strom", 1_000, false), ("wasser", -1_000, false)];
+    let both = bill("VK-1", &both, "R", 2, false);
+    assert!(books.post_bill(&both).unwrap().is_some());
+    assert_eq!(books.items(&account).unwrap().len(), 2);
 }
 
 #[test]

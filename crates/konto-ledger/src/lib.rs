@@ -9,6 +9,8 @@
 //!   [`Books::confirm_allocation`] apply it to open items: what the customer named first,
 //!   then due before not yet due, the oldest first, equal due dates in proportion
 //!   [BGB § 366 Abs. 1, 2] [TKG § 62 Abs. 3], the rest an open credit.
+//! - [`Books::post_receivable`] books an invoice another system numbered and sealed, or its
+//!   cancellation, so it is owed, paid and dunned like one of konto's own.
 //! - [`Books::statement`] is the Kontoauszug, one line per entry with a running balance;
 //!   [`Books::claims`] hands the open items to `konto-collect`.
 //! - [`Books::review_payouts`] and [`Books::confirm_payouts`] pay an account's open credit,
@@ -34,6 +36,7 @@ pub mod handover;
 mod import;
 mod items;
 mod payout;
+mod receivable;
 mod statement;
 
 pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
@@ -45,6 +48,7 @@ pub use import::{
 };
 pub use items::{ItemDraft, bill_items};
 pub use payout::{MAX_PAYOUTS, PAYOUT, Payee, Payout};
+pub use receivable::{MAX_RECEIVABLE_ITEMS, Receivable, ReceivableItem};
 pub use statement::{EntryKind, Statement, StatementLine};
 
 /// The side of an open item (debit: owed by the customer).

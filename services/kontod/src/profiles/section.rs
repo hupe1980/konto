@@ -2,7 +2,9 @@
 //! [`Section`], with the digest of the document as received.
 //!
 //! konto places the section and never edits it. The engine's `ordinal` is a preference
-//! (ties break by key); a section without one goes last.
+//! (ties break by key); a section without one goes last. The norm a fact or a text names
+//! (`basis`) is covered by the document's digest and not printed: the section's own
+//! `legal_basis` is.
 
 use konto_bill::{Fact, Section};
 use konto_core::{ContractRef, Refusal, RefusalKind, SectionKey, TextBlock};
@@ -30,11 +32,45 @@ struct SectionDocument {
     title: String,
     legal_basis: Vec<String>,
     #[serde(default)]
-    facts: Vec<Fact>,
-    blocks: Vec<TextBlock>,
+    facts: Vec<FactDocument>,
+    blocks: Vec<BlockDocument>,
     #[serde(default)]
     #[expect(dead_code, reason = "the engine's detail; konto must not read it")]
     extensions: IgnoredAny,
+}
+
+/// The longest `basis`, in characters.
+const MAX_BASIS: usize = 80;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FactDocument {
+    id: String,
+    label: String,
+    value: String,
+    #[serde(default)]
+    basis: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BlockDocument {
+    id: String,
+    text: String,
+    #[serde(default)]
+    basis: Option<String>,
+}
+
+/// Refuse a `basis` the profile would not take.
+fn check_basis(id: &str, basis: Option<&str>) -> Result<(), Refusal> {
+    match basis {
+        Some(norm) if norm.chars().count() > MAX_BASIS || norm.chars().any(char::is_control) => {
+            Err(invalid(format!(
+                "Die Rechtsgrundlage (basis) von „{id}“ hat höchstens {MAX_BASIS} Zeichen ohne Steuerzeichen."
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A received section: konto's section, the contract it is for, and the document's digest.
@@ -85,14 +121,37 @@ pub fn receive(document: &Value) -> Result<Received, Refusal> {
     if doc.profile != BILL_SECTION {
         return Err(invalid(format!("Unbekanntes Profil {}.", doc.profile)));
     }
+    let facts = doc
+        .facts
+        .into_iter()
+        .map(|f| {
+            check_basis(&f.id, f.basis.as_deref())?;
+            Ok(Fact {
+                id: f.id,
+                label: f.label,
+                value: f.value,
+            })
+        })
+        .collect::<Result<_, Refusal>>()?;
+    let blocks = doc
+        .blocks
+        .into_iter()
+        .map(|b| {
+            check_basis(&b.id, b.basis.as_deref())?;
+            Ok(TextBlock {
+                id: b.id,
+                text: b.text,
+            })
+        })
+        .collect::<Result<_, Refusal>>()?;
     Ok(Received {
         section: Section {
             key: SectionKey::new(doc.key.as_str())?,
             producer: doc.producer,
             ordinal: doc.ordinal.unwrap_or(LAST),
             title: doc.title,
-            blocks: doc.blocks,
-            facts: doc.facts,
+            blocks,
+            facts,
             legal_basis: doc.legal_basis,
         },
         contract: ContractRef::new(doc.contract.as_str())?,

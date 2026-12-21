@@ -93,16 +93,22 @@ q = "Which e-invoice formats does konto write?"
 a = "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."
 [[en.faq]]
 q = "How does konto correct a bill when a price changes afterwards?"
-a = "The engine sends, in one delivery, the Storno of the line as it stands and the line rated anew at the new price. konto shows them as Storno and Neu berechnet with the price before and now, names the bill they correct on every e-invoice line, and refuses a new price while the line still stands at the old one, so nothing is billed twice."
+a = "The engine sends the Storno of the old line and the line rated anew, in one delivery. The bill shows both, with the price before and now, and names the bill they correct. konto refuses a new price while the old line still stands, so nothing is billed twice."
 [[en.faq]]
 q = "What if a meter reading is revised several times?"
-a = "Every correction names the original line and moves it by what changed since the last one. konto numbers them in the line's history, calls the one that brings the line to zero its Storno, refuses any correction past zero or a second Storno, and explains each against the quarter hours of the one before. Readings of 10, 20, 10 and 0 kWh bill +10, −10 and −10 and net to zero."
+a = "Each correction names the original line and moves it by what changed since the last one. konto keeps the order, never lets a line go past zero, and explains each step down to the quarter hour."
 [[en.faq]]
 q = "Does konto collect by SEPA direct debit and read bank statements?"
-a = "Yes. A reviewed run writes one pain.008 file on a TARGET2 business day, with the bill as pre-notification. camt.053 and camt.054 statements are matched by end-to-end id, mandate, reference and IBAN; the rest waits for a clerk. A return reopens the bill with the bank's reason in German and its fee, ends the mandate when the reason says it cannot be used again, and shows the customer how to pay by transfer."
+a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, mandate, reference and IBAN. What no rule places waits for a clerk. A return reopens the bill with the bank's reason and fee."
 [[en.faq]]
 q = "How do clerks work with konto?"
-a = "At the Arbeitsplatz, the Kundenportal for staff. A colleague is invited by name and signs in with a passkey or the operator's login; every change is recorded in their name, and a payout account still needs a second person. They find an account by name, account number, bill number or mandate reference, and work a list of what waits for a person: returned debits, payments no rule placed, payout accounts to verify, bills that could not be delivered."
+a = "At the Arbeitsplatz, a screen in the browser. Each clerk signs in with a passkey or the operator's login and acts in their own name. They find an account by name, number, bill or mandate, and work a list of what waits for a person."
+[[en.faq]]
+q = "Does somebody have to enter each customer in konto?"
+a = "No. The system that signed the contract states the holder, address and delivery channel over the API. A move is announced ahead and used from its day. A clerk can still correct it."
+[[en.faq]]
+q = "Can konto collect invoices another system issued?"
+a = "Yes. Hand over the invoice's number, digest and amounts. konto keeps it as an open item on the same account, collects it by direct debit, duns it and passes it to the general ledger, but never changes or sends it."
 [[en.faq]]
 q = "Does konto replace the general ledger?"
 a = "No. konto is a sub-ledger: open items, customer accounts and dunning stay in konto. It hands the general ledger a numbered, digest-sealed Übergabe of summed postings, as JSON for SAP or any ERP and as DATEV EXTF booking batches, compares the ledger's turnover to the cent and says whether the month can close."
@@ -202,16 +208,22 @@ q = "Welche E-Rechnungsformate schreibt konto?"
 a = "XRechnung 3.0 und EN 16931 in CII und UBL, vor dem Schreiben validiert, und ein ZUGFeRD-PDF nach PDF/A-3b und PDF/UA-1. Einspeisung wird als Gutschrift abgerechnet."
 [[de.faq]]
 q = "Wie korrigiert konto eine Rechnung, wenn sich ein Preis nachträglich ändert?"
-a = "Die Engine sendet in einer Lieferung den Storno der Position, wie sie steht, und die zum neuen Preis neu berechnete Position. konto zeigt sie als Storno und Neu berechnet mit altem und neuem Preis, nennt auf jeder Position der E-Rechnung die korrigierte Rechnung und lehnt einen neuen Preis ab, solange die Position noch zum alten steht. So wird nichts doppelt berechnet."
+a = "Die Engine sendet in einer Lieferung den Storno der alten Position und die neu berechnete. Die Rechnung zeigt beide mit altem und neuem Preis und nennt die korrigierte Rechnung. Solange die alte Position steht, lehnt konto einen neuen Preis ab. So wird nichts doppelt berechnet."
 [[de.faq]]
 q = "Was passiert, wenn ein Zählerstand mehrmals korrigiert wird?"
-a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto nummeriert sie in der Geschichte der Position, nennt die, die sie auf null bringt, ihren Storno, lehnt jede Korrektur über null hinaus und einen zweiten Storno ab und erklärt jede gegen die Viertelstunden der vorigen. Zählerstände von 10, 20, 10 und 0 kWh ergeben +10, −10 und −10 und zusammen null."
+a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto wahrt die Reihenfolge, führt keine Position über null hinaus und erklärt jeden Schritt bis zur Viertelstunde."
 [[de.faq]]
 q = "Zieht konto per SEPA-Lastschrift ein und liest es Kontoauszüge?"
-a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei auf einen TARGET2-Geschäftstag, die Rechnung ist die Vorabankündigung. Kontoauszüge und Avise (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Mandat, Verwendungszweck und IBAN zugeordnet; der Rest wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit dem Grund der Bank auf Deutsch und ihrer Gebühr wieder, beendet das Mandat, wenn der Grund es unbrauchbar macht, und zeigt dem Kunden, wie er überweist."
+a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Mandat, Verwendungszweck und IBAN zugeordnet. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder."
 [[de.faq]]
 q = "Wie arbeiten Sachbearbeiter mit konto?"
-a = "Am Arbeitsplatz, dem Kundenportal für Mitarbeitende. Eine Kollegin wird mit Namen eingeladen und meldet sich mit Passkey oder dem Login des Betreibers an; jede Änderung steht in ihrem Namen, und ein Auszahlungskonto braucht weiterhin eine zweite Person. Sie findet ein Konto nach Name, Kontonummer, Rechnungsnummer oder Mandatsreferenz und erledigt eine Liste dessen, was auf einen Menschen wartet: zurückgegebene Lastschriften, Zahlungen ohne Zuordnung, zu prüfende Auszahlungskonten, nicht zugestellte Rechnungen."
+a = "Am Arbeitsplatz im Browser. Alle melden sich mit Passkey oder dem Login des Betreibers an und handeln im eigenen Namen. Sie finden ein Konto nach Name, Nummer, Rechnung oder Mandat und erledigen eine Liste dessen, was auf einen Menschen wartet."
+[[de.faq]]
+q = "Muss jeder Kunde in konto von Hand erfasst werden?"
+a = "Nein. Das System, das den Vertrag geschlossen hat, meldet Inhaber, Anschrift und Zustellweg über die API. Ein Umzug wird vorab gemeldet und gilt ab seinem Tag. Ein Sachbearbeiter kann weiterhin berichtigen."
+[[de.faq]]
+q = "Kann konto Rechnungen aus anderen Systemen einziehen?"
+a = "Ja. Sie übergeben Nummer, Digest und Beträge der Rechnung. konto führt sie als offenen Posten auf demselben Konto, zieht sie per Lastschrift ein, mahnt sie und übergibt sie an das Hauptbuch, ändert oder versendet sie aber nie."
 [[de.faq]]
 q = "Ersetzt konto das Hauptbuch?"
 a = "Nein. konto ist ein Nebenbuch: Offene Posten, Kundenkonten und Mahnwesen bleiben in konto. Es übergibt dem Hauptbuch eine nummerierte, per Digest versiegelte Übergabe summierter Buchungen, als JSON für SAP oder jedes ERP und als DATEV-EXTF-Buchungsstapel, vergleicht die Umsätze auf den Cent und sagt, ob der Monat schließen kann."

@@ -23,6 +23,8 @@ export const words = {
     count === 0
       ? "Kein Konto gefunden."
       : `${more ? "Mehr als " : ""}${count} ${count === 1 ? "Konto" : "Konten"} gefunden.`,
+  /** A period, read as one phrase instead of two dates and a dash. */
+  period: (first: string, last: string) => `${first} bis ${last}`,
   /** The gallery's theme switch. */
   theme: "Darstellung",
 } as const;

@@ -55,6 +55,21 @@ fn household_digest(context: &Context) -> String {
     digest(&doc).unwrap()
 }
 
+/// The bills a document corrects: the corpus names lines as the engine does, konto with the
+/// engine in front.
+fn preceding(document: &Value) -> Vec<PrecedingInvoice> {
+    let mut bills = document
+        .get("preceding")
+        .cloned()
+        .unwrap_or(Value::Array(vec![]));
+    for bill in bills.as_array_mut().unwrap() {
+        for id in bill["charges"].as_array_mut().unwrap() {
+            *id = Value::String(format!("mako:{}", id.as_str().unwrap()));
+        }
+    }
+    serde_json::from_value(bills).unwrap()
+}
+
 /// The digest of every document of a case, in order.
 fn digests(corpus: &Value, case: &Value) -> Vec<String> {
     let zone = corpus["zone"].as_str().unwrap();
@@ -79,7 +94,7 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
         .map(|name| {
             let rated: RatedCharge = serde_json::from_str(input(name.as_str().unwrap())).unwrap();
             rated
-                .to_charge(Some(&account), creditor.clone())
+                .to_charge(Some(&account), creditor.clone(), Some("mako"))
                 .unwrap()
                 .charge
         })
@@ -120,13 +135,16 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
             };
             let period = Period::new(date(&d["period"][0]), date(&d["period"][1])).unwrap();
             let scope: Scope = serde_json::from_value(d["scope"].clone()).unwrap();
-            let preceding: Vec<PrecedingInvoice> =
-                serde_json::from_value(d.get("preceding").cloned().unwrap_or(Value::Array(vec![])))
-                    .unwrap();
+            let preceding = preceding(d);
             let taken: Vec<Charge> = match d.get("charges") {
                 Some(ids) => charges
                     .iter()
-                    .filter(|c| ids.as_array().unwrap().iter().any(|i| i == c.id.as_str()))
+                    .filter(|c| {
+                        ids.as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|i| c.id.as_str() == format!("mako:{}", i.as_str().unwrap()))
+                    })
                     .cloned()
                     .collect(),
                 None => charges.clone(),
@@ -134,7 +152,7 @@ fn digests(corpus: &Value, case: &Value) -> Vec<String> {
             let request = assemble(
                 &account,
                 &creditor,
-                period,
+                (period, None),
                 date(&d["issue_date"]),
                 date(&d["due_date"]),
                 (&seller, &buyer),

@@ -94,7 +94,7 @@ Jede Standard-Webhooks-Bibliothek signiert so.
 
 konto speichert jedes angewendete Event nach Absender, `source` und `id`. Dasselbe Event
 erneut ist ein Replay (`"outcome": "replayed"`); dieselbe ID mit anderem Inhalt wird mit
-`409 event_conflict` abgelehnt, ein geändertes Dokument braucht also eine neue ID. Ein Batch
+`422 event_conflict` abgelehnt, ein geändertes Dokument braucht also eine neue ID. Ein Batch
 wird in Reihenfolge angewendet: Wird ein Event abgelehnt, bleiben die vorherigen
 angewendet, und das Problem sagt, wie viele; senden Sie den Batch erneut, kommen sie als
 Replays zurück. Jeder Umschlag eines Batches wird geprüft, bevor der erste angewendet wird,

@@ -122,11 +122,51 @@ async fn seal_fibre(api: &Router) {
     .await;
 }
 
-/// The household's months, the fibre account, the community, an open Übergabe and what
+/// The household's move, announced by the contract system for the month after next.
+async fn move_ahead(api: &Router) {
+    let today = time::OffsetDateTime::now_utc().date();
+    let next = |d: time::Date| {
+        d.replace_day(28)
+            .map_or(d, |d| d + time::Duration::days(4))
+            .replace_day(1)
+            .unwrap_or(d)
+    };
+    let from = konto_core::day::format(next(next(today)));
+    let mut buyer = common::request()["buyer"].clone();
+    buyer["address"]["lines"] = json!(["Neue Gasse 9"]);
+    let doc = common::stated("mako:holder/H-4711", &["mako:vertrag/V-77"], &buyer, &from);
+    let path = format!("/v1/accounts/{}/holder", common::ACCOUNT);
+    common::as_(api, common::TOKEN_P, "POST", &path, Some(&doc)).await;
+}
+
+/// February's fibre, delivered before its month is over: it waits for a later bill.
+async fn february(api: &Router) {
+    let mut charges = common::january_charges();
+    let fibre = charges
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|c| c["section"] == "glasfaser")
+        .map(serde_json::Value::take)
+        .unwrap_or_default();
+    let fibre = common::with(
+        &fibre,
+        &json!({
+            "client_reference": "glasfaser-2027-02",
+            "description": "Glasfaser 500 Mbit/s, Februar",
+            "service_period": { "from": "2027-02-01", "to": "2027-02-28", "zone": "Europe/Berlin" },
+        }),
+    );
+    common::deliver_rated(api, common::ACCOUNT, &json!([fibre])).await;
+}
+
+/// The household's months, February's fibre waiting, the fibre account, the community, an open Übergabe and what
 /// waits at the Desk; the codes of the customer's, the fibre account's and Anna's invitations.
 async fn seed(api: &Router) -> [String; 3] {
     common::seal_december(api).await;
     common::seal_january(api).await;
+    february(api).await;
+    move_ahead(api).await;
     seal_fibre(api).await;
     common::community::months(api).await;
     // The books so far, handed to the general ledger: one open Übergabe to read and report.

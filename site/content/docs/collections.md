@@ -4,6 +4,7 @@ description = "Reminders, threats, suspension proposals and payment plans that f
 weight = 60
 
 [extra]
+seo_title = "Dunning, suspension proposals and payment plans"
 topic = "Money"
 +++
 
@@ -185,8 +186,9 @@ and their number as `total`:
   token or its signed events. A line another engine delivered onto the contract is never
   named; `withheld` counts it.
 - **Said, not guessed.** `trace` is `traced` when every line of the claim is named,
-  `incomplete` when some were withheld, and `untraced` when konto cannot read the claim's
-  bill; the answer's own `trace` is `traced` only when every claim is.
+  `incomplete` when some were withheld, `elsewhere` for an [invoice another system
+  sealed](@/docs/receivables.md), whose lines its issuer shows, and `untraced` when konto
+  cannot read the claim's bill. The answer's own `trace` is the weakest of its claims'.
 - **Fixed at the decision.** `open` is what remained then, after the Abschläge and
   payments allocated before it; a later payment, bill or correction changes nothing here.
   konto allocates to a claim, not to a line, so no line has an open amount of its own.

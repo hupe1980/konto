@@ -4,6 +4,7 @@ description = "Wie konto eine Rechnung erstellt und versiegelt, was ihr Digest a
 weight = 30
 
 [extra]
+seo_title = "Eine Rechnung, die sich auf den Cent nachrechnet"
 topic = "The bill"
 +++
 
@@ -23,8 +24,8 @@ eingegangenen Zahlungen. konto dann:
 - ermittelt die Umsatzsteuer einmal je Steuergruppe (Kategorie und Satz) und rundet jeden
   Betrag einmal;
 - zieht eingegangene Zahlungen (Abschläge) ab; ein negativer Zahlbetrag ist ein Guthaben;
-- lehnt ab, was es nicht abrechnen kann: einen unbekannten Abschnitt, eine Position
-  außerhalb des Zeitraums, eine befreite Position ohne Grund, eine nicht
+- lehnt ab, was es nicht abrechnen kann: einen unbekannten Abschnitt, eine Position,
+  deren Leistung danach endet, eine befreite Position ohne Grund, eine nicht
   umsatzsteuerbare Gebühr auf einer Rechnung.
 
 Jede Ablehnung nennt auf Deutsch, was falsch ist, mit einem stabilen Code
@@ -35,7 +36,8 @@ Jede Ablehnung nennt auf Deutsch, was falsch ist, mit einem stabilen Code
 `preview` und `seal` sind dieselbe Berechnung. Eine Vorschau hat keine Nummer und wird
 nicht gebucht; sie beantwortet „Was kommt auf die nächste Rechnung?“. Das Versiegeln nimmt
 die nächste Nummer einer lückenlosen Folge (`R-2027-000001`, `R-2027-000002`, …) und lehnt
-eine Nummer ab, die nicht die nächste ist.
+eine Nummer ab, die nicht die nächste ist. Eine Rechnung über 0,00 € wird versiegelt und
+versendet wie jede andere und bucht nichts.
 
 In kontod wird das Versiegeln immer erst geprüft und dann bestätigt, und die Bestätigung
 stellt die Rechnung neu zusammen: Hat sich nach der Prüfung eine Position, ein Abschnitt oder eine

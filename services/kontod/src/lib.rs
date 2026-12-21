@@ -46,6 +46,7 @@ pub mod events;
 pub mod evidence;
 pub mod feed;
 pub mod headers;
+pub mod holders;
 pub mod idempotency;
 pub mod import;
 pub mod ledger;
@@ -57,6 +58,7 @@ pub mod policy;
 pub mod portal;
 pub mod problem;
 pub mod profiles;
+pub mod receivables;
 pub mod routes;
 pub mod security_txt;
 pub mod settings;
@@ -130,9 +132,12 @@ pub fn app(state: AppState) -> Router {
         )
         .route(
             "/v1/accounts/{account}/holder",
-            get(routes::holder_read).put(routes::holder),
+            get(holders::read)
+                .put(holders::put)
+                .post(holders::state_holder),
         )
         .route("/v1/payments", post(routes::payment))
+        .route("/v1/receivables", post(receivables::receive))
         .route(
             "/v1/accounts/{account}/allocations/review",
             post(routes::allocation_review),

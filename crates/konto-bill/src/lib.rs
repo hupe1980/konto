@@ -45,7 +45,8 @@ mod verify;
 pub use assemble::assemble;
 pub use bill::{Bill, BillStatus, InvoiceNumber, SEAL, confirm_seal, preview, review_seal, seal};
 pub use charge::{
-    Charge, ChargeAmount, CorrectionKind, Exemption, Fact, PaymentReceived, Section, VatTreatment,
+    Charge, ChargeAmount, CorrectionKind, Exemption, Fact, PaymentReceived, Place, Section,
+    VatTreatment,
 };
 pub use compose::{Computed, ComputedLine, SectionTotal, VatGroupTotal, compose, document};
 pub use evidence::{

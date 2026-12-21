@@ -34,7 +34,9 @@ struct Body<'a> {
     subject: Option<&'a str>,
 }
 
-/// The HTTP status for a refusal kind.
+/// The HTTP status for a refusal kind. `409` says the state may change, so the same request
+/// can succeed later or after a fresh review; an id already taken by other content never
+/// becomes free and is `422`, so an outbox does not send it again.
 #[must_use]
 pub fn status(kind: RefusalKind) -> StatusCode {
     match kind {
@@ -53,9 +55,7 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         RefusalKind::StaleEvidence
         | RefusalKind::ReviewAlreadyUsed
         | RefusalKind::NumberNotNext
-        | RefusalKind::DuplicateId
         | RefusalKind::DeliverySettled
-        | RefusalKind::EventConflict
         | RefusalKind::CorrectionConflict
         | RefusalKind::SiteBound
         | RefusalKind::SitePurposeMixed
@@ -65,7 +65,6 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::ClockReal
         | RefusalKind::LedgerOff
         | RefusalKind::HandoverSettled
-        | RefusalKind::BankFileChanged
         | RefusalKind::ImportConflict
         | RefusalKind::StaffLast
         | RefusalKind::IdempotencyKeyInFlight => StatusCode::CONFLICT,
@@ -82,12 +81,16 @@ pub fn status(kind: RefusalKind) -> StatusCode {
     }
 }
 
-/// The seconds to wait before asking again, for 429 and 503.
+/// The seconds to wait before sending the same request again: for 429 and 503, and for the
+/// two conflicts that pass on their own.
 #[must_use]
-pub const fn retry_after(status: StatusCode) -> Option<&'static str> {
-    match status.as_u16() {
-        429 => Some("1"),
-        503 => Some("5"),
+pub const fn retry_after(status: StatusCode, kind: Option<RefusalKind>) -> Option<&'static str> {
+    match (status.as_u16(), kind) {
+        (429, _)
+        | (_, Some(RefusalKind::CorrectionConflict | RefusalKind::IdempotencyKeyInFlight)) => {
+            Some("1")
+        }
+        (503, _) => Some("5"),
         _ => None,
     }
 }
@@ -143,6 +146,10 @@ impl IntoResponse for Problem {
                 None,
             ),
         };
+        let refused = match &self {
+            Self::Refused(r) => Some(r.kind),
+            _ => None,
+        };
         let body = Body {
             kind: format!("urn:konto:refusal:{kind}"),
             title,
@@ -157,9 +164,47 @@ impl IntoResponse for Problem {
             HeaderValue::from_static("application/problem+json"),
         );
         // Every answer that asks the client to come back says when [RFC 9110 § 10.2.3].
-        if let Some(seconds) = retry_after(status) {
+        if let Some(seconds) = retry_after(status, refused) {
             headers.insert(header::RETRY_AFTER, HeaderValue::from_static(seconds));
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(kind: RefusalKind) -> (u16, Option<String>) {
+        let response = Problem::Refused(Refusal::new(kind, "x")).into_response();
+        let wait = response.headers().get(header::RETRY_AFTER);
+        (
+            response.status().as_u16(),
+            wait.map(|v| v.to_str().unwrap_or_default().to_owned()),
+        )
+    }
+
+    /// What an outbox may do follows from the status and `Retry-After` alone.
+    #[test]
+    fn a_taken_id_is_final_and_only_passing_conflicts_say_when_to_retry() {
+        for kind in [
+            RefusalKind::DuplicateId,
+            RefusalKind::EventConflict,
+            RefusalKind::BankFileChanged,
+            RefusalKind::CancellationMismatch,
+        ] {
+            assert_eq!(answer(kind), (422, None), "{kind}");
+        }
+        let waits: Vec<RefusalKind> = RefusalKind::ALL
+            .into_iter()
+            .filter(|k| status(*k) == StatusCode::CONFLICT && answer(*k).1.is_some())
+            .collect();
+        assert_eq!(
+            waits,
+            [
+                RefusalKind::CorrectionConflict,
+                RefusalKind::IdempotencyKeyInFlight
+            ]
+        );
     }
 }

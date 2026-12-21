@@ -74,11 +74,11 @@ under the key decoded from `whsec_`. Every Standard Webhooks library signs this 
   every configured key, in constant time, and the timestamp against its clock: at most 5
   minutes apart. Anything else is `401 event_signature`, and nothing is read or stored.
 - **The envelope.** `specversion` `1.0`; `id` of 1 to 256 characters without control
-  characters; `source` within the sender's prefix; `type`; `dataschema` exactly as above; `time` in
-  UTC; `partitionkey`, which orders the events of one entity;
-  `dataclassification` one of `public`, `internal`, `confidential`, `restricted`, and
-  `datacategory` whenever `dataregulation` is set; `datacontenttype`, if given, JSON;
-  `data` an object. A refusal (`event_invalid`) names the event's position and id.
+  characters; `source` within the sender's prefix; `type`; `dataschema` exactly as above;
+  `time` in UTC; `partitionkey`, which orders the events of one entity; `dataclassification`
+  one of `public`, `internal`, `confidential`, `restricted`, and `datacategory` whenever
+  `dataregulation` is set; `datacontenttype`, if given, JSON; `data` an object. A refusal
+  (`event_invalid`) names the event's position and id.
 - **The data.** Each document must fit its profile, as the umbrella's invalid cases do
   not; a charge is checked as on `POST /v1/charges`. A field konto does not know is
   ignored, never stored or passed on, so an additive change to a profile breaks nothing.
@@ -87,7 +87,7 @@ under the key decoded from `whsec_`. Every Standard Webhooks library signs this 
 ## Once, and in order
 
 konto keeps every event it applied by sender, `source` and `id`. The same event again is
-a replay (`"outcome": "replayed"`); the same id with other content is refused `409
+a replay (`"outcome": "replayed"`); the same id with other content is refused `422
 event_conflict`, so a changed document needs a new id. A batch is applied in order: when
 one event is refused, those before it stay applied and the problem says how many; send the
 batch again and they come back as replays. Every envelope of a batch is checked before

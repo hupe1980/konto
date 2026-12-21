@@ -31,7 +31,8 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `currency_not_supported` | 422 | Only euro is supported. | Nur Beträge in Euro (EUR) abrechnen. |
 | `foreign_input` | 403 | A charge or payment belongs to another contract account or creditor. | Die Position gehört zu einem anderen Vertragskonto oder Gläubiger; aus dieser Rechnung entfernen. |
 | `foreign_contract` | 403 | An engine names a contract, or a section's producer, of another engine. | Nur zu eigenen Verträgen liefern: Vertrag und Erzeuger müssen die eigene Sparte nennen. |
-| `duplicate_id` | 409 | An identifier occurs twice. | Die doppelte Position nur einmal übergeben. |
+| `duplicate_id` | 422 | An identifier occurs twice in one request, or already names other content. | Jede Kennung nur einmal vergeben; geänderter Inhalt braucht eine neue. |
+| `cancellation_mismatch` | 422 | A cancellation is not the exact opposite of the invoice it names, comes second, or names a bill konto made. | Das Storno mit genau den umgekehrten Beträgen der stornierten Rechnung senden, je Rechnung einmal. |
 | `unknown_section` | 422 | A charge names a section that was not supplied. | Den fehlenden Abschnitt vom Erzeuger mitliefern lassen. |
 | `empty_section` | 422 | A section was supplied without a charge. | Den Abschnitt ohne Position weglassen. |
 | `charge_outside_period` | 422 | A regular charge lies outside the bill period. | Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen. |
@@ -79,7 +80,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `correction_conflict` | 409 | Another delivery corrected the same line at the same moment; nothing was stored. | Die Lieferung unverändert erneut senden. |
 | `event_signature` | 401 | An event without a valid webhook signature of a configured sender. | Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen. |
 | `event_invalid` | 422 | An event whose envelope or data the profile does not allow. | Das Ereignis nach dem Profil im dataschema korrigieren. |
-| `event_conflict` | 409 | An event id seen before from the same sender and source, with other content. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
+| `event_conflict` | 422 | An event id seen before from the same sender and source, with other content. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
 | `profile_not_consumed` | 422 | An event of a profile konto does not consume. | Dieses Profil nicht an konto senden; konto liest es nicht. |
 | `terms_missing` | 422 | No collection terms are stored for the contract. | Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben. |
 | `site_not_eligible` | 422 | A site that is not bound to the account at the contract's engine, or not active. | Nur Lieferstellen nennen, die diesem Vertragskonto beim Erzeuger des Vertrags zugeordnet und aktiv sind. |
@@ -108,7 +109,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `datev_refused` | 422 | DATEV would not import the booking batch; the detail names the line and field, never the value. | Den Stapel mit einer Zeile je Buchung abrufen; sonst die genannte Zeile und das Feld prüfen. |
 | `statement_foreign` | 403 | The bank file belongs to another account than the creditor's own, or a status report names no run of konto. | Nur Auszüge und Meldungen des eigenen Kontos (IBAN aus der Konfiguration) hochladen. |
 | `statement_unbalanced` | 422 | The bank file cannot be read, or its balances or batch details do not add up. | Die Datei unverändert erneut bei der Bank abrufen; sie ist unvollständig oder verändert. |
-| `bank_file_changed` | 409 | Another file was read under the same message id of the bank. | Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank. |
+| `bank_file_changed` | 422 | Another file was read under the same message id of the bank. | Die Datei unverändert hochladen; eine geänderte Datei braucht eine neue Nachrichten-ID der Bank. |
 | `not_a_target_day` | 422 | The collection day is no TARGET business day after the run's day within 14 days; the subject names the next possible day. | Einen TARGET2-Geschäftstag wählen, frühestens den nächsten und höchstens 14 Tage im Voraus. |
 | `import_unbalanced` | 422 | An imported account's items do not add up to its balance, or the balances not to the total; the subject lists every account that differs. | Die genannten Konten im Altsystem abstimmen und die Übernahme vollständig erneut senden. |
 | `import_conflict` | 409 | An imported account already has bookings or a mandate in konto, or the import id was used for other data. | Konten mit Buchungen nicht erneut übernehmen; für eine neue Übernahme eine neue Kennung wählen. |

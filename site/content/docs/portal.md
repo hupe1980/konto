@@ -4,14 +4,15 @@ description = "konto's customer portal in React and Tailwind: accounts of every 
 weight = 90
 
 [extra]
+seo_title = "Customer portal for utilities in React"
 topic = "Embed and integrate"
 +++
 
-The Kundenportal answers a customer's questions in the order they ask them: what is open
-and by when, with which company and how it is paid; what changed against the last bill;
-what happened on the account. A holder also shares the account, grants a SEPA mandate and
-chooses e-mail or post. It is a React 19 application, styled with Tailwind 4 on the
-Open Utility Stack's design, as the other open-utility-stack screens are. You can see its bill on the
+The Kundenportal answers a customer's questions in the order they ask them: what is open and
+by when, with which company and how it is paid; what changed against the last bill; what
+happened on the account. A holder also shares the account, grants a SEPA mandate and chooses
+e-mail or post. It is a React 19 application, styled with Tailwind 4 on the Open Utility
+Stack's design, as the other open-utility-stack screens are. You can see its bill on the
 [start page](@/_index.md) and all of it in the sandbox (`just portal`).
 
 ## Run it
@@ -91,9 +92,10 @@ and `/readyz` warns while the portal is served. The demo carries invented ones i
 | Zugang teilen | for the holder: share read-only until a date, see who has access, revoke ([sign-in](@/docs/sign-in.md)) |
 | Arbeitsplatz | for staff instead of the accounts: search, the worklist with its actions, an account as its customer sees it with „Kunden einladen“, colleagues ([the Desk](@/docs/desk.md)) |
 
-A browser without passkeys sees a German note instead of a button that cannot work, and
-the operator's login where there is one. The JSON forms of WebAuthn (`PublicKeyCredential.parseCreationOptionsFromJSON`, `toJSON()`)
-are in Chrome 129, Safari 18 and Firefox 119 and later.
+A browser without passkeys sees a German note instead of a button that cannot work, and the
+operator's login where there is one. The JSON forms of WebAuthn
+(`PublicKeyCredential.parseCreationOptionsFromJSON`, `toJSON()`) are in Chrome 129, Safari
+18 and Firefox 119 and later.
 
 ## Theme
 

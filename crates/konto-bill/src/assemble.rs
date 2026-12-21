@@ -1,7 +1,7 @@
 //! Assembling a bill request from what konto holds: the account's charges, the producers'
 //! sections and the payments with an open amount.
 
-use konto_core::{AccountId, CreditorId, Period, Refusal, RefusalKind, day};
+use konto_core::{AccountId, CreditorId, Period, Refusal, RefusalKind, format_date_de};
 use time::Date;
 
 use crate::charge::{Charge, PaymentReceived, Section};
@@ -10,8 +10,9 @@ use crate::request::{BillRequest, PrecedingInvoice, Scope};
 
 /// The bill request of `account` for `period`, of one [`Scope`].
 ///
-/// - Charges: those of the account and scope that a bill for `period` takes
-///   ([`Charge::billable_in`]); the others wait for a later document.
+/// - Charges: those of the account and scope whose service ends by
+///   `charges_end`, or by the period's end ([`Charge::billable_until`]), also those of
+///   earlier periods no bill took; the others wait for a later document.
 /// - Sections: those the taken charges name, as the producers last delivered them.
 /// - Payments: those of the account dated before the period's end, each with the amount
 ///   still open (the caller passes them with that amount).
@@ -20,7 +21,8 @@ use crate::request::{BillRequest, PrecedingInvoice, Scope};
 ///
 /// # Errors
 ///
-/// [`RefusalKind::EmptySection`] when no charge falls into the period;
+/// [`RefusalKind::EmptySection`] when no charge is billable by then;
+/// [`RefusalKind::InvalidPeriod`] when `charges_end` lies before the period's end;
 /// [`RefusalKind::UnknownSection`] when a taken charge names a section no producer delivered.
 #[expect(
     clippy::too_many_arguments,
@@ -29,7 +31,7 @@ use crate::request::{BillRequest, PrecedingInvoice, Scope};
 pub fn assemble(
     account: &AccountId,
     creditor: &CreditorId,
-    period: Period,
+    (period, charges_end): (Period, Option<Date>),
     issue_date: Date,
     due_date: Date,
     parties: (&Seller, &Buyer),
@@ -38,12 +40,21 @@ pub fn assemble(
     payments: &[PaymentReceived],
     (scope, preceding): (Scope, &[PrecedingInvoice]),
 ) -> Result<BillRequest, Refusal> {
+    // Kept only where it says more than the period, so one bill has one form.
+    let charges_end = charges_end.filter(|end| *end != period.end());
+    let until = charges_end.unwrap_or(period.end());
+    if until < period.end() {
+        return Err(Refusal::new(
+            RefusalKind::InvalidPeriod,
+            "Positionen lassen sich über den Rechnungszeitraum hinaus abrechnen, nicht vorher abschneiden.",
+        ));
+    }
     let mut taken: Vec<Charge> = charges
         .iter()
         .filter(|c| {
             &c.account == account
                 && &c.creditor == creditor
-                && c.billable_in(period)
+                && c.billable_until(until)
                 && Scope::of(&c.vat) == scope
         })
         .cloned()
@@ -52,9 +63,8 @@ pub fn assemble(
         return Err(Refusal::new(
             RefusalKind::EmptySection,
             format!(
-                "Für {account} liegen zwischen {} und {} keine Positionen vor.",
-                day::format(period.start()),
-                day::format(period.end())
+                "Für {account} liegen bis {} keine Positionen vor.",
+                format_date_de(until.previous_day().unwrap_or(until))
             ),
         ));
     }
@@ -90,6 +100,7 @@ pub fn assemble(
         creditor: creditor.clone(),
         currency: "EUR".to_owned(),
         period,
+        charges_end,
         issue_date,
         due_date,
         seller: parties.0.clone(),

@@ -159,16 +159,16 @@ async fn a_price_corrected_late_is_billed_once_on(url: &str) {
     );
     let read = ok(&app, "GET", &format!("/v1/bills/{number}"), None).await;
     let labels = &read["labels"];
-    assert_eq!(labels["arbeit-2026-12-storno"]["tag"], "Storno");
-    assert_eq!(labels["arbeit-2026-12-neu"]["tag"], "Neu berechnet");
+    assert_eq!(labels["mako:arbeit-2026-12-storno"]["tag"], "Storno");
+    assert_eq!(labels["mako:arbeit-2026-12-neu"]["tag"], "Neu berechnet");
     assert_eq!(
-        labels["arbeit-2026-12-neu"]["note"],
+        labels["mako:arbeit-2026-12-neu"]["note"],
         "0,318\u{a0}€/kWh statt bisher 0,312\u{a0}€/kWh; zu Rechnung R-2026-000001 vom 04.01.2027"
     );
-    assert_eq!(labels["grund-2026-12-fix"]["tag"], "Korrektur");
+    assert_eq!(labels["mako:grund-2026-12-fix"]["tag"], "Korrektur");
     assert_eq!(
         read["bill"]["request"]["preceding"][0]["charges"],
-        json!(["arbeit-2026-12", "grund-2026-12"])
+        json!(["mako:arbeit-2026-12", "mako:grund-2026-12"])
     );
     let reversed: Vec<_> = read["bill"]["request"]["charges"]
         .as_array()
@@ -177,7 +177,7 @@ async fn a_price_corrected_late_is_billed_once_on(url: &str) {
         .filter(|c| c["reversal"] == true)
         .map(|c| c["id"].clone())
         .collect();
-    assert_eq!(reversed, [json!("arbeit-2026-12-storno")]);
+    assert_eq!(reversed, [json!("mako:arbeit-2026-12-storno")]);
     // −97,47 € and 99,34 €: the new rating's net minus the old one's, and the fix.
     assert_eq!(read["bill"]["computed"]["net_total"], "0.87");
     for syntax in ["cii", "ubl"] {
@@ -269,7 +269,10 @@ async fn readings_revised_again_and_again_on(url: &str) {
     let read = ok(&app, "GET", &format!("/v1/bills/{}", number(&bill)), None).await;
     let sealed: Bill = serde_json::from_value(read["bill"].clone()).unwrap();
     for step in corrections {
-        let id = step["charge"]["client_reference"].as_str().unwrap();
+        let id = &format!(
+            "mako:{}",
+            step["charge"]["client_reference"].as_str().unwrap()
+        );
         let charge = sealed
             .request
             .charges
@@ -286,7 +289,7 @@ async fn readings_revised_again_and_again_on(url: &str) {
         } else {
             "Korrektur"
         };
-        assert_eq!(read["labels"][id]["tag"], tag, "{id}");
+        assert_eq!(read["labels"][id.as_str()]["tag"], tag, "{id}");
         // Each correction follows the position before it, from whichever bill carried it.
         let encoded = id.replace('/', "%2F");
         let evidence: Evidence = serde_json::from_value(
@@ -358,7 +361,10 @@ async fn readings_revised_by_event_on(url: &str) {
         "the line, then its corrections in order, whatever their references"
     );
     for step in &steps[1..] {
-        let id = hashed(step["charge"]["client_reference"].as_str().unwrap());
+        let id = format!(
+            "mako:{}",
+            hashed(step["charge"]["client_reference"].as_str().unwrap())
+        );
         let charge = held.iter().find(|c| c["id"] == id.as_str()).unwrap();
         assert_eq!(charge["position"], step["position"], "{id}");
         assert_eq!(
@@ -410,11 +416,11 @@ async fn a_new_price_after_a_difference_on(url: &str) {
     let bill = seal(&app, &december(), "R-2026").await;
     let read = ok(&app, "GET", &format!("/v1/bills/{}", number(&bill)), None).await;
     let labels = &read["labels"];
-    assert_eq!(labels["arbeit-2026-12-plus"]["tag"], "Korrektur");
-    assert_eq!(labels["arbeit-2026-12-storno"]["tag"], "Storno");
-    assert_eq!(labels["arbeit-2026-12-neu"]["tag"], "Neu berechnet");
+    assert_eq!(labels["mako:arbeit-2026-12-plus"]["tag"], "Korrektur");
+    assert_eq!(labels["mako:arbeit-2026-12-storno"]["tag"], "Storno");
+    assert_eq!(labels["mako:arbeit-2026-12-neu"]["tag"], "Neu berechnet");
     assert_eq!(
-        labels["arbeit-2026-12-neu"]["note"],
+        labels["mako:arbeit-2026-12-neu"]["note"],
         "0,318\u{a0}€/kWh statt bisher 0,312\u{a0}€/kWh"
     );
     // 314,4 kWh at the new price, nothing at the old one.
@@ -466,7 +472,7 @@ async fn a_line_never_crosses_zero_on(url: &str) {
         .collect();
     assert_eq!(
         stornos,
-        [json!("d"), json!("f")],
+        [json!("mako:d"), json!("mako:f")],
         "brought to zero twice, billed between"
     );
 
@@ -554,7 +560,7 @@ async fn a_retry_after_a_timeout_is_stored_once_on(url: &str) {
         statuses.push(status);
     }
     statuses.sort();
-    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::UNPROCESSABLE_ENTITY]);
 }
 
 /// The same correcting delivery sent again and again at once, as an engine's retries after
@@ -606,7 +612,7 @@ async fn a_correction_retried_at_once_is_stored_once_on(url: &str) {
     let (status, problem) = deliver(&app, TOKEN_P, &[changed]).await;
     assert_eq!(
         (status, kind(&problem)),
-        (StatusCode::CONFLICT, "duplicate_id")
+        (StatusCode::UNPROCESSABLE_ENTITY, "duplicate_id")
     );
 }
 
@@ -662,6 +668,44 @@ async fn a_signed_revision_sent_twice_at_once_on(url: &str) {
         let storno = c["id"].as_str().unwrap().ends_with("-storno");
         assert_eq!(c["position"], json!(if storno { 1 } else { 2 }), "{c}");
     }
+}
+
+/// Eight readings of one line at the same moment: a refused one is a conflict that passes when
+/// the same request is sent again, and all of them are stored in the end.
+async fn a_conflict_passes_when_sent_again_on(url: &str) {
+    let (app, _) = service(url).await;
+    assert_eq!(deliver(&app, TOKEN_P, &[arbeit()]).await.0, StatusCode::OK);
+    let mut sends = tokio::task::JoinSet::new();
+    for n in 0..8 {
+        let app = app.clone();
+        let more = line(
+            &format!("arbeit-2026-12-mehr-{n}"),
+            "1",
+            Some("0.312"),
+            "0.312",
+        );
+        let charge = correcting(more, "arbeit-2026-12");
+        sends.spawn(async move {
+            for _ in 0..50 {
+                let (status, problem) = deliver(&app, TOKEN_P, std::slice::from_ref(&charge)).await;
+                if status == StatusCode::OK {
+                    return;
+                }
+                assert_eq!(
+                    (status, kind(&problem)),
+                    (StatusCode::CONFLICT, "correction_conflict"),
+                    "{problem}"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            panic!("the conflict of {n} never passed");
+        });
+    }
+    sends.join_all().await;
+    let held = inbox(&app).await;
+    let mut places: Vec<u64> = held.iter().filter_map(|c| c["position"].as_u64()).collect();
+    places.sort_unstable();
+    assert_eq!(places, [1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
 async fn two_stornos_racing_leave_one_on(url: &str) {
@@ -789,6 +833,8 @@ async fn the_correction_scenarios_on_postgres() {
     corrections_stay_with_their_creditor_on(&url).await;
     empty().await;
     two_stornos_racing_leave_one_on(&url).await;
+    empty().await;
+    a_conflict_passes_when_sent_again_on(&url).await;
     empty().await;
     a_retry_after_a_timeout_is_stored_once_on(&url).await;
     empty().await;

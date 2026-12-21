@@ -277,7 +277,7 @@
     "/v1/accounts/{account}/bills/confirm": {
       "post": {
         "summary": "Confirm: re-assemble, seal, store, book and take the charges from the inbox in one transaction; stale if anything read changed",
-        "description": "Roles: clerk. The same review confirmed again by the same actor (a retry after a crash or a lost answer) answers the bill as it was confirmed, with Idempotent-Replayed: true, and books nothing; anyone else gets 409 review_already_used.",
+        "description": "Roles: clerk. The same review confirmed again by the same actor (a retry after a crash or a lost answer) answers the bill as it was confirmed, with Idempotent-Replayed: true, and books nothing; anyone else gets 409 review_already_used. Takes every open charge whose service ends by the period's end, also of earlier periods; charges_end (the first day after the last service taken) also takes later ones in advance.",
         "security": [
           {
             "bearer": []
@@ -309,7 +309,7 @@
         },
         "requestBody": {
           "required": true,
-          "description": "{series, number, period, issue_date, due_date, review}",
+          "description": "{series, number, period, charges_end?, issue_date, due_date, review}",
           "content": {
             "application/json": {
               "schema": {
@@ -343,7 +343,7 @@
     "/v1/accounts/{account}/bills/preview": {
       "post": {
         "summary": "Was kommt auf die n\u00e4chste Rechnung? The bill the inbox makes for a period, unnumbered and unbooked",
-        "description": "Roles: clerk.",
+        "description": "Roles: clerk. Takes every open charge whose service ends by the period's end, also of earlier periods; charges_end (the first day after the last service taken) also takes later ones in advance.",
         "security": [
           {
             "bearer": []
@@ -354,7 +354,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Bill (preview)"
+            "description": "{bill, waiting?: {scope, count}, later: [{charge, contract, description, start, end, net, net_de}]}: later are the charges that wait for a later bill"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -375,7 +375,7 @@
         },
         "requestBody": {
           "required": true,
-          "description": "{period, issue_date, due_date}",
+          "description": "{period, charges_end?, issue_date, due_date}",
           "content": {
             "application/json": {
               "schema": {
@@ -409,7 +409,7 @@
     "/v1/accounts/{account}/bills/review": {
       "post": {
         "summary": "Review sealing the bill the inbox makes: the next number and the bill",
-        "description": "Roles: clerk.",
+        "description": "Roles: clerk. Takes every open charge whose service ends by the period's end, also of earlier periods; charges_end (the first day after the last service taken) also takes later ones in advance.",
         "security": [
           {
             "bearer": []
@@ -420,7 +420,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{number, review, bill}"
+            "description": "{number, review, bill, waiting?, later}: as the preview"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -441,7 +441,7 @@
         },
         "requestBody": {
           "required": true,
-          "description": "{series, period, issue_date, due_date}",
+          "description": "{series, period, charges_end?, issue_date, due_date}",
           "content": {
             "application/json": {
               "schema": {
@@ -475,7 +475,7 @@
     "/v1/accounts/{account}/charges": {
       "get": {
         "summary": "The inbox: charges delivered and not yet billed",
-        "description": "Roles: clerk.",
+        "description": "Roles: clerk. `lines` are the same charges to read, the earliest end first, with `net` and `net_de` for each and for all.",
         "security": [
           {
             "bearer": []
@@ -486,7 +486,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{charges}"
+            "description": "{charges, lines, net, net_de}"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -749,6 +749,76 @@
       }
     },
     "/v1/accounts/{account}/holder": {
+      "post": {
+        "summary": "State the holder of the engine's contracts on the account: name, address and delivery from a day on",
+        "description": "Roles: producer (a token with an engine). The first statement is used at once, later ones from valid_from on. The holder id stated first leads the account; another one is kept and not used. A delivery the holder or a clerk chose in konto stays.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "An account-holder@1 document. producer is the token's engine; holder is <producer>:holder/<id>; contracts are the engine's own (1 to 100).",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{account, holder, use: now | later | outdated | other_holder, valid_from, delivery: email | post}; the same document again answers with Idempotent-Replayed: true"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "Another engine's producer, holder or contract (foreign_contract), or a token without an engine (role_forbidden)"
+          },
+          "404": {
+            "description": "The account is erased"
+          },
+          "422": {
+            "description": "The document does not fit (invalid_text), or its client_reference has other content (duplicate_id)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "summary": "The buyer the account's bills are addressed to; the e-mail address and channel come through /delivery, the mandate through /payment",
         "description": "Roles: clerk.",
@@ -837,7 +907,7 @@
         }
       },
       "get": {
-        "summary": "The buyer the account's bills are addressed to",
+        "summary": "The buyer the account's bills are addressed to, who stated it and the change ahead",
         "description": "Roles: clerk.",
         "security": [
           {
@@ -859,7 +929,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{account, buyer: {name, address, vat_id?, leitweg_id?}, self_billing: {agreed_on, \u2026} | null}",
+            "description": "{account, buyer: {name, address, vat_id?, leitweg_id?, electronic_address?}, self_billing: {agreed_on, \u2026} | null, delivery: email | post, stated_by: {holder, valid_from, valid_from_de} | null, next: {valid_from, valid_from_de, buyer} | null}",
             "headers": {
               "ETag": {
                 "description": "Strong tag of this resource's current state; send it back as If-Match",
@@ -1393,7 +1463,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "The line's id on the bill, <engine>:<client_reference>"
           }
         ],
         "description": "Roles: clerk, portal, customer (own accounts; another answers 404)."
@@ -1571,7 +1642,7 @@
     },
     "/v1/charges": {
       "post": {
-        "summary": "Deliver rated-charge@1 documents for an account (at most 1,000); identical redelivery is a replay, a changed body under a stored reference is 409",
+        "summary": "Deliver rated-charge@1 documents for an account (at most 1,000); identical redelivery is a replay, a changed body under a stored reference is 422 duplicate_id",
         "description": "Roles: producer, clerk.",
         "security": [
           {
@@ -1684,7 +1755,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "The engine's own client_reference; for a clerk the line's id, <engine>:<client_reference>"
           },
           {
             "name": "Idempotency-Key",
@@ -2599,6 +2671,168 @@
         ]
       }
     },
+    "/v1/receivables": {
+      "post": {
+        "summary": "Book an invoice another system sealed, or its cancellation",
+        "description": "Roles: producer, clerk. konto books what is owed per contract, the revenue and the VAT; the issuer sends the document and keeps it. The same invoice again is answered as booked (replayed: true, Idempotent-Replayed: true), any other content under its number is duplicate_id. A cancellation clears what is open of the invoice it names in the same booking; what was paid stays as a credit.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{number, entry, replayed, open, open_de}: open is what is still owed for this number; negative is a credit"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden), or another engine's contract (foreign_contract)"
+          },
+          "404": {
+            "description": "The invoice to cancel is not booked (not_booked)"
+          },
+          "422": {
+            "description": "The number is taken (duplicate_id), the amounts do not add up (invalid_amount), or not the exact opposite of an uncancelled invoice from elsewhere (cancellation_mismatch)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "number",
+                  "digest",
+                  "account",
+                  "issue_date",
+                  "due_date",
+                  "items",
+                  "gross"
+                ],
+                "properties": {
+                  "number": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The invoice number the customer reads; not in a series konto numbers"
+                  },
+                  "digest": {
+                    "type": "string",
+                    "description": "SHA-256 of the document sent, 64 hex digits, sha256: allowed"
+                  },
+                  "account": {
+                    "type": "string"
+                  },
+                  "issue_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "due_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "contract",
+                        "section",
+                        "category",
+                        "rate",
+                        "net",
+                        "tax"
+                      ],
+                      "properties": {
+                        "contract": {
+                          "type": "string",
+                          "description": "A producer names its own contracts only (foreign_contract)"
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "Its revenue account in the general ledger's mapping"
+                        },
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "S",
+                            "Z",
+                            "E",
+                            "AE",
+                            "O"
+                          ],
+                          "description": "EN 16931 VAT category"
+                        },
+                        "rate": {
+                          "type": "string",
+                          "description": "Percent, such as 19; 0 except for S"
+                        },
+                        "net": {
+                          "type": "string",
+                          "description": "Euro, two decimals; negative is owed to the customer"
+                        },
+                        "tax": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "gross": {
+                    "type": "string",
+                    "description": "The sum of every net and tax"
+                  },
+                  "mandate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The mandate the invoice announced its direct debit under; without it no run collects it"
+                  },
+                  "cancels": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The invoice this one cancels: the exact opposite of its items"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sections": {
       "post": {
         "summary": "Deliver bill sections; a key delivered again replaces the earlier one for later bills",
@@ -3040,7 +3274,7 @@
           "401": {
             "description": "No valid signature (event_signature)"
           },
-          "409": {
+          "422": {
             "description": "The same id with other content (event_conflict)"
           },
           "default": {
@@ -3484,7 +3718,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{client_reference, account, contract, evidence, decided_on, trace, total, claims: [{claim, bill?, posting?, due, open, sentence, trace, withheld, charges: [{charge, evidence, corrects?, kind?}]}]}: every claim the decision assessed (at most 10,000 per case); trace is traced, incomplete (charges withheld) or untraced (bill unreadable); kind is difference, reversal or rerating"
+            "description": "{client_reference, account, contract, evidence, decided_on, trace, total, claims: [{claim, bill?, posting?, due, open, sentence, trace, withheld, charges: [{charge, evidence, corrects?, kind?}]}]}: every claim the decision assessed (at most 10,000 per case); trace is traced, incomplete (charges withheld) or untraced (bill unreadable); kind is difference, reversal or rerating A claim's trace is elsewhere when another system sealed its invoice: bill names it, charges is empty."
           },
           "401": {
             "description": "Missing or unknown token (no body)"

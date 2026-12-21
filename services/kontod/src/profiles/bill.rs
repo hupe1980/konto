@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use konto_bill::{Bill, BillStatus, ChargeAmount, InvoiceNumber, VatTreatment};
-use konto_core::{Refusal, RefusalKind, day};
+use konto_core::{ChargeId, Refusal, RefusalKind, day};
 use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
 
@@ -141,6 +141,14 @@ fn sections(bill: &Bill, context: &Context) -> Result<Vec<Value>, Refusal> {
     let mut sections = Vec::with_capacity(c.sections.len());
     for total in &c.sections {
         let section = r.sections.iter().find(|s| s.key == total.key);
+        // The document names a line as its producer does.
+        let own = |id: &ChargeId| {
+            section
+                .map_or(id.as_str(), |s| {
+                    super::own_reference(&s.producer, id.as_str())
+                })
+                .to_owned()
+        };
         let mut lines = Vec::with_capacity(total.lines.len());
         for line in &total.lines {
             let charge = r
@@ -153,7 +161,7 @@ fn sections(bill: &Bill, context: &Context) -> Result<Vec<Value>, Refusal> {
                 })?;
             let (category, rate) = tax(&charge.vat);
             let mut l = Map::new();
-            l.insert("charge".into(), json!(charge.id.as_str()));
+            l.insert("charge".into(), json!(own(&charge.id)));
             l.insert("description".into(), json!(charge.description));
             l.insert("net".into(), money2(cur, line.net));
             l.insert("tax_category".into(), json!(category));
@@ -176,7 +184,7 @@ fn sections(bill: &Bill, context: &Context) -> Result<Vec<Value>, Refusal> {
                 );
             }
             if let Some(corrects) = &charge.corrects {
-                l.insert("corrects".into(), json!(corrects.as_str()));
+                l.insert("corrects".into(), json!(own(corrects)));
             }
             lines.push(Value::Object(l));
         }

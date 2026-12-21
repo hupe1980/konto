@@ -84,6 +84,7 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
         creditor: CreditorId::new("sw").unwrap(),
         currency: "EUR".into(),
         period: p,
+        charges_end: None,
         issue_date: p.end(),
         due_date: date(45),
         seller: serde_json::from_value(household()["seller"].clone()).unwrap(),
@@ -159,7 +160,7 @@ proptest! {
         let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: AccountId::new("VK-1").unwrap(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(1_000, 2), tax: None };
         books.receive(&pay).unwrap();
         let before = (books.items(&AccountId::new("VK-1").unwrap()).unwrap(), books.statement(&AccountId::new("VK-1").unwrap()).unwrap());
-        prop_assert!(books.post_bill(&bill).unwrap().replayed);
+        prop_assert!(books.post_bill(&bill).unwrap().unwrap().replayed);
         prop_assert!(books.receive(&pay).unwrap().replayed);
         let after = (books.items(&AccountId::new("VK-1").unwrap()).unwrap(), books.statement(&AccountId::new("VK-1").unwrap()).unwrap());
         prop_assert_eq!(before, after);

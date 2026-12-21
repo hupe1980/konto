@@ -462,7 +462,7 @@ impl Store {
         Ok(rows.iter().map(|r| r.get(0)).collect())
     }
 
-    /// The account of a sealed bill.
+    /// The account of a bill, whoever sealed it.
     ///
     /// # Errors
     ///
@@ -472,7 +472,7 @@ impl Store {
         creditor: &str,
         number: &str,
     ) -> Result<Option<String>, sqlx::Error> {
-        let row = sqlx::query("SELECT account FROM bills WHERE creditor = $1 AND number = $2")
+        let row = sqlx::query("SELECT account FROM bills WHERE creditor = $1 AND number = $2 UNION ALL SELECT account FROM receivables WHERE creditor = $1 AND number = $2")
             .bind(creditor)
             .bind(number)
             .fetch_optional(&self.pool)

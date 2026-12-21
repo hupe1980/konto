@@ -51,6 +51,10 @@ erlauben, wird abgelehnt.
   `auth_time` das belegt; ein Mandat wird mit dem zugestimmten Text gespeichert, beendet und nie
   bearbeitet, und jede Änderung an Inhaber, Zahlung und Versand wird mit Akteur und Zeit
   protokolliert. Kunden sehen die IBAN maskiert.
+- **Keine Engine lenkt die Rechnungen einer anderen um.** Eine Engine meldet einen Inhaber nur
+  für ihre eigenen Verträge, und die zuerst gemeldete Inhaberkennung führt das Konto: Die
+  Meldung einer anderen Engine wird aufbewahrt und nicht verwendet, bis der Betreiber es
+  klärt.
 - **Bei jeder Anfrage gelesen.** Eine Session liest nur die Konten ihrer aktuellen Freigaben; der
   Widerruf einer Vollmacht oder das Entfernen eines Passkeys oder Logins wirkt ab der nächsten
   Anfrage. Jedes andere Konto und jede andere Rechnung antworten wie eines, das es nicht gibt.
@@ -73,15 +77,16 @@ erlauben, wird abgelehnt.
 - **Die IBAN kommt nur aus der Konfiguration.** Keine Route kann IBAN oder
   Gläubiger-Identifikationsnummer des Verkäufers ändern, ein gestohlenes Token kann also keine
   Zahlungen umleiten. Beide werden beim Start geprüft.
-- **Eine Sperrung ist die Entscheidung eines Menschen, nur für zugeordnete Lieferstellen.** Nur eine
-  Freigabe mit Begründung, die Lieferstellen nennt, die dem Konto bei der Engine des Vertrags
-  zugeordnet sind, erzeugt einen Sperrauftrag; kein anderer Codepfad kann einen erzeugen.
-  Zuordnungen schreiben nur der `adapter` und Sachbearbeiter; eine zugeordnete Lieferstelle wird für ein
-  anderes Konto abgelehnt, bis die Zuordnung widerrufen ist, und eine Engine liest nur ihre
-  eigenen Lieferstellen. Der Widerruf einer Lieferstelle oder eine Zahlung, die den Rückstand ausgleicht,
-  hebt die Sperrung auf, für jede Lieferstelle einmal. Die Begründung bleibt in konto; die Engine erhält
-  den Prüfer, das Entscheidungsdatum, den Digest der Nachweise und auf Anfrage die Forderungen,
-  über die entschieden wurde.
+- **Eine Sperrung ist die Entscheidung eines Menschen, nur für zugeordnete Lieferstellen.**
+  Nur eine Freigabe mit Begründung, die Lieferstellen nennt, die dem Konto bei der Engine
+  des Vertrags zugeordnet sind, erzeugt einen Sperrauftrag; kein anderer Codepfad kann einen
+  erzeugen. Zuordnungen schreiben nur der `adapter` und Sachbearbeiter; eine zugeordnete
+  Lieferstelle wird für ein anderes Konto abgelehnt, bis die Zuordnung widerrufen ist, und
+  eine Engine liest nur ihre eigenen Lieferstellen. Der Widerruf einer Lieferstelle oder
+  eine Zahlung, die den Rückstand ausgleicht, hebt die Sperrung auf, für jede Lieferstelle
+  einmal. Die Begründung bleibt in konto; die Engine erhält den Prüfer, das
+  Entscheidungsdatum, den Digest der Nachweise und auf Anfrage die Forderungen, über die
+  entschieden wurde.
 - **Geld hinaus braucht zwei Personen.** Ein Auszahlungskonto erfasst der Inhaber (innerhalb der
   letzten 15 Minuten angemeldet) oder ein Sachbearbeiter, und es wird erst bedient, nachdem ein
   anderer Sachbearbeiter genau diese Revision verifiziert hat; eine Änderung ist wieder
@@ -120,10 +125,10 @@ erlauben, wird abgelehnt.
   Abschnitte müssen die Engine des Absenders nennen, und ein Auftragsergebnis ändert nur einen
   Auftrag, den konto dieser Engine übergeben hat.
 - **Einmal.** Jedes Event wird je Absender, source und id einmal angewendet; dieselbe id mit
-  anderem Inhalt wird mit `409` abgelehnt.
-- **Tolerant gelesen, strikt gehalten.** Ein Feld, das konto nicht kennt, wird ignoriert, nie
-  gespeichert oder weitergegeben; nur die Spartenerweiterungen eines Produkts oder einer Lieferstelle
-  werden in Aufträge übernommen.
+  anderem Inhalt wird mit `422` abgelehnt.
+- **Tolerant gelesen, strikt gehalten.** Ein Feld, das konto nicht kennt, wird ignoriert,
+  nie gespeichert oder weitergegeben; nur die Spartenerweiterungen eines Produkts oder einer
+  Lieferstelle werden in Aufträge übernommen.
 - **Mit dem Fakt geschrieben, an die Betroffenen gesendet.** kontos eigene Events werden in der
   Transaktion ihres Fakts geschrieben und tragen IDs, Zustände und Daten, nie einen Namen, eine
   Anschrift, eine IBAN oder einen Betrag. Jedes ist an den Betreiber, eine Engine oder beide

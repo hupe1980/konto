@@ -4,6 +4,7 @@ description = "Customers sign in with a passkey or the operator's own OpenID Con
 weight = 85
 
 [extra]
+seo_title = "Customer sign-in with passkeys and OpenID Connect"
 topic = "Run kontod"
 +++
 
@@ -48,10 +49,11 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
 ```
 
 The name is the recorded holder's unless you send one; it is what your clerks see for the
-person. The code is shown only in this answer: konto stores its SHA-256, never the code. It works once and for 14 days, and a
-newer holder invitation for the account ends the older one. Delivering it is yours: print
-it in the welcome letter, or send a link `https://kunden…/#invitation=7K3M-…`. The
-fragment never reaches a server, and the portal removes it from the address bar.
+person. The code is shown only in this answer: konto stores its SHA-256, never the code. It
+works once and for 14 days, and a newer holder invitation for the account ends the older
+one. Delivering it is yours: print it in the welcome letter, or send a link
+`https://kunden…/#invitation=7K3M-…`. The fragment never reaches a server, and the portal
+removes it from the address bar.
 
 A code has 160 random bits, in 32 characters from Crockford's alphabet (no I, L, O or U).
 Typing it back ignores case, spaces and dashes, and reads O as 0 and I or L as 1.

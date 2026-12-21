@@ -9,7 +9,7 @@
 //! suspension with a `resume` order for each of its sites: the engine withdraws a suspension
 //! it has not carried out, and restores the supply where it has. Revoking a site lifts it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::profiles::event::Event;
 use crate::profiles::order::{
@@ -37,6 +37,7 @@ use crate::config::Sender;
 use crate::emit::{self, Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::profiles::catalogue::ORDER_REQUESTED;
+use crate::profiles::own_reference;
 use crate::routes::Body;
 use crate::state::AppState;
 use crate::store::{BindingRow, OrderRow, SuspensionRow};
@@ -361,6 +362,7 @@ async fn snapshot(
     engine: &str,
 ) -> Result<String, Problem> {
     let mut bills: BTreeMap<&str, Option<Traced>> = BTreeMap::new();
+    let mut elsewhere: BTreeSet<&str> = BTreeSet::new();
     for claim in &case.claims {
         let Some((number, _)) = bill_posting(claim.id.as_str()) else {
             continue;
@@ -375,20 +377,30 @@ async fn snapshot(
             .await
             .map_err(|e| db(&e))?
             .and_then(|body| serde_json::from_str::<konto_bill::Bill>(&body).ok());
-        let traced = match bill {
-            Some(bill) => Some(Traced {
+        let traced = if let Some(bill) = bill {
+            Some(Traced {
                 engines: state
                     .store
                     .charge_engines(creditor, number)
                     .await
                     .map_err(|e| db(&e))?,
                 bill,
-            }),
-            None => None,
+            })
+        } else {
+            if state
+                .store
+                .is_receivable(creditor, number)
+                .await
+                .map_err(|e| db(&e))?
+            {
+                elsewhere.insert(number);
+            }
+            None
         };
         bills.insert(number, traced);
     }
-    serde_json::to_string(&listed(&case.claims, &bills, engine)).map_err(|_| Problem::Internal)
+    serde_json::to_string(&listed(&case.claims, &bills, &elsewhere, engine))
+        .map_err(|_| Problem::Internal)
 }
 
 /// A sealed bill with the engine that delivered each of its charges.
@@ -402,6 +414,7 @@ struct Traced {
 fn listed(
     claims: &[konto_collect::Claim],
     bills: &BTreeMap<&str, Option<Traced>>,
+    elsewhere: &BTreeSet<&str>,
     engine: &str,
 ) -> Vec<Value> {
     claims
@@ -411,6 +424,7 @@ fn listed(
             let traced = origin
                 .and_then(|(number, _)| bills.get(number))
                 .and_then(Option::as_ref);
+            let foreign = origin.is_some_and(|(number, _)| elsewhere.contains(number));
             let on_posting: Vec<&konto_bill::Charge> = traced
                 .map(|t| {
                     t.bill
@@ -433,7 +447,9 @@ fn listed(
                 }
             }
             own.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
-            let trace = if on_posting.is_empty() {
+            let trace = if foreign {
+                "elsewhere"
+            } else if on_posting.is_empty() {
                 "untraced"
             } else if withheld > 0 {
                 "incomplete"
@@ -444,23 +460,24 @@ fn listed(
                 .iter()
                 .map(|c| {
                     let mut entry = json!({
-                        "charge": c.id.as_str(),
+                        "charge": own_reference(engine, c.id.as_str()),
                         "evidence": format!("sha256:{}", c.evidence),
                     });
                     if let (Some(corrects), Some(kind)) = (
                         &c.corrects,
                         traced.and_then(|t| t.bill.request.correction_kind(c)),
                     ) {
-                        entry["corrects"] = json!(corrects.as_str());
+                        entry["corrects"] = json!(own_reference(engine, corrects.as_str()));
                         entry["kind"] = json!(kind);
                     }
                     entry
                 })
                 .collect();
+            let named = traced.is_some() || foreign;
             json!({
                 "claim": claim.id.as_str(),
-                "bill": traced.and(origin.map(|(number, _)| number)),
-                "posting": traced.and(origin.map(|(_, posting)| posting)),
+                "bill": origin.filter(|_| named).map(|(number, _)| number),
+                "posting": origin.filter(|_| named).map(|(_, posting)| posting),
                 "due": day::format(claim.due),
                 "open": claim.amount.to_string(),
                 "sentence": sentence(origin.map(|(number, _)| number), claim),
@@ -487,13 +504,16 @@ fn sentence(bill: Option<&str>, claim: &konto_collect::Claim) -> String {
     }
 }
 
-/// The whole list's trace: `traced` only when every claim is, `untraced` when any is.
+/// The whole list's trace: the least any claim has. `elsewhere` means the rest
+/// is traced and some invoices were sealed by another system, which holds their charges.
 fn trace_of(claims: &[Value]) -> &'static str {
     let state = |s: &str| claims.iter().any(|c| c["trace"] == s);
     if state("untraced") {
         "untraced"
     } else if state("incomplete") {
         "incomplete"
+    } else if state("elsewhere") {
+        "elsewhere"
     } else {
         "traced"
     }
@@ -1032,7 +1052,7 @@ mod tests {
         let claims: Vec<Claim> = (0..501)
             .map(|n| claim(&format!("R-2027-{n:06}#0"), "1"))
             .collect();
-        let listed = listed(&claims, &BTreeMap::new(), "mako");
+        let listed = listed(&claims, &BTreeMap::new(), &BTreeSet::new(), "mako");
         assert_eq!(listed.len(), 501);
         let last = &listed[500];
         assert_eq!(last["claim"], "R-2027-000500#0");
@@ -1067,5 +1087,7 @@ mod tests {
         assert_eq!(of(&["traced", "traced"]), "traced");
         assert_eq!(of(&["traced", "incomplete"]), "incomplete");
         assert_eq!(of(&["incomplete", "untraced"]), "untraced");
+        assert_eq!(of(&["traced", "elsewhere"]), "elsewhere");
+        assert_eq!(of(&["elsewhere", "incomplete"]), "incomplete");
     }
 }

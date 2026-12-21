@@ -84,6 +84,8 @@ pub struct Books {
     creditor: CreditorId,
     first: Date,
     last: Date,
+    /// Invoices other systems sealed, by number.
+    pub(crate) elsewhere: BTreeMap<String, crate::receivable::Elsewhere>,
 }
 
 pub(crate) fn ledger(error: &doubleentry::Error) -> Refusal {
@@ -102,7 +104,7 @@ fn value(error: &doubleentry::error::ValueError, what: &str) -> Refusal {
 }
 
 /// An account-path segment: `%`, `:` and spaces escaped, so distinct ids stay distinct.
-fn segment(text: &str) -> String {
+pub(crate) fn segment(text: &str) -> String {
     text.replace('%', "%25")
         .replace(':', "%3A")
         .replace(' ', "%20")
@@ -165,6 +167,7 @@ impl Books {
             creditor: creditor.clone(),
             first,
             last,
+            elsewhere: BTreeMap::new(),
         })
     }
 
@@ -226,13 +229,15 @@ impl Books {
 
     /// Book a sealed bill once: receivables per contract, revenue per section, VAT per
     /// group, the bill number and digest as its document, and its prepaid payments cleared
-    /// against its items in the same batch. A retry returns the original receipt.
+    /// against its items in the same batch. A retry returns the original receipt. A bill whose
+    /// every amount is 0,00 € is a document without a booking: `None`.
     ///
     /// # Errors
     ///
     /// [`RefusalKind::NotSealed`] for a preview, [`RefusalKind::NotBooked`] for a prepaid
-    /// payment not received yet, [`RefusalKind::OutsideBooks`], or a mapped ledger refusal.
-    pub fn post_bill(&mut self, bill: &Bill) -> Result<Posted, Refusal> {
+    /// payment not received yet, [`RefusalKind::DuplicateId`] when an invoice from elsewhere
+    /// has the number, [`RefusalKind::OutsideBooks`], or a mapped ledger refusal.
+    pub fn post_bill(&mut self, bill: &Bill) -> Result<Option<Posted>, Refusal> {
         let BillStatus::Sealed { number } = &bill.status else {
             return Err(Refusal::new(
                 RefusalKind::NotSealed,
@@ -243,23 +248,29 @@ impl Books {
         self.scope(&request.creditor)?;
         self.within(request.issue_date)?;
         let number = number.to_string();
+        if self.is_elsewhere(&number) {
+            return Err(crate::receivable::numbered_elsewhere(&number));
+        }
         let key = format!("bill/{number}");
         if let Some(existing) = self.journal.entry_by_key(&key) {
-            return Ok(Posted {
+            return Ok(Some(Posted {
                 entry: existing.id(self.journal.id()),
                 replayed: true,
-            });
+            }));
         }
         let (entry, debits) = self.bill_entry(bill, &key, &number)?;
+        if entry.postings().is_empty() {
+            return Ok(None);
+        }
         let bill_id = self.journal.entry_id(&key).map_err(|e| ledger(&e))?;
         let mut batch: Vec<BatchItem> = vec![entry.into()];
         batch.extend(self.prepaid_clearings(bill, &number, bill_id, &debits)?);
         // A retry was answered above from the stored entry, so this batch is always new.
         self.journal.batch(batch).map_err(|e| ledger(&e))?;
-        Ok(Posted {
+        Ok(Some(Posted {
             entry: bill_id,
             replayed: false,
-        })
+        }))
     }
 
     /// The bill's entry and its debit receivable postings `(index, gross)`.

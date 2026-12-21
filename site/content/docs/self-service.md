@@ -4,6 +4,7 @@ description = "Customers grant the SEPA direct debit mandate and choose e-mail o
 weight = 87
 
 [extra]
+seo_title = "SEPA mandate and e-invoice consent online"
 topic = "Run kontod"
 +++
 
@@ -77,12 +78,12 @@ eight-week refund it mentions is the payer's right [BGB § 675x Abs. 2, 4].
 
 ## What a mandate given online means
 
-A payment binds the payer only when they authorised it [BGB § 675j Abs. 1 Satz 1]. A
-mandate given in the portal carries no handwritten signature: konto records that the
-holder, signed in within 15 minutes with a passkey and user verification or with the
-operator's login, agreed to the stored text on that day. A debtor can still dispute a
-debit as unauthorised within 13 months [BGB § 676b Abs. 2 Satz 1]; the creditor carries
-that risk, as with every online mandate. The change log and the stored text are what you show in such a dispute.
+A payment binds the payer only when they authorised it [BGB § 675j Abs. 1 Satz 1]. A mandate
+given in the portal carries no handwritten signature: konto records that the holder, signed
+in within 15 minutes with a passkey and user verification or with the operator's login,
+agreed to the stored text on that day. A debtor can still dispute a debit as unauthorised
+within 13 months [BGB § 676b Abs. 2 Satz 1]; the creditor carries that risk, as with every
+online mandate. The change log and the stored text are what you show in such a dispute.
 
 ## Choose e-mail or post
 
@@ -106,5 +107,5 @@ pre-notification a SEPA debit needs. The XRechnung carries payment means 59 with
 reference, creditor identifier and debited account. A sealed bill keeps its mandate,
 whatever changes later.
 
-konto does not write SEPA collection files (pain.008): your payment system collects on the
-bill's due date with the mandate the bill names.
+konto collects with that mandate in a [direct debit run](@/docs/bank.md#direct-debit-runs):
+a clerk reviews and confirms it, and it writes one SEPA collection file (pain.008) for the bank.

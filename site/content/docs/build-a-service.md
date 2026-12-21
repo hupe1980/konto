@@ -13,8 +13,8 @@ kontod on the wire and in operations.
 
 ```toml
 [dependencies]
-konto-events = { version = "0.13", features = ["envelope"] }
-konto-service = "0.13"
+konto-events = { version = "0.16", features = ["envelope"] }
+konto-service = "0.16"
 ```
 
 | Crate | Gives |

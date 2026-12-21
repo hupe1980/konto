@@ -559,11 +559,8 @@ pub(crate) async fn invite_holder(
     let holder_name = if let Some(n) = body.name {
         name(&n)?
     } else {
-        let (buyer, _) = state
-            .store
-            .holder(caller.creditor.as_str(), account.as_str())
-            .await
-            .map_err(|e| db(&e))?
+        let (buyer, _) = crate::holders::current(&state, caller.creditor.as_str(), &account)
+            .await?
             .ok_or_else(|| {
                 refused(
                     RefusalKind::HolderMissing,

@@ -419,7 +419,7 @@ async fn the_bank_side_on(url: &str) {
     let (status, problem) = post_raw(&app, "/v1/bank/files", &changed).await;
     assert_eq!(
         (status, kind(&problem)),
-        (StatusCode::CONFLICT, "bank_file_changed".into()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "bank_file_changed".into()),
         "{problem}"
     );
     let foreign = camt053("STMT-X", "DE02120300000000202051", ("0.00", "0.00"), &[]);

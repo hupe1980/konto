@@ -38,7 +38,7 @@ fn structural_refusals() {
     assert_eq!(kind(&r), RefusalKind::UnknownSection);
 
     let mut r = household();
-    r.charges[0].period = period("2026-12-01", "2027-01-01");
+    r.charges[0].period = period("2027-01-15", "2027-02-15");
     assert_eq!(kind(&r), RefusalKind::ChargeOutsidePeriod);
 
     let mut r = household();

@@ -36,11 +36,13 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 # {"received":1,"replayed":0}
 ```
 
-- **Immutable by reference.** A charge is identified by its `client_reference` per
-  creditor and belongs to the engine that delivered it. Sending the same document again
-  from the same engine is a replay, also when it overtakes the first delivery after a
-  timeout; other content under the same reference, or the same
-  reference from another engine, is refused (`409 duplicate_id`).
+- **Immutable by reference.** A charge is identified by its engine and its
+  `client_reference`, per creditor. Sending the same document again is a replay, also when
+  it overtakes the first delivery after a timeout; other content under the same reference
+  is refused (`422 duplicate_id`).
+- **Each engine has its own references.** Two engines may choose the same one: both lines
+  are kept. On the bill a line's id carries the engine, `mako:strom-2027-01-arbeit`; an
+  engine is always answered with the reference it sent.
 - **A correction names the line.** A correction is a new charge that names the original
   line in `corrects`, never another correction: a charge of the same account delivered
   before or in the same delivery (else `correction_unknown`), with the same VAT category
@@ -60,8 +62,8 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   (`correction_unbalanced`), and nothing of the delivery is stored. A line takes at most 100
   corrections (`too_large`).
 - **Races leave one.** Two deliveries correcting one line at the same moment cannot both
-  land: the later is refused (`409 correction_conflict`). Send it again unchanged; konto
-  decides it against the line as it now stands.
+  land: the later is refused (`409 correction_conflict`, with `Retry-After`). Send it again
+  unchanged; konto decides it against the line as it now stands.
 - **Checked before it is stored.** Quantity times unit price must give the net amount. A
   line in category `E`, `AE` or `O` needs its `tax_exemption` (text, VATEX code or both),
   which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown
@@ -72,6 +74,10 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   and the customer can follow the quantity to its quarter hours.
 - **The zone travels.** The service period's zone becomes the bill period's zone; a bill
   whose charges were rated in different zones is refused.
+- **Deliver only what konto shall bill.** Every charge accepted here ends on a bill. An
+  invoice another system seals is [handed over as such](@/docs/receivables.md); when konto
+  shall bill a difference to it, send that as a regular charge, not as a correction, because
+  konto never had the line it would correct.
 - **Your extensions stay yours.** Sector `extensions` in the document are accepted and
   never read.
 - **Or as events.** The same documents can arrive as [signed events](@/docs/events.md).
@@ -97,6 +103,9 @@ afterwards; a sealed bill keeps the section it was sealed with, and records the 
 of the document. `ordinal` is a preference: ties break by key, and a section without one
 goes last. Two contracts on one bill need two keys.
 
+A fact or block may name its `basis`, the norm that requires it, in at most 80 characters.
+konto checks the length and keeps it in the document's digest; the customer does not see it.
+
 ## Who may deliver what
 
 A contract reference has the form `<producer>:<kind>/<id>`, and its producer owns it. An
@@ -118,9 +127,26 @@ came from. The `bill@1` document names every section's `producer`.
 
 ## Preview, review, confirm
 
-A bill takes the account's open charges whose service period lies within the bill
-period, and the corrections of earlier periods; the sections they name; and the payments
-with an open amount dated on or before the period's end. Charges for a later period wait.
+A bill takes every open charge of the account whose service ends within the bill period,
+late ones and corrections of earlier periods included; the sections they name; and the
+payments with an open amount dated on or before the period's end.
+
+**No charge is left behind.** A line for an earlier period reads „Nachberechnet“ and names
+its own dates. A charge whose service ends later waits, and preview and review name it, so
+nobody has to wonder where it went:
+
+```json
+"later": [{ "charge": "telco:glasfaser-2027-02", "contract": "telco:subscription/S-9",
+            "description": "Glasfaser 500 Mbit/s, Februar", "start": "2027-02-01",
+            "end": "2027-03-01", "net": "39.99", "net_de": "39,99 €" }]
+```
+
+To bill in advance, send `charges_end`, the first day after the last service to take, such
+as `"charges_end":"2027-03-01"`: charges up to that day come along and read „Im Voraus“. The
+bill's own period stays, and the review covers `charges_end`, so confirm sends the same.
+When nothing ends in the period, the refusal names the next charge and the date that would
+take it. A clerk sees everything that waits on the account's page at the
+[Desk](@/docs/desk.md#the-arbeitsplatz).
 
 **Charges not subject to VAT go on their own document.** A charge in category `O`, such as
 a dunning fee or default interest, may not share a document with taxed charges [EN 16931
@@ -145,9 +171,9 @@ bill again; if a charge, section or payment changed since the review, it answers
 `409 stale_evidence` and nothing is sealed. On success the bill is sealed, booked, its
 charges leave the inbox and its delivery is queued, all in one transaction.
 
-The account needs a holder first: `PUT /v1/accounts/{account}/holder` with the buyer
-([Deliver bills](@/docs/delivery.md)); a mandate and e-mail delivery are optional
-([Payment and delivery](@/docs/self-service.md)).
+The account needs a holder first, stated by the engine that signed the contract or entered
+by a clerk ([Deliver bills](@/docs/delivery.md#how-a-holder-receives-bills)); a mandate and
+e-mail delivery are optional ([Payment and delivery](@/docs/self-service.md)).
 
 ## Check a section on its own
 

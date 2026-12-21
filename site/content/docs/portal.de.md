@@ -4,6 +4,7 @@ description = "Das Kundenportal von konto in React und Tailwind: Konten jedes Un
 weight = 90
 
 [extra]
+seo_title = "Kundenportal für Stadtwerke in React"
 topic = "Embed and integrate"
 +++
 
@@ -32,10 +33,10 @@ Sie den Dev-Server mit einem `#token=`-Link. `KONTO_SANDBOX_PORT` wählt einen a
 ## Ausliefern {#serve-it}
 
 kontod liefert das Portal selbst aus, wenn `KONTO_PORTAL` sein Verzeichnis nennt, wie im
-[Container-Image](@/docs/demo.de.md#the-image): unter `/portal/`, und aus diesem
-Verzeichnis nur die Seiten, das Modul und die Assets des Builds. Seine Seite bekommt dann
-eine strengere Richtlinie als die unten: bei jedem Laden eine neue Nonce mit
-`'strict-dynamic'`, und Trusted Types ([Seiten und Header](@/docs/security.de.md#pages-and-headers)).
+[Container-Image](@/docs/demo.de.md#the-image): unter `/portal/`, und aus diesem Verzeichnis
+nur die Seiten, das Modul und die Assets des Builds. Seine Seite bekommt dann eine strengere
+Richtlinie als die unten: bei jedem Laden eine neue Nonce mit `'strict-dynamic'`, und
+Trusted Types ([Seiten und Header](@/docs/security.de.md#pages-and-headers)).
 
 Oder Sie liefern es selbst aus. `npm run build` in `web/` schreibt `web/dist/`:
 `index.html`, `demo.html` (die Seite, die diese Website einbettet; lassen Sie sie weg) und

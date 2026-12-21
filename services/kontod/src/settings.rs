@@ -87,7 +87,8 @@ pub(crate) fn iban(text: &str) -> Result<String, Problem> {
     }
 }
 
-fn email(text: &str) -> Result<String, Problem> {
+/// A plausible e-mail address, trimmed.
+pub(crate) fn email(text: &str) -> Result<String, Refusal> {
     let text = text.trim();
     let plausible = text.len() <= 254
         && !text.chars().any(|c| c.is_whitespace() || c.is_control())
@@ -101,7 +102,7 @@ fn email(text: &str) -> Result<String, Problem> {
     if plausible {
         Ok(text.to_owned())
     } else {
-        Err(refused(
+        Err(Refusal::new(
             RefusalKind::InvalidText,
             "Bitte eine gültige E-Mail-Adresse angeben.",
         ))
@@ -130,11 +131,8 @@ async fn holder(
     caller: &Caller,
     account: &AccountId,
 ) -> Result<(Buyer, Channel), Problem> {
-    let (buyer, channel) = state
-        .store
-        .holder(caller.creditor.as_str(), account.as_str())
-        .await
-        .map_err(|e| db(&e))?
+    let (buyer, channel) = crate::holders::current(state, caller.creditor.as_str(), account)
+        .await?
         .ok_or_else(|| {
             refused(
                 RefusalKind::HolderMissing,

@@ -4,6 +4,7 @@ description = "Übergeben Sie konto-Nebenbuch an SAP, DATEV oder ein ERP: nummer
 weight = 55
 
 [extra]
+seo_title = "Übergabe an das Hauptbuch: SAP und DATEV-EXTF"
 topic = "Money"
 +++
 
@@ -27,8 +28,8 @@ konto journal ──cut──▶ Übergabe 7 ──adapter──▶ SAP · any E
 
 | Teil | Was es ist |
 |---|---|
-| `postings` | die zu buchenden Zeilen: eine je Buchungsdatum, Art, Soll- und Habenkonto, summiert, mit einem deutschen Text wie „Rechnungen 05.11.2026“ |
-| `documents` | jede Zeile einer Rechnung, Gutschrift, Zahlung, Auszahlung oder zurückgegebenen Auszahlung dahinter, mit ihrer Referenz und dem Vertragskonto; der Drill-down |
+| `postings` | die zu buchenden Zeilen: eine je Buchungsdatum, Art, Soll- und Habenkonto, summiert, mit einem deutschen Text wie „Rechnungen 05.11.2026“, oder „Rechnungen aus Vorsystemen 05.11.2026“ für [Rechnungen aus anderen Systemen](@/docs/receivables.de.md) |
+| `documents` | jede Zeile einer Rechnung, auch aus einem anderen System, Gutschrift, Zahlung, Auszahlung oder zurückgegebenen Auszahlung dahinter, mit ihrer Referenz und dem Vertragskonto; der Drill-down |
 | `totals` | Soll und Haben je Zielkonto, die Zahlen, die das Hauptbuch zurückmeldet |
 | `from`, `to`, `root` | die abgedeckten Journalpositionen und die Wurzel des Journals beim Schnitt |
 | `mapping` | der Digest der Kontenzuordnung, mit der geschnitten wurde |

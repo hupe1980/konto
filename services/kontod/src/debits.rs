@@ -136,7 +136,7 @@ fn check_collection(on: Date, collection: Date) -> Result<(), Problem> {
     ))
 }
 
-/// The account's sealed bills naming `mandate`, split into those issued early enough to
+/// The account's bills naming `mandate`, konto's own and those sealed elsewhere, split into those issued early enough to
 /// announce a collection on `collection` and the rest.
 async fn bills_naming(
     state: &AppState,
@@ -164,6 +164,18 @@ async fn bills_naming(
             announced.push(number.to_string());
         } else {
             late.push(number.to_string());
+        }
+    }
+    for (number, issued) in state
+        .store
+        .receivables_naming(creditor, &mandate.account, &mandate.reference)
+        .await
+        .map_err(|e| db(&e))?
+    {
+        if day::parse(&issued).ok_or(Problem::Internal)? <= latest {
+            announced.push(number);
+        } else {
+            late.push(number);
         }
     }
     Ok((announced, late))

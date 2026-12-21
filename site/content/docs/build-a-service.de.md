@@ -7,14 +7,14 @@ weight = 101
 topic = "Embed and integrate"
 +++
 
-kontod ist die Referenzimplementierung. Ein Drucker für Mahnschreiben, der Connector eines Inkassobüros
-oder eine ERP-Brücke ist ein kleiner Service daneben, und zwei Crates sorgen dafür, dass er sich
-auf der Leitung und im Betrieb wie kontod verhält.
+kontod ist die Referenzimplementierung. Ein Drucker für Mahnschreiben, der Connector eines
+Inkassobüros oder eine ERP-Brücke ist ein kleiner Service daneben, und zwei Crates sorgen
+dafür, dass er sich auf der Leitung und im Betrieb wie kontod verhält.
 
 ```toml
 [dependencies]
-konto-events = { version = "0.13", features = ["envelope"] }
-konto-service = "0.13"
+konto-events = { version = "0.16", features = ["envelope"] }
+konto-service = "0.16"
 ```
 
 | Crate | Liefert |
@@ -54,7 +54,8 @@ cargo run -p konto-service --example dunning_letters
 
 ## Eigene Events senden {#emit-your-own}
 
-Schreiben Sie das Event in der Transaktion seines Fakts und halten Sie die Schreibsperre bis zum Commit:
+Schreiben Sie das Event in der Transaktion seines Fakts und halten Sie die Schreibsperre bis
+zum Commit:
 
 ```rust
 let writer = outbox.writer().await;
@@ -68,6 +69,6 @@ outbox.written();                     // wakes delivery
 
 `written` ist die reale Zeit Ihres Service; `outbox::prune` zählt ab ihr.
 `outbox::page` liefert einen Feed nach Cursor und Zielgruppe; `delivery::Delivery` pusht an
-Abonnenten, signiert und in Reihenfolge; `ops::router` liefert die Probes und Ihre Metriken. Benennen Sie
-Metriken mit dem Präfix Ihres Service und versehen Sie sie nie mit dem Label eines Kunden, eines Kontos oder einer
-Person.
+Abonnenten, signiert und in Reihenfolge; `ops::router` liefert die Probes und Ihre Metriken.
+Benennen Sie Metriken mit dem Präfix Ihres Service und versehen Sie sie nie mit dem Label
+eines Kunden, eines Kontos oder einer Person.

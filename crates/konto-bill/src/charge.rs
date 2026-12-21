@@ -206,16 +206,60 @@ pub struct PaymentReceived {
     pub tax: Option<Decimal>,
 }
 
+/// Where a charge's service lies against the period of the bill that carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Within it.
+    Within,
+    /// Begun before it: billed late.
+    Earlier,
+    /// Ending after it: billed in advance.
+    Later,
+}
+
 impl Charge {
-    /// Whether a bill for `period` takes this charge: a regular charge lies within it, a
-    /// correction of an earlier or the same period goes on the next bill.
+    /// Whether a bill whose charges end with `end` (the first day no longer billed) takes
+    /// this charge: a regular one once its whole service is rendered by then, however long
+    /// ago, so a charge that arrives late goes on the next bill; a correction as soon as its
+    /// period has begun.
     #[must_use]
-    pub fn billable_in(&self, period: konto_core::Period) -> bool {
+    pub fn billable_until(&self, end: Date) -> bool {
         if self.is_correction() {
-            self.period.start() < period.end()
+            self.period.start() < end
         } else {
-            period.contains(&self.period)
+            self.period.end() <= end
         }
+    }
+
+    /// Where the service lies against a bill's `period`.
+    #[must_use]
+    pub fn placed(&self, period: konto_core::Period) -> Place {
+        if period.contains(&self.period) {
+            Place::Within
+        } else if self.period.end() <= period.end() {
+            Place::Earlier
+        } else {
+            Place::Later
+        }
+    }
+
+    /// Its line net on a bill, rounded to the cent.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::overflow`] beyond what a decimal holds.
+    pub fn net(&self) -> Result<Decimal, Refusal> {
+        let exact = match &self.amount {
+            ChargeAmount::Metered {
+                quantity,
+                unit_price,
+                ..
+            } => quantity
+                .checked_mul(*unit_price)
+                .ok_or_else(Refusal::overflow)?,
+            ChargeAmount::Fixed { net } => *net,
+        };
+        Ok(exact.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero))
     }
 
     /// Whether this charge corrects an earlier one.

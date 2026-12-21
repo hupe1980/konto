@@ -1,9 +1,10 @@
 +++
 title = "The bank"
-description = "SEPA direct debit runs as pain.008, bank statements and notifications (camt.053, camt.054) matched to accounts, returns with their reason and fee, and taking over another ledger."
+description = "SEPA direct debit runs as pain.008, camt.053 and camt.054 statements matched to accounts, returns with their reason and fee, and taking over another ledger."
 weight = 62
 
 [extra]
+seo_title = "SEPA direct debit and bank statement matching"
 topic = "Money"
 +++
 
@@ -93,7 +94,7 @@ candidate:
 Exactly one candidate books a payment `bank-<line>`; none or several leave the line `open`,
 with a note saying why. A line is known by the bank's reference, so a camt.054 and the
 camt.053 that repeats it book once, and the same file again answers `replayed`. Another
-file under a message id already read is refused `409 bank_file_changed`. Pending and
+file under a message id already read is refused `422 bank_file_changed`. Pending and
 informational entries are counted, not booked.
 
 ### The open lines

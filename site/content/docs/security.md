@@ -24,10 +24,10 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   that one rule and sees a token read another creditor's account, so the rule is proven to
   be what keeps tenants apart.
 - **Least privilege.** `producer`, `courier`, `portal`, `adapter`, `subscriber`,
-  `accounting` and a customer's session reach only their routes, decided before the body is read; a producer
-  pulls only its own engine's orders and reads only its own engine's events, a delegate
-  reads but does not change an account. Tests call every route with
-  every role and with a customer's session.
+  `accounting` and a customer's session reach only their routes, decided before the body is
+  read; a producer pulls only its own engine's orders and reads only its own engine's
+  events, a delegate reads but does not change an account. Tests call every route with every
+  role and with a customer's session.
 - **Only hashes are configured.** kontod stores the SHA-256 of each token and compares
   every configured hash in constant time.
 
@@ -49,6 +49,9 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   sign-in within 15 minutes, with a passkey or a provider login whose `auth_time` says so;
   a mandate is stored with the text agreed to, ended and never edited, and every change to
   holder, payment and delivery is logged with actor and time. Customers see the IBAN masked.
+- **An engine cannot redirect another's bills.** An engine states a holder only for its own
+  contracts, and the holder id stated first leads the account: a statement by another
+  engine is kept and not used, until the operator resolves it.
 - **Read on every request.** A session reads only the accounts of its current grants;
   revoking a delegation or removing a passkey or a login takes effect on the next request.
   Every other account or bill answers like one that does not exist.
@@ -109,7 +112,7 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   `source` outside the sender's prefix is refused, terms and sections must name the
   sender's engine, and an order outcome changes only an order konto handed to that engine.
 - **Once.** Each event is applied once per sender, source and id; the same id with other
-  content is refused `409`.
+  content is refused `422`.
 - **Read tolerantly, kept strictly.** A field konto does not know is ignored, never stored
   or passed on; only the sector extensions of a product or a site are echoed into orders.
 - **Written with the fact, sent to whom it concerns.** konto's own events are written in

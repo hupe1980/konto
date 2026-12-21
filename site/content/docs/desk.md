@@ -1,9 +1,10 @@
 +++
 title = "The clerk's Desk"
-description = "Staff sign in with a passkey or the operator's login and work at the Arbeitsplatz: find an account by name, number, bill or mandate, settle the worklist, invite customers and colleagues."
+description = "Staff sign in as themselves, find an account by name, number, bill or mandate, see who the bills go to and what is not billed yet, and settle the worklist."
 weight = 89
 
 [extra]
+seo_title = "The clerk's Desk: accounts, search and worklist"
 topic = "Run kontod"
 +++
 
@@ -74,13 +75,17 @@ two colleagues settle the same item at once, one succeeds and the other is told 
 
 ## The Arbeitsplatz
 
-A signed-in colleague sees the Arbeitsplatz instead of the customer's accounts. The search
-sits on top (`/` jumps to it, ↓ and ↑ walk the accounts found, Enter opens the first).
-Below, a count per kind filters the worklist; each item shows how long it has waited and
-settles in place: a payment is assigned after a search that starts from its payer and a
-confirmation, or dismissed with a reason; a payout account is verified; a bill is sent
-again or by post. An opened account shows the customer's overview and bill, the browser's
-Back returns to the list, and **Kunden einladen** makes the customer's invitation code to
-read out on the phone or print. The colleagues stand beside the list, with invite and end.
+- **Search** sits on top: `/` jumps to it, ↓ and ↑ walk the accounts found, Enter opens the
+  first.
+- **The worklist** is filtered by a count per kind and shows how long each item has waited.
+  Everything settles in place: a payment is assigned after a search that starts from its
+  payer, or dismissed with a reason; a payout account is verified; a bill is sent again or by
+  post.
+- **An opened account** shows the **Rechnungsempfänger** (who the bills go to and how, who
+  stated it, a change ahead), **Noch nicht abgerechnet** (delivered charges no bill has taken
+  yet), and the customer's own overview and bill. The browser's Back returns to the list.
+- **Kunden einladen** makes the customer's invitation code, to read out on the phone or print.
+- **Colleagues** stand beside the list, with invite and end.
+
 The sandbox (`just portal`) prints a colleague's invitation and seeds one item of each kind
 but a return.

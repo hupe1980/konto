@@ -1,9 +1,10 @@
 +++
 title = "Command line"
-description = "The konto command: check a bill to the cent, or an Übergabe to the general ledger and its DATEV batches, render a bill as PDF, XRechnung or HTML, and explain what changed between two bills."
+description = "Check a bill to the cent, verify an Übergabe and its DATEV batches, render a bill as PDF, XRechnung or HTML, and explain what changed between two bills."
 weight = 108
 
 [extra]
+seo_title = "The konto command: check and render e-invoices"
 topic = "Reference"
 +++
 

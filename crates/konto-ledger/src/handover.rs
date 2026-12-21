@@ -265,6 +265,8 @@ pub fn kind_text(kind: &str) -> &'static str {
         "bill" => "Rechnungen",
         "gutschrift" => "Gutschriften",
         "statement" => "Aufstellungen",
+        "receivable" => "Rechnungen aus Vorsystemen",
+        "cancellation" => "Stornos aus Vorsystemen",
         "payment" => "Zahlungseingänge",
         "payout" => "Auszahlungen",
         "payout-return" => "Rücküberweisungen",

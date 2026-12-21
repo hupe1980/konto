@@ -164,6 +164,94 @@ describe("the Arbeitsplatz", () => {
     expect(screen.queryByRole("heading", { name: /Arbeitsliste/ })).toBeNull();
   });
 
+  it("shows who the bills go to, who said so and the change ahead", async () => {
+    const buyer = {
+      name: "Erika Mustermann",
+      address: {
+        lines: ["Musterstraße 4"],
+        post_code: "12345",
+        city: "Musterstadt",
+        country: "DE",
+      },
+      electronic_address: "erika@example.org",
+    };
+    const at = "GET /v1/accounts/VK-1/holder";
+    history.replaceState(null, "", "#konto=VK-1");
+    const calls = kontod({
+      ...desk,
+      [at]: {
+        buyer,
+        delivery: "email",
+        stated_by: { holder: "mako:holder/H-1", valid_from_de: "01.12.2026" },
+        next: {
+          valid_from_de: "01.03.2027",
+          buyer: { ...buyer, address: { ...buyer.address, lines: ["Neue Gasse 9"] } },
+        },
+      },
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    let card = await screen.findByRole("region", { name: "Rechnungsempfänger" });
+    expect(within(card).getByText("erika@example.org")).toBeTruthy();
+    expect(within(card).getByText("mako:holder/H-1")).toBeTruthy();
+    expect(within(card).getByRole("heading", { name: "Ab 01.03.2027" })).toBeTruthy();
+    expect(within(card).getByText("Neue Gasse 9")).toBeTruthy();
+    expect(calls.find((c) => c.path.endsWith("/holder"))?.search).toBe("?creditor=sw");
+    cleanup();
+
+    // A clerk entered it: by post, and nobody else to ask.
+    kontod({ ...desk, [at]: { buyer, delivery: "post", stated_by: null, next: null } });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    card = await screen.findByRole("region", { name: "Rechnungsempfänger" });
+    expect(within(card).getByText("Rechnungen per Post")).toBeTruthy();
+    expect(within(card).getByText("Von Hand erfasst")).toBeTruthy();
+  });
+
+  it("shows what no bill has taken yet, and says when everything is billed", async () => {
+    const overview = {
+      account: "VK-1",
+      open: { amount: "0.00", text_de: "Ausgeglichen", hint_de: "", returned: null, notice: null },
+      last_bill: null,
+      timeline: [
+        {
+          date: "2027-02-03",
+          kind: "receivable",
+          text_de: "Rechnung TK-2027-000001, gesondert zugestellt",
+          amount: "40.00",
+          balance: "40.00",
+          reference: "TK-2027-000001",
+        },
+      ],
+    };
+    const lines = [
+      {
+        charge: "c-1",
+        contract: "telco:vertrag/1",
+        description: "Glasfaser 500, Februar",
+        start: "2027-02-01",
+        end: "2027-03-01",
+        net: "33.61",
+      },
+    ];
+    const at = "GET /v1/accounts/VK-1/charges";
+    const answers = { ...desk, "GET /v1/accounts/VK-1/overview": overview };
+    history.replaceState(null, "", "#konto=VK-1");
+    const calls = kontod({ ...answers, [at]: { lines, net: "33.61" } });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    const card = await screen.findByRole("region", { name: "Noch nicht abgerechnet" });
+    expect(within(card).getByText("Glasfaser 500, Februar")).toBeTruthy();
+    expect(within(card).getByText("01.02.2027 bis 28.02.2027")).toBeTruthy();
+    expect(within(card).getAllByText(/33,61/)).toHaveLength(2);
+    expect(calls.find((c) => c.path.endsWith("/charges"))?.search).toBe("?creditor=sw");
+    // An invoice another system sealed is a line of the Verlauf without a bill to open.
+    expect(await screen.findByText(/^Rechnung TK-2027-000001, gesondert/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /TK-2027-000001/ })).toBeNull();
+    cleanup();
+
+    kontod({ ...answers, [at]: { lines: [], net: "0" } });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    await screen.findByText("Alles, was geliefert wurde, steht auf einer Rechnung.");
+  });
+
   it("assigns a payment after a search that starts from its payer, and a confirmation", async () => {
     const calls = kontod({
       ...desk,

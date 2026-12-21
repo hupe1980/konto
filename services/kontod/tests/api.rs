@@ -47,7 +47,7 @@ async fn the_household_money_path_over_the_inbox() {
             .iter()
             .map(|c| c["id"].clone())
             .collect::<Vec<_>>(),
-        [json!("strom-2026-12-arbeit")]
+        [json!("mako:strom-2026-12-arbeit")]
     );
     assert_eq!(store.billed(A, "R-2027-000001").await.unwrap().len(), 5);
     let (status, problem, _) = call(
@@ -163,7 +163,7 @@ async fn delivery_is_immutable_and_checked() {
     assert_eq!(
         (status, problem["type"].clone(), problem["subject"].clone()),
         (
-            StatusCode::CONFLICT,
+            StatusCode::UNPROCESSABLE_ENTITY,
             json!("urn:konto:refusal:duplicate_id"),
             json!("strom-2027-01-grund")
         )
@@ -295,6 +295,8 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/charges",
                 "/v1/charges/{charge}/evidence",
                 "/v1/sections",
+                "/v1/receivables",
+                "POST /v1/accounts/{account}/holder",
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
@@ -485,7 +487,7 @@ async fn a_missing_section_is_named() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!("urn:konto:refusal:unknown_section"),
-            json!("glasfaser")
+            json!("wasser")
         )
     );
 }
@@ -524,7 +526,7 @@ async fn no_caller_crosses_creditors() {
             .iter()
             .map(|c| c["id"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["strom-2026-12-arbeit"]
+        ["mako:strom-2026-12-arbeit"]
     );
     let payment = json!({ "id": "x", "account": ACCOUNT, "creditor": A, "date": "2027-03-01", "description": "x", "amount": "5.00" });
     let (status, problem, _) =
@@ -947,6 +949,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
                 "/v1/charges",
                 "/v1/charges/{charge}/evidence",
                 "/v1/sections",
+                "/v1/receivables",
                 "/v1/bills/preview",
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
@@ -955,6 +958,7 @@ async fn a_producer_is_refused_before_the_body_is_read() {
             ]
             .contains(p)
             && (*p != "/v1/sites" || *m != "GET")
+            && (*p != "/v1/accounts/{account}/holder" || *m != "POST")
     }) {
         let concrete = path
             .replace("{number}", "R-1")

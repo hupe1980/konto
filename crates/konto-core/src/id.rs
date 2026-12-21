@@ -9,19 +9,25 @@ use crate::refusal::{Refusal, RefusalKind};
 /// The longest identifier konto accepts, in bytes.
 pub const MAX_ID_LEN: usize = 128;
 
-fn check(what: &str, value: &str) -> Result<(), Refusal> {
-    if value.is_empty() || value.len() > MAX_ID_LEN || value.chars().any(char::is_control) {
+/// The longest [`ChargeId`], in bytes: a producer's name, a colon and its reference.
+pub const MAX_CHARGE_ID_LEN: usize = 64 + 1 + MAX_ID_LEN;
+
+fn check(what: &str, value: &str, max: usize) -> Result<(), Refusal> {
+    if value.is_empty() || value.len() > max || value.chars().any(char::is_control) {
         return Err(Refusal::new(
             RefusalKind::InvalidId,
             format!("Die Kennung „{what}“ ist leer, zu lang oder enthält Steuerzeichen."),
         )
-        .about(value.chars().take(MAX_ID_LEN).collect::<String>()));
+        .about(value.chars().take(max).collect::<String>()));
     }
     Ok(())
 }
 
 macro_rules! id {
     ($(#[$doc:meta])* $name:ident, $label:literal) => {
+        id!($(#[$doc])* $name, $label, MAX_ID_LEN);
+    };
+    ($(#[$doc:meta])* $name:ident, $label:literal, $max:ident) => {
         $(#[$doc])*
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(try_from = "String", into = "String")]
@@ -32,11 +38,11 @@ macro_rules! id {
             ///
             /// # Errors
             ///
-            /// [`RefusalKind::InvalidId`] if it is empty, longer than [`MAX_ID_LEN`] bytes
-            /// or contains a control character.
+            /// [`RefusalKind::InvalidId`] if it is empty, contains a control character or is
+            #[doc = concat!("longer than [`", stringify!($max), "`] bytes.")]
             pub fn new(value: impl Into<String>) -> Result<Self, Refusal> {
                 let value = value.into();
-                check($label, &value)?;
+                check($label, &value, $max)?;
                 Ok(Self(value))
             }
 
@@ -79,9 +85,11 @@ id!(
     "Gläubiger"
 );
 id!(
-    /// A rated charge, as its producer identifies it.
+    /// A rated charge, unique per creditor. A caller that takes charges from several
+    /// producers puts the producer's name in front of its reference: `mako:strom/2027-01`.
     ChargeId,
-    "Position"
+    "Position",
+    MAX_CHARGE_ID_LEN
 );
 id!(
     /// A bill section, as its producer names it.
@@ -127,7 +135,8 @@ mod tests {
     #[test]
     fn rejects_empty_long_and_control() {
         assert!(ChargeId::new("").is_err());
-        assert!(ChargeId::new("a".repeat(129)).is_err());
+        assert!(ChargeId::new("a".repeat(194)).is_err());
+        assert!(AccountId::new("a".repeat(129)).is_err());
         assert!(ChargeId::new("a\nb").is_err());
         assert_eq!(
             ChargeId::new("strom-2027-01").unwrap().as_str(),

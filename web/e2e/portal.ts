@@ -137,7 +137,7 @@ try {
     await page.screenshot({ path: `${process.env.KONTO_SHOT}.phone.png`, fullPage: true });
 
   // A value changed on the way is named with its line.
-  await page.route("**/evidence/gemeinschaft*", async (route) => {
+  await page.route("**/evidence/mako%3Agemeinschaft*", async (route) => {
     const response = await route.fetch();
     const evidence = (await response.json()) as {
       document: { trace: { values: string[] } };
@@ -447,6 +447,13 @@ try {
   await page.getByText(/(Konto|Konten) gefunden\./).waitFor();
   await find.press("Enter");
   await page.getByRole("heading", { level: 2, name: /^Konto / }).waitFor();
+  // What was delivered and waits for a later bill is on the account's page.
+  const unbilled = page.getByRole("region", { name: "Noch nicht abgerechnet" });
+  await unbilled.getByText("Glasfaser 500 Mbit/s, Februar").waitFor();
+  // Who the bills go to, and the move the contract system announced.
+  const recipient = page.getByRole("region", { name: "Rechnungsempfänger" });
+  await recipient.getByRole("heading", { name: /^Ab 01\./ }).waitFor();
+  await recipient.getByText("Neue Gasse 9").waitFor();
   await page.getByRole("button", { name: "Einladungscode erzeugen" }).click();
   assert.match(await page.locator("[data-code]").innerText(), /^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
   await page.getByRole("button", { name: "Drucken" }).waitFor();

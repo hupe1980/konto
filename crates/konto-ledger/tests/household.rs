@@ -68,7 +68,7 @@ fn payment(id: &str, amount: &str, date: &str) -> PaymentReceived {
 #[test]
 fn a_sealed_bill_becomes_three_open_items() {
     let mut books = books();
-    let posted = books.post_bill(&sealed()).unwrap();
+    let posted = books.post_bill(&sealed()).unwrap().unwrap();
     assert!(!posted.replayed);
     let items = books.items(&account()).unwrap();
     let debits: Vec<_> = items.iter().filter(|i| i.side == Side::Debit).collect();
@@ -108,7 +108,7 @@ fn a_sealed_bill_becomes_three_open_items() {
     books.audit().unwrap();
 
     // a retry books nothing
-    let again = books.post_bill(&sealed()).unwrap();
+    let again = books.post_bill(&sealed()).unwrap().unwrap();
     assert!(again.replayed && again.entry == posted.entry);
     assert_eq!(books.items(&account()).unwrap(), items);
     books.audit().unwrap();

@@ -4,6 +4,7 @@ description = "Follow a billed quantity to its quarter hours: the producer's tra
 weight = 35
 
 [extra]
+seo_title = "Quarter-hour evidence behind an energy bill"
 topic = "The bill"
 +++
 
@@ -66,7 +67,10 @@ Deliver the charge first. konto then refuses, and stores nothing:
 | `evidence_invalid` | a gap, a wrong start, another unit, a malformed value, or a sum that is not the billed quantity |
 | `evidence_missing` | a correction whose position before it has no evidence yet |
 
-The same document again is a replay. A charge without evidence is billed as before.
+The engine names the charge by the reference it sent; the reads below use the line's id on
+the bill, `mako:gemeinschaft/VK-4000101/2026-10`.
+
+The same document again is a replay. A charge without evidence is billed all the same.
 
 ## Days with 23 and 25 hours
 
@@ -92,13 +96,13 @@ A late change of a dated price is a Storno and a new rating, delivered together;
 
 ## What the customer sees
 
-On a line with evidence the [Kundenportal](@/docs/portal.md) offers **Herleitung**: the rule,
-the days as a calendar with each day's quantity, and the chosen day's intervals with their
-factors. The values come from kontod, but the browser believes none of them: it checks the
-digest against the sealed bill, the period, and the sum, with the code kontod used. A
-correction is checked against the position before it, from the sealed bill that carried it. **Rechnung nachrechnen** checks
-every such line too and names the first that differs; values that cannot be loaded are
-reported as unchecked.
+On a line with evidence the [Kundenportal](@/docs/portal.md) offers **Herleitung**: the
+rule, the days as a calendar with each day's quantity, and the chosen day's intervals with
+their factors. The values come from kontod, but the browser believes none of them: it checks
+the digest against the sealed bill, the period, and the sum, with the code kontod used. A
+correction is checked against the position before it, from the sealed bill that carried it.
+**Rechnung nachrechnen** checks every such line too and names the first that differs; values
+that cannot be loaded are reported as unchecked.
 
 On a Gutschrift the quantities are shown as the generator reads them: what was fed in is
 positive.

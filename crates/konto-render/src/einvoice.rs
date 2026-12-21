@@ -294,7 +294,8 @@ pub const MAX_LINE_NOTE: usize = 512;
 
 /// Make every line identify its service without the PDF: its period (BG-26), the contract
 /// it was rated under (BT-128), the producer's product (BT-155) and a note (BT-127) with the
-/// section's heading and, for a correction, what it does and the bill it corrects. The
+/// section's heading and, for a correction, what it does and the bill it corrects; for a
+/// service outside the billing period, that it is billed late or in advance. The
 /// lines are in the bill's order, which is the order of `computed`.
 fn identify_lines(bill: &Bill, invoice: &mut Invoice) -> Result<(), Refusal> {
     let r = &bill.request;
@@ -311,7 +312,7 @@ fn identify_lines(bill: &Bill, invoice: &mut Invoice) -> Result<(), Refusal> {
             .previous_day()
             .ok_or_else(Refusal::overflow)?;
         // A line period must lie within the invoice period (PEPPOL-EN16931-R110, R111), so a
-        // correction of an earlier month names its period in the note instead.
+        // line of another month names its period in the note instead.
         let inside = r.period.contains(&charge.period);
         if inside {
             line.period = Some(Period {
@@ -338,6 +339,8 @@ fn identify_lines(bill: &Bill, invoice: &mut Invoice) -> Result<(), Refusal> {
                     konto_core::format_date_de(p.issue_date)
                 );
             }
+        } else if let Some(tag) = crate::view::place_tag(charge.placed(r.period)) {
+            let _ = write!(note, ": {tag}");
         }
         if !inside {
             let _ = write!(

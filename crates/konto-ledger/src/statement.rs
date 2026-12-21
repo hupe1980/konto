@@ -17,6 +17,8 @@ use crate::books::{Books, decimal, ledger};
 pub enum EntryKind {
     /// A sealed bill.
     Bill,
+    /// An invoice another system sealed and sent, or its cancellation: konto holds no document.
+    Receivable,
     /// A payment received, a direct debit, or its return.
     Payment,
     /// A credit paid out by transfer, or its return.
@@ -177,6 +179,23 @@ fn describe(
             };
             let text = format!("{title} {}", bill.as_deref().unwrap_or_default());
             (EntryKind::Bill, bill, text)
+        }
+        "receivable" => {
+            let bill = dim("bill");
+            let text = format!(
+                "Rechnung {}, gesondert zugestellt",
+                bill.as_deref().unwrap_or_default()
+            );
+            (EntryKind::Receivable, bill, text)
+        }
+        "cancellation" => {
+            let bill = dim("bill");
+            let text = format!(
+                "Storno {} zur Rechnung {}, gesondert zugestellt",
+                bill.as_deref().unwrap_or_default(),
+                dim("cancels").unwrap_or_default()
+            );
+            (EntryKind::Receivable, bill, text)
         }
         "payment" => {
             let payment = dim("payment");

@@ -804,7 +804,7 @@ async fn the_engine_traces_each_claim_to_its_own_charges_on(url: &str) {
 }
 
 /// The engine of a charge is the one whose token or signed event delivered it; the same
-/// reference from another engine is not a replay.
+/// reference from another engine is that engine's own line.
 async fn a_charge_belongs_to_the_engine_that_delivered_it_on(url: &str) {
     let (app, _) = service(url).await;
     holder(&app).await;
@@ -824,11 +824,8 @@ async fn a_charge_belongs_to_the_engine_that_delivered_it_on(url: &str) {
         (status, answer["replayed"].clone()),
         (StatusCode::OK, json!(1))
     );
-    let (status, problem) = deliver(&app, TOKEN_TELCO, std::slice::from_ref(&line)).await;
-    assert_eq!(
-        (status, kind(&problem)),
-        (StatusCode::CONFLICT, "duplicate_id".to_owned())
-    );
+    let (status, answer) = deliver(&app, TOKEN_TELCO, std::slice::from_ref(&line)).await;
+    assert_eq!((status, &answer["received"]), (StatusCode::OK, &json!(1)));
     // By signed event, the sender's engine.
     let mut event = at_supply_point("msb-2026-12-site-b", 'b');
     event["account"] = json!(ACCOUNT);
@@ -840,10 +837,12 @@ async fn a_charge_belongs_to_the_engine_that_delivered_it_on(url: &str) {
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     event.as_object_mut().unwrap().remove("account");
-    let (status, problem) = deliver(&app, TOKEN_P, &[event]).await;
+    let (status, answer) = deliver(&app, TOKEN_P, std::slice::from_ref(&event)).await;
+    assert_eq!((status, &answer["received"]), (StatusCode::OK, &json!(1)));
+    let (_, answer) = deliver(&app, TOKEN_TELCO, &[event]).await;
     assert_eq!(
-        (status, kind(&problem)),
-        (StatusCode::CONFLICT, "duplicate_id".to_owned())
+        answer["replayed"], 1,
+        "by event or request, telco's line is one"
     );
 }
 

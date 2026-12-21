@@ -31,6 +31,27 @@ fn another_profile_is_refused_an_unknown_field_ignored() {
     assert!(receive(&doc).is_err());
 }
 
+#[test]
+fn a_fact_and_a_text_may_name_their_norm() {
+    let mut doc: Value = serde_json::from_str(EXAMPLE).unwrap();
+    let plain = receive(&doc).unwrap();
+    doc["facts"][0]["basis"] = "§ 40 Abs. 2 Nr. 3 EnWG".into();
+    doc["blocks"][0]["basis"] = "§ 40 Abs. 2 Nr. 11 EnWG".into();
+    let named = receive(&doc).unwrap();
+    assert_eq!(named.section, plain.section);
+    assert_ne!(named.digest, plain.digest, "the digest covers it");
+
+    let mut long = doc.clone();
+    long["facts"][0]["basis"] = "§".repeat(81).into();
+    assert!(receive(&long).unwrap_err().message.contains("basis"));
+    for member in ["facts", "blocks"] {
+        let mut misspelt = doc.clone();
+        misspelt[member][0]["bases"] = "§ 40 EnWG".into();
+        let refusal = receive(&misspelt).unwrap_err();
+        assert!(refusal.message.contains("bases"), "{}", refusal.message);
+    }
+}
+
 /// A market location's eleventh digit checks the first ten (BDEW, MaLo-ID): odd places
 /// summed, even places doubled and summed, the check digit makes the total a multiple of ten.
 fn malo_checks(id: &str) -> bool {

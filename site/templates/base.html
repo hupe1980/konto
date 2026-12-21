@@ -9,7 +9,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {%- if page -%}
-  {%- set page_title = page.title -%}
+  {%- set page_title = page.extra.seo_title | default(value=page.title) -%}
   {%- set page_desc = page.description | default(value=config.description) -%}
   {%- set canonical = page.permalink -%}
 {%- elif section and not section.extra.is_home -%}

@@ -4,6 +4,7 @@ description = "Mahnung, Sperrandrohung, Sperrvorschlag und Ratenplan nach den Re
 weight = 60
 
 [extra]
+seo_title = "Mahnwesen, Sperrvorschlag und Ratenplan"
 topic = "Money"
 +++
 
@@ -91,9 +92,9 @@ curl -s -H "Authorization: Bearer $ADAPTER" -H 'Content-Type: application/json' 
 
 Eine Lieferstelle (Engine und `component`) hat zu jedem Zeitpunkt eine aktive Bindung.
 Dieselbe Bindung erneut ist ein Replay; jeder andere Inhalt, solange sie gebunden ist, wird
-mit `409 site_bound` abgelehnt. Eine Lieferstelle zieht also zuerst mit
-`DELETE /v1/sites/{id}` um, dann folgt eine neue Bindung. Aufgehobene Bindungen bleiben
-erhalten, mit der Angabe, wer sie wann aufgehoben hat; die Löschung eines Kontos hebt seine Bindungen
+mit `409 site_bound` abgelehnt. Eine Lieferstelle zieht also zuerst mit `DELETE
+/v1/sites/{id}` um, dann folgt eine neue Bindung. Aufgehobene Bindungen bleiben erhalten,
+mit der Angabe, wer sie wann aufgehoben hat; die Löschung eines Kontos hebt seine Bindungen
 auf. Die Engine liest `GET /v1/sites?component=V-77/1` mit ihrem Erzeuger-Token, bevor sie
 einen Auftrag ausführt, und sieht nur ihre eigenen Lieferstellen.
 
@@ -199,9 +200,10 @@ Anzahl als `total`:
   hat, anhand ihres Tokens oder ihrer signierten Events. Eine Position, die eine andere
   Engine auf den Vertrag geliefert hat, wird nie genannt; `withheld` zählt sie.
 - **Gesagt, nicht geraten.** `trace` ist `traced`, wenn jede Position der Forderung genannt
-  ist, `incomplete`, wenn einige zurückgehalten wurden, und `untraced`, wenn konto die
-  Rechnung der Forderung nicht lesen kann; das `trace` der Antwort selbst ist nur dann
-  `traced`, wenn es jede Forderung ist.
+  ist, `incomplete`, wenn einige zurückgehalten wurden, `elsewhere` bei einer [Rechnung aus
+  einem anderen System](@/docs/receivables.de.md), deren Positionen ihr Aussteller nachweist,
+  und `untraced`, wenn konto die Rechnung der Forderung nicht lesen kann. Das `trace` der
+  Antwort selbst ist das schwächste ihrer Forderungen.
 - **Festgeschrieben bei der Entscheidung.** `open` ist, was damals offen blieb, nach den
   vorher zugeordneten Abschlägen und Zahlungen; ein späterer Zahlungseingang, eine spätere
   Rechnung oder Korrektur ändert hier nichts. konto ordnet einer Forderung zu, nicht einer
