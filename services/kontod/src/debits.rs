@@ -407,6 +407,11 @@ fn collection_file(
     })
 }
 
+/// The id of a run's payment information block, which the bank quotes back.
+pub(crate) fn block_id(run: &str, sequence: &str) -> String {
+    format!("{run}-{sequence}")
+}
+
 /// The run as sepa will write it: one payment information block per sequence type.
 fn collection(
     seller: &konto_bill::Seller,
@@ -424,7 +429,7 @@ fn collection(
     ] {
         let mut group =
             sepa::DirectDebitGroup::new(&sepa_text(&seller.name), &iban, &id, collection)
-                .with_payment_info_id(format!("{}-{code}", run.id))
+                .with_payment_info_id(block_id(&run.id, code))
                 .with_sequence_type(sequence);
         let mut any = false;
         for d in debits.iter().filter(|d| d.sequence == code) {

@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use time::Date;
 
 use crate::auth::{Caller, Ledger};
-use crate::debits::{Outcome, book_return, reason_code};
+use crate::debits::{Outcome, block_id, book_return, reason_code};
 use crate::emit::{Fact, OPERATOR, to};
 use crate::problem::Problem;
 use crate::routes::Body;
@@ -231,8 +231,27 @@ struct Parsed {
 
 struct Status {
     run: String,
-    /// `(end-to-end id or None for a whole block, payment information id, reason)`.
-    rejected: Vec<(Option<String>, Option<String>, String)>,
+    /// The most specific first, so a transaction's own reason wins over its block's.
+    rejected: Vec<Rejection>,
+}
+
+/// What the bank rejected, and why.
+#[derive(Debug, PartialEq, Eq)]
+struct Rejection {
+    scope: Scope,
+    code: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Scope {
+    /// One transaction, by its end-to-end id.
+    Transaction(String),
+    /// A payment information block, by its id.
+    Block(String),
+    /// The whole file.
+    File,
+    /// Something the report does not name: never widened to its block or file.
+    Unnamed,
 }
 
 fn kind(xml: &str) -> Option<&'static str> {
@@ -242,40 +261,61 @@ fn kind(xml: &str) -> Option<&'static str> {
         .find(|k| head.contains(&format!("xsd:{k}")))
 }
 
-/// The rejections of a status report, at whichever level the bank explains them: the whole
-/// file, a payment information block, or one transaction.
-fn rejections(doc: &sepa::Pain002Document) -> Vec<(Option<String>, Option<String>, String)> {
-    let code = |codes: &[sepa::ReasonCode]| {
-        codes
-            .first()
+/// The rejections of a status report, at whichever level the bank explains them. A
+/// transaction without a status of its own has its block's, else the file's.
+fn rejections(doc: &sepa::Pain002Document) -> Vec<Rejection> {
+    let rejected =
+        |s: &Option<sepa::PaymentStatus>| s.as_ref().is_some_and(sepa::PaymentStatus::is_rejected);
+    let code = |levels: &[&[sepa::ReasonCode]]| {
+        levels
+            .iter()
+            .find_map(|codes| codes.first())
             .map_or_else(|| "NARR".to_owned(), |c| c.as_code().to_owned())
     };
-    let mut rejected = Vec::new();
-    if doc
-        .group_status
-        .as_ref()
-        .is_some_and(sepa::PaymentStatus::is_rejected)
-    {
-        rejected.push((None, None, code(&doc.group_reason_codes)));
-    }
+    let file = rejected(&doc.group_status);
+    let (mut transactions, mut blocks) = (Vec::new(), Vec::new());
     for block in &doc.payment_info_statuses {
-        if block
-            .status
-            .as_ref()
-            .is_some_and(sepa::PaymentStatus::is_rejected)
-            && block.transactions.is_empty()
-        {
-            rejected.push((
-                None,
-                block.original_payment_info_id.clone(),
-                code(&block.reason_codes),
-            ));
+        let whole = rejected(&block.status);
+        let above = whole || (block.status.is_none() && file);
+        for tx in &block.transactions {
+            if !(tx.is_rejected() || (tx.status.is_none() && above)) {
+                continue;
+            }
+            let scope = match &tx.refs.end_to_end_id {
+                Some(id) => Scope::Transaction(id.clone()),
+                // Its block or the file is rejected as a whole and covers it.
+                None if whole || file => continue,
+                None => Scope::Unnamed,
+            };
+            transactions.push(Rejection {
+                scope,
+                code: code(&[
+                    &tx.reason_codes,
+                    &block.reason_codes,
+                    &doc.group_reason_codes,
+                ]),
+            });
         }
-        for tx in block.transactions.iter().filter(|t| t.is_rejected()) {
-            rejected.push((tx.refs.end_to_end_id.clone(), None, code(&tx.reason_codes)));
+        if whole {
+            let scope = match &block.original_payment_info_id {
+                Some(id) => Scope::Block(id.clone()),
+                None if file => continue,
+                None => Scope::Unnamed,
+            };
+            blocks.push(Rejection {
+                scope,
+                code: code(&[&block.reason_codes, &doc.group_reason_codes]),
+            });
         }
     }
-    rejected
+    transactions.append(&mut blocks);
+    if file {
+        transactions.push(Rejection {
+            scope: Scope::File,
+            code: code(&[&doc.group_reason_codes]),
+        });
+    }
+    transactions
 }
 
 fn parse(seller: &konto_bill::Seller, xml: &str) -> Result<Parsed, Problem> {
@@ -657,7 +697,9 @@ async fn take(state: &AppState, caller: &Caller, read: Read) -> Result<LineRow, 
     Ok(line)
 }
 
-/// Book a status report's rejections: a debit is reopened, a transfer booked back.
+/// Book a status report's rejections within the run it names: a debit is reopened, a
+/// transfer booked back, each once. A rejection the run does not contain stays open for a
+/// clerk.
 async fn take_status(
     state: &AppState,
     caller: &Caller,
@@ -685,17 +727,40 @@ async fn take_status(
         ));
     }
     let mut out = Vec::new();
-    for (e2e, block, code) in status.rejected {
+    let mut done = BTreeSet::new();
+    for (n, Rejection { scope, code }) in status.rejected.into_iter().enumerate() {
         let code = reason_code(&code).unwrap_or_else(|_| "NARR".into());
-        let hit = |id: &str| match (&e2e, &block) {
-            (Some(e2e), _) => id == e2e,
-            (None, Some(block)) => block
-                .rsplit('-')
-                .next()
-                .is_some_and(|seq| debits.iter().any(|d| d.id == id && d.sequence == seq)),
-            (None, None) => true,
+        // A direct debit file has one block per sequence type, a transfer file one named
+        // like its run.
+        let hit = |id: &str, block: &str| match &scope {
+            Scope::Transaction(e2e) => id == e2e,
+            Scope::Block(named) => named == block,
+            Scope::File => true,
+            Scope::Unnamed => false,
         };
-        for debit in debits.iter().filter(|d| hit(&d.id)) {
+        let debits: Vec<&DebitRow> = debits
+            .iter()
+            .filter(|d| hit(&d.id, &block_id(&d.run, &d.sequence)))
+            .collect();
+        let payouts: Vec<&PayoutRow> = payouts.iter().filter(|p| hit(&p.id, &p.run)).collect();
+        if debits.is_empty() && payouts.is_empty() {
+            out.push(
+                unmatched(
+                    state,
+                    caller,
+                    (message, n),
+                    &status.run,
+                    (&scope, &code),
+                    on,
+                )
+                .await?,
+            );
+            continue;
+        }
+        for debit in debits {
+            if !done.insert(debit.id.clone()) {
+                continue;
+            }
             let mut line = status_line(message, &debit.id, &code, on);
             line.account = Some(debit.account.clone());
             line.target = Some(format!("debit-return:{}", debit.id));
@@ -712,10 +777,10 @@ async fn take_status(
             }
             out.push(line);
         }
-        for payout in payouts
-            .iter()
-            .filter(|p| e2e.as_deref().is_none_or(|e| e == p.id))
-        {
+        for payout in payouts {
+            if !done.insert(payout.id.clone()) {
+                continue;
+            }
             let mut line = status_line(message, &payout.id, &code, on);
             line.account = Some(payout.account.clone());
             line.target = Some(format!("payout-return:{}", payout.id));
@@ -736,6 +801,52 @@ async fn take_status(
         }
     }
     Ok(out)
+}
+
+/// Keep the report's `n`th rejection, which names nothing in `run`, open for a clerk; as it
+/// stands when the same report was read before.
+async fn unmatched(
+    state: &AppState,
+    caller: &Caller,
+    (message, n): (&str, usize),
+    run: &str,
+    (scope, code): (&Scope, &str),
+    on: Date,
+) -> Result<LineRow, Problem> {
+    let id = line_id(&[message, "unmatched", &n.to_string()]);
+    if let Some(known) = state
+        .store
+        .bank_line(caller.creditor.as_str(), &id)
+        .await
+        .map_err(|e| db(&e))?
+    {
+        return Ok(known);
+    }
+    let short = |t: &str| t.chars().take(35).collect::<String>();
+    let mut line = status_line(message, "", code, on);
+    line.id = id;
+    line.state = "open".into();
+    line.rule = None;
+    line.end_to_end = None;
+    let why = reason_label(code);
+    line.note = Some(match scope {
+        Scope::Transaction(e2e) => {
+            line.end_to_end = Some(short(e2e));
+            format!(
+                "Die Bank lehnt die Zahlung {} ab ({why}), der Lauf {run} enthält sie nicht.",
+                short(e2e)
+            )
+        }
+        Scope::Block(block) => format!(
+            "Die Bank lehnt den Zahlungsblock {} ab ({why}), der Lauf {run} enthält ihn nicht.",
+            short(block)
+        ),
+        Scope::File | Scope::Unnamed => format!(
+            "Die Bank lehnt eine Zahlung aus dem Lauf {run} ab ({why}), nennt aber nicht, welche."
+        ),
+    });
+    keep(state, caller, &line).await?;
+    Ok(line)
 }
 
 fn status_line(message: &str, id: &str, code: &str, on: Date) -> LineRow {

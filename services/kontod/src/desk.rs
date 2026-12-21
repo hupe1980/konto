@@ -300,12 +300,10 @@ async fn bank_lines(state: &AppState, caller: &Caller) -> Result<Vec<Value>, Pro
             .remittance
             .as_deref()
             .map_or_else(String::new, |r| format!(", „{r}“"));
-        let mut entry = item(
-            "bank_line",
-            &line.id,
-            line.account.as_deref(),
-            booked,
-            &format!(
+        // A rejection from a status report moves no money; its note says what is unclear.
+        let sentence = match &line.note {
+            Some(note) if amount.is_zero() => note.clone(),
+            _ => format!(
                 "{} {} am {} von {from}{text}: keine Regel hat ihn zugeordnet.",
                 if amount < Decimal::ZERO {
                     "Ausgang"
@@ -315,9 +313,23 @@ async fn bank_lines(state: &AppState, caller: &Caller) -> Result<Vec<Value>, Pro
                 format_eur_signed(amount),
                 format_date_de(booked),
             ),
+        };
+        let mut entry = item(
+            "bank_line",
+            &line.id,
+            line.account.as_deref(),
+            booked,
+            &sentence,
         );
-        entry["amount"] = json!(line.amount);
-        entry["action"] = json!("assign_or_dismiss");
+        // Only money that came in can be assigned.
+        if amount > Decimal::ZERO {
+            entry["action"] = json!("assign_or_dismiss");
+        } else {
+            entry["action"] = json!("dismiss");
+        }
+        if !amount.is_zero() {
+            entry["amount"] = json!(line.amount);
+        }
         // What the payer wrote, so the search for the account starts from it.
         entry["name"] = json!(line.name);
         entry["remittance"] = json!(line.remittance);

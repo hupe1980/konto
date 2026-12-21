@@ -4,6 +4,7 @@ description = "Write a Rust service beside kontod with konto-service and konto-e
 weight = 101
 
 [extra]
+seo_title = "Build a billing service in Rust with CloudEvents"
 topic = "Embed and integrate"
 +++
 
@@ -13,8 +14,8 @@ kontod on the wire and in operations.
 
 ```toml
 [dependencies]
-konto-events = { version = "0.16", features = ["envelope"] }
-konto-service = "0.16"
+konto-events = { version = "0.17", features = ["envelope"] }
+konto-service = "0.17"
 ```
 
 | Crate | Gives |

@@ -4,6 +4,7 @@ description = "Send rated-charge@1 and bill-section@1 documents to kontod, then 
 weight = 75
 
 [extra]
+seo_title = "Send rated charges and assemble the bill"
 topic = "Run kontod"
 +++
 

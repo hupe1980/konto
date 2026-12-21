@@ -4,6 +4,7 @@ description = "Every refusal konto gives: its stable code, HTTP status, when it 
 weight = 110
 
 [extra]
+seo_title = "Refusal codes: errors, HTTP status and remedy"
 topic = "Reference"
 +++
 

@@ -4,6 +4,7 @@ description = "Run the konto sandbox with household and energy-community bills, 
 weight = 10
 
 [extra]
+seo_title = "Get started with open-source utility billing"
 topic = "Start here"
 +++
 

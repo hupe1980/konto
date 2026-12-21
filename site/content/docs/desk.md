@@ -64,7 +64,7 @@ within each kind:
 | Kind | Waits until | Settled by |
 |---|---|---|
 | `return` | a returned direct debit's amount is paid | the customer's payment |
-| `bank_line` | a [bank line](@/docs/bank.md#the-open-lines) no rule placed is assigned or dismissed | `POST /v1/bank/lines/{id}/assign` or `…/dismiss` |
+| `bank_line` | a [bank line](@/docs/bank.md#the-open-lines) no rule placed is assigned (incoming money only) or dismissed | `POST /v1/bank/lines/{id}/assign` or `…/dismiss` |
 | `payout_account` | a [payout account](@/docs/payouts.md) is verified by a second person | `POST /v1/accounts/{account}/payout-account/verification` |
 | `delivery` | a bill the courier could not deliver is sent again | `POST /v1/deliveries/{number}/requeue` |
 

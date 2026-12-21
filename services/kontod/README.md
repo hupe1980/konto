@@ -35,8 +35,6 @@ equal to the router. `/.well-known/api-catalog` names it. The operator's signed 
   tenancy, persistence
 - [Deliver charges](https://hupe1980.github.io/konto/docs/charge-inbox/): producers, the
   inbox, preview, review, confirm
-- [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): the holder from the
-  contract system, delivery channels, the courier
 - [Send events](https://hupe1980.github.io/konto/docs/events/): signed CloudEvents from the
   engines
 - [Receive konto's events](https://hupe1980.github.io/konto/docs/subscribe/): the feed, push
@@ -51,8 +49,8 @@ equal to the router. `/.well-known/api-catalog` names it. The operator's signed 
   accounts, runs, returns
 - [The bank side](https://hupe1980.github.io/konto/docs/bank/): direct debit runs, bank
   statements, returns, taking over another ledger
-- [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): consent, the outbox, the
-  courier
+- [Deliver bills](https://hupe1980.github.io/konto/docs/delivery/): the holder from the
+  contract system, consent, delivery channels, the courier
 - [Customer sign-in](https://hupe1980.github.io/konto/docs/sign-in/): passkeys, sharing,
   locking a lost device out
 - [Payment and delivery](https://hupe1980.github.io/konto/docs/self-service/): the SEPA

@@ -4,6 +4,7 @@ description = "Accounts, not contracts: what konto keeps for every sector, what 
 weight = 20
 
 [extra]
+seo_title = "How one customer account serves every utility sector"
 topic = "Start here"
 +++
 

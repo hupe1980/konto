@@ -4,6 +4,7 @@ description = "Seal, recompute and render bills, keep the books and assess colle
 weight = 100
 
 [extra]
+seo_title = "Rust crates for invoices, ledger and dunning"
 topic = "Embed and integrate"
 +++
 
@@ -16,11 +17,11 @@ inputs.
 
 ```toml
 [dependencies]
-konto-core = "0.16"
-konto-bill = "0.16"
-konto-render = "0.16"    # documents
-konto-ledger = "0.16"    # books
-konto-collect = "0.16"   # collections
+konto-core = "0.17"
+konto-bill = "0.17"
+konto-render = "0.17"    # documents
+konto-ledger = "0.17"    # books
+konto-collect = "0.17"   # collections
 ```
 
 The minimum supported Rust version is 1.96. `konto-core`, `konto-bill` and

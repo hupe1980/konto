@@ -1,9 +1,9 @@
 {
   "name": "konto-portal",
   "private": true,
-  "version": "0.16.0",
+  "version": "0.17.0",
   "type": "module",
-  "description": "konto's Kundenportal: sign-in with a passkey, the accounts of every company, the bill that recomputes itself in the browser, sharing, payment and delivery.",
+  "description": "konto's Kundenportal: sign-in with a passkey, the accounts of every company, the bill that recomputes itself in the browser, sharing, payment and delivery; and the clerks' Arbeitsplatz.",
   "engines": {
     "node": ">=26"
   },

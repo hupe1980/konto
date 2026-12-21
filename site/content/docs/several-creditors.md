@@ -4,6 +4,7 @@ description = "A Stadtwerk and its fibre subsidiary: each company keeps its own 
 weight = 88
 
 [extra]
+seo_title = "One customer portal for several group companies"
 topic = "Run kontod"
 +++
 

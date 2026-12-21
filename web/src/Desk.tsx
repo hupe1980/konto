@@ -477,27 +477,27 @@ function WorkItem({
       <p className="col-span-2 max-w-prose">{item.sentence}</p>
       <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2 sm:col-start-2">
         {item.action === "assign_or_dismiss" && (
-          <>
-            <Button
-              variant={mode === "assign" ? "primary" : "secondary"}
-              aria-label={words.assignLine(item.sentence)}
-              aria-expanded={mode === "assign"}
-              onClick={() => {
-                setTarget(null);
-                setMode(mode === "assign" ? null : "assign");
-              }}
-            >
-              Zuordnen
-            </Button>
-            <Button
-              variant="link"
-              aria-label={words.dismissLine(item.sentence)}
-              aria-expanded={mode === "dismiss"}
-              onClick={() => setMode(mode === "dismiss" ? null : "dismiss")}
-            >
-              Verwerfen
-            </Button>
-          </>
+          <Button
+            variant={mode === "assign" ? "primary" : "secondary"}
+            aria-label={words.assignLine(item.sentence)}
+            aria-expanded={mode === "assign"}
+            onClick={() => {
+              setTarget(null);
+              setMode(mode === "assign" ? null : "assign");
+            }}
+          >
+            Zuordnen
+          </Button>
+        )}
+        {(item.action === "assign_or_dismiss" || item.action === "dismiss") && (
+          <Button
+            variant="link"
+            aria-label={words.dismissLine(item.sentence)}
+            aria-expanded={mode === "dismiss"}
+            onClick={() => setMode(mode === "dismiss" ? null : "dismiss")}
+          >
+            Verwerfen
+          </Button>
         )}
         {item.action === "verify" && item.account && (
           <Button

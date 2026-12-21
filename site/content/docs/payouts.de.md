@@ -4,7 +4,7 @@ description = "Rechnen Sie Einspeisung als Gutschrift ab (§ 14 UStG) und zahlen
 weight = 65
 
 [extra]
-seo_title = "Einspeisung als Gutschrift und SEPA-Auszahlung (pain.001)"
+seo_title = "Einspeisung als Gutschrift, Auszahlung per SEPA"
 topic = "Money"
 +++
 

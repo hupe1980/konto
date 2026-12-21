@@ -4,7 +4,7 @@ description = "Mitarbeitende melden sich persönlich an, finden ein Konto nach N
 weight = 89
 
 [extra]
-seo_title = "Arbeitsplatz für die Sachbearbeitung: Konto und Arbeitsliste"
+seo_title = "Arbeitsplatz der Sachbearbeitung mit Arbeitsliste"
 topic = "Run kontod"
 +++
 
@@ -70,7 +70,7 @@ das Älteste zuerst:
 | Art | Wartet, bis | Erledigt durch |
 |---|---|---|
 | `return` | der Betrag einer zurückgegebenen Lastschrift bezahlt ist | die Zahlung der Kundin |
-| `bank_line` | eine [Bankzeile](@/docs/bank.de.md#the-open-lines), die keine Regel zugeordnet hat, zugeordnet oder verworfen ist | `POST /v1/bank/lines/{id}/assign` oder `…/dismiss` |
+| `bank_line` | eine [Bankzeile](@/docs/bank.de.md#the-open-lines), die keine Regel zugeordnet hat, zugeordnet (nur Zahlungseingänge) oder verworfen ist | `POST /v1/bank/lines/{id}/assign` oder `…/dismiss` |
 | `payout_account` | eine zweite Person ein [Auszahlungskonto](@/docs/payouts.de.md) geprüft hat | `POST /v1/accounts/{account}/payout-account/verification` |
 | `delivery` | eine nicht zugestellte Rechnung erneut gesendet ist | `POST /v1/deliveries/{number}/requeue` |
 

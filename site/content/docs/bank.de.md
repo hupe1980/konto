@@ -144,10 +144,18 @@ Tag, Grund auf Deutsch, der Gebühr der Bank und der Überweisung, die sie ausgl
 (Empfänger, IBAN, Verwendungszweck, Betrag), bis sie bezahlt ist; ein beendetes Mandat
 unter „Bezahlen“ mit Tag und Grund, und das Formular für ein neues ist geöffnet.
 
-Ein pain.002, der die ganze Datei oder einen Zahlungsblock ablehnt, öffnet jede Lastschrift
-darin wieder. Eine Rückgabe, die die Bank außerhalb einer Datei meldet, wird mit
+Eine Rückgabe, die die Bank außerhalb einer Datei meldet, wird mit
 `POST /v1/debits/{id}/return` und `{"on":…,"reason":"AM04","fee":"3.00"}` erfasst. Die
 Rückgabegründe sind die des EPC [EPC173-14 v8.0]; konto nennt sie auf Deutsch.
+
+### Statusberichte (pain.002) {#status-reports-pain-002}
+
+Ein pain.002 bucht nur innerhalb des Laufs, den er nennt. Eine abgelehnte Datei oder ein
+abgelehnter Zahlungsblock öffnet jede Lastschrift darin wieder; eine abgelehnte Zahlung öffnet
+ihre eigene, mit ihrem eigenen Grund. Eine Ablehnung, die keine Lastschrift dieses Laufs oder
+gar keine nennt, bucht nichts: Sie ist ein [offener Umsatz](#the-open-lines), dessen Notiz
+sagt, was unklar ist. Hat die Bank die Lastschrift genannt, erfassen Sie die Rückgabe von Hand
+und erledigen den Umsatz.
 
 ## Ein anderes Nebenbuch übernehmen {#taking-over-another-ledger}
 

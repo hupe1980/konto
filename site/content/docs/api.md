@@ -4,6 +4,7 @@ description = "Every kontod route with the roles that may call it, the problem f
 weight = 105
 
 [extra]
+seo_title = "kontod HTTP API: routes, roles and OpenAPI"
 topic = "Reference"
 +++
 

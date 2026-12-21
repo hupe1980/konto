@@ -3,6 +3,25 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.17.0
+
+A status report from the bank reopens only what it names, and what it leaves unclear waits for a
+clerk.
+
+**Breaking**
+
+- `GET /v1/worklist`: a bank line that is no incoming payment has the action `dismiss`
+  instead of `assign_or_dismiss`; assigning one was always refused.
+
+**Fixed**
+
+- A pain.002 that rejected one transaction without quoting its `OrgnlEndToEndId` reopened
+  every debit of the run. It now books nothing and stays an open bank line for a clerk.
+- A rejection that names no debit or payout of its run was dropped silently; it stays an open
+  line too. A transaction listed without a status in a rejected block or file is rejected.
+- A pain.002 that rejects the file and also lists its transactions with other reasons was
+  refused halfway with `422`. Each debit is booked once, with its most specific reason.
+
 ## 0.16.0
 
 One account also for the invoices konto did not write, no charge left behind, and a bill's

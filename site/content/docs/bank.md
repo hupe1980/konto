@@ -135,10 +135,17 @@ reason in German, the bank's fee and the transfer that settles it (recipient, IB
 Verwendungszweck, amount) until it is paid; an ended mandate in „Bezahlen“ with its day and
 reason, and the form for a new one opened.
 
-A pain.002 that rejects the whole file or a payment information block reopens every
-debit in it. A return the bank reports outside a file is recorded with
+A return the bank reports outside a file is recorded with
 `POST /v1/debits/{id}/return` and `{"on":…,"reason":"AM04","fee":"3.00"}`. The reason codes
 are the EPC's [EPC173-14 v8.0]; konto names them in German.
+
+### Status reports (pain.002)
+
+A pain.002 books only within the run it names. A rejected file or payment information block
+reopens every debit in it; a rejected transaction reopens its own debit, with its own reason.
+A rejection that names no debit of that run, or none at all, books nothing: it is an
+[open line](#the-open-lines) whose note says what is unclear. Once the bank has named the
+debit, record its return by hand and dismiss the line.
 
 ## Taking over another ledger
 

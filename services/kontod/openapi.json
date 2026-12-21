@@ -2363,7 +2363,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{items: [{kind: return|bank_line|payout_account|delivery, id, account?, since, since_de, days, sentence, amount?, action: settle|assign_or_dismiss|verify|wait|requeue, revision?, name?, remittance?}]}: days is how long it has waited by the business clock; name and remittance are a bank line's payer and Verwendungszweck; action is wait when the caller entered the payout account"
+            "description": "{items: [{kind: return|bank_line|payout_account|delivery, id, account?, since, since_de, days, sentence, amount?, action: settle|assign_or_dismiss|dismiss|verify|wait|requeue, revision?, name?, remittance?}]}: days is how long it has waited by the business clock; name and remittance are a bank line's payer and Verwendungszweck; action is wait when the caller entered the payout account"
           },
           "401": {
             "description": "Missing or unknown token (no body), or not_signed_in for a session"
@@ -4761,7 +4761,7 @@
     "/v1/bank/files": {
       "post": {
         "summary": "Read a bank file",
-        "description": "Roles: clerk. camt.053 statement, camt.054 notification or pain.002 status report of the creditor's own account (statement_foreign otherwise). A statement whose balances do not reconcile is refused (statement_unbalanced). Each booked line is matched by the first rule with a candidate: konto's end-to-end id (a debit collected or returned, a payout executed or returned), a run's message id, the mandate reference, a bill number or account in the remittance text, the counterparty IBAN; exactly one candidate books, any other outcome leaves the line open. A return whose reason means the mandate cannot be used again (AC01, AC04, AC06, AG01, MD01, MD07, SL01) ends that mandate in the same booking, unless a newer one replaced it; the account then pays by transfer. A pain.002 rejection reopens a debit's items or books a payout back. The same file again books nothing; another file under a read message id is refused (bank_file_changed).",
+        "description": "Roles: clerk. camt.053 statement, camt.054 notification or pain.002 status report of the creditor's own account (statement_foreign otherwise). A statement whose balances do not reconcile is refused (statement_unbalanced). Each booked line is matched by the first rule with a candidate: konto's end-to-end id (a debit collected or returned, a payout executed or returned), a run's message id, the mandate reference, a bill number or account in the remittance text, the counterparty IBAN; exactly one candidate books, any other outcome leaves the line open. A return whose reason means the mandate cannot be used again (AC01, AC04, AC06, AG01, MD01, MD07, SL01) ends that mandate in the same booking, unless a newer one replaced it; the account then pays by transfer. A pain.002 rejection reopens a debit's items or books a payout back, within the run the report names; a rejection that names nothing in that run stays open with amount 0.00. The same file again books nothing; another file under a read message id is refused (bank_file_changed).",
         "security": [
           {
             "bearer": []

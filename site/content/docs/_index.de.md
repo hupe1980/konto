@@ -4,4 +4,7 @@ description = "Anleitungen für konto: betreiben, spartenübergreifend abrechnen
 sort_by = "weight"
 template = "docs/section.html"
 page_template = "docs/page.html"
+
+[extra]
+seo_title = "Anleitungen: Abrechnung, SEPA, Nebenbuch, Portal"
 +++

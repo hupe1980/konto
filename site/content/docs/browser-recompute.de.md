@@ -4,6 +4,7 @@ description = "Rechnen Sie konto-Rechnungen im Browser nach: WebAssembly mit gen
 weight = 95
 
 [extra]
+seo_title = "Rechnung im Browser nachrechnen mit WebAssembly"
 topic = "Embed and integrate"
 +++
 

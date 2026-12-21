@@ -86,6 +86,9 @@ a = "A sector engine rates consumption under its own law and sends konto priced 
 q = "Can several engines bill on one konto bill?"
 a = "Yes. Each engine delivers lines and its bill section only under its own contracts, so electricity and gas from one engine and fibre from another share one bill, one number and one direct debit, and the e-invoice names every section's producer."
 [[en.faq]]
+q = "Does konto need mako, telco or emob?"
+a = "No. konto is a standalone sub-ledger. Any system that sends priced charges in the open formats can be an engine, alone or beside others, and konto collects and pays out for all of them."
+[[en.faq]]
 q = "Can a customer check a konto bill?"
 a = "Yes. The browser recomputes every line, VAT group and total with the Rust code that sealed the bill, and follows a measured quantity to its quarter hours where the engine delivered them."
 [[en.faq]]
@@ -99,7 +102,7 @@ q = "What if a meter reading is revised several times?"
 a = "Each correction names the original line and moves it by what changed since the last one. konto keeps the order, never lets a line go past zero, and explains each step down to the quarter hour."
 [[en.faq]]
 q = "Does konto collect by SEPA direct debit and read bank statements?"
-a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, mandate, reference and IBAN. What no rule places waits for a clerk. A return reopens the bill with the bank's reason and fee."
+a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, mandate, reference and IBAN. A pain.002 rejection reopens only what it names. What no rule places waits for a clerk. A return reopens the bill with the bank's reason and fee."
 [[en.faq]]
 q = "How do clerks work with konto?"
 a = "At the Arbeitsplatz, a screen in the browser. Each clerk signs in with a passkey or the operator's login and acts in their own name. They find an account by name, number, bill or mandate, and work a list of what waits for a person."
@@ -201,6 +204,9 @@ a = "Eine Sparten-Engine bewertet den Verbrauch nach ihrem eigenen Recht und sen
 q = "Können mehrere Engines auf einer konto-Rechnung abrechnen?"
 a = "Ja. Jede Engine liefert Positionen und ihren Rechnungsabschnitt nur zu ihren eigenen Verträgen. So teilen sich Strom und Gas einer Engine und Glasfaser einer anderen eine Rechnung, eine Nummer und eine Lastschrift, und die E-Rechnung nennt den Erzeuger jedes Abschnitts."
 [[de.faq]]
+q = "Braucht konto mako, telco oder emob?"
+a = "Nein. konto ist ein eigenständiges Nebenbuch. Jedes System, das bewertete Positionen in den offenen Formaten sendet, kann eine Engine sein, allein oder neben anderen, und konto zieht für alle ein und zahlt für alle aus."
+[[de.faq]]
 q = "Kann ein Kunde eine konto-Rechnung prüfen?"
 a = "Ja. Der Browser rechnet jede Position, jede Steuergruppe und jede Summe mit dem Rust-Code nach, der die Rechnung versiegelt hat, und verfolgt eine gemessene Menge bis zu ihren Viertelstunden, wo die Engine sie geliefert hat."
 [[de.faq]]
@@ -214,7 +220,7 @@ q = "Was passiert, wenn ein Zählerstand mehrmals korrigiert wird?"
 a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto wahrt die Reihenfolge, führt keine Position über null hinaus und erklärt jeden Schritt bis zur Viertelstunde."
 [[de.faq]]
 q = "Zieht konto per SEPA-Lastschrift ein und liest es Kontoauszüge?"
-a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Mandat, Verwendungszweck und IBAN zugeordnet. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder."
+a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Mandat, Verwendungszweck und IBAN zugeordnet. Eine Ablehnung (pain.002) öffnet nur, was sie nennt. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder."
 [[de.faq]]
 q = "Wie arbeiten Sachbearbeiter mit konto?"
 a = "Am Arbeitsplatz im Browser. Alle melden sich mit Passkey oder dem Login des Betreibers an und handeln im eigenen Namen. Sie finden ein Konto nach Name, Nummer, Rechnung oder Mandat und erledigen eine Liste dessen, was auf einen Menschen wartet."

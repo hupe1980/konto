@@ -4,6 +4,7 @@ description = "konto writes a CloudEvent with every fact it books. Read them by 
 weight = 77
 
 [extra]
+seo_title = "Receive billing events by feed or signed webhook"
 topic = "Embed and integrate"
 +++
 

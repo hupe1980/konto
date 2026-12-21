@@ -79,7 +79,7 @@ export type Work = {
   since_de: string;
   sentence: string;
   amount?: string;
-  action: "settle" | "assign_or_dismiss" | "verify" | "wait" | "requeue";
+  action: "settle" | "assign_or_dismiss" | "dismiss" | "verify" | "wait" | "requeue";
   revision?: number;
   /** Days it has waited, by the business clock. */
   days?: number;

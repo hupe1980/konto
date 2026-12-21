@@ -4,6 +4,7 @@ description = "Versiegeln, prüfen und rendern Sie Rechnungen, führen Sie Büch
 weight = 100
 
 [extra]
+seo_title = "Rust-Crates für Rechnung, Nebenbuch, Mahnwesen"
 topic = "Embed and integrate"
 +++
 
@@ -16,11 +17,11 @@ Ergebnis nur von seinen Eingaben abhängt.
 
 ```toml
 [dependencies]
-konto-core = "0.16"
-konto-bill = "0.16"
-konto-render = "0.16"    # documents
-konto-ledger = "0.16"    # books
-konto-collect = "0.16"   # collections
+konto-core = "0.17"
+konto-bill = "0.17"
+konto-render = "0.17"    # documents
+konto-ledger = "0.17"    # books
+konto-collect = "0.17"   # collections
 ```
 
 Die minimal unterstützte Rust-Version ist 1.96. `konto-core`, `konto-bill` und

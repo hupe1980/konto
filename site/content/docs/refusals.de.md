@@ -4,6 +4,7 @@ description = "Alle Ablehnungen von konto mit stabilem Code, HTTP-Status, Auslö
 weight = 110
 
 [extra]
+seo_title = "Ablehnungscodes: Fehler, HTTP-Status, Abhilfe"
 topic = "Reference"
 +++
 

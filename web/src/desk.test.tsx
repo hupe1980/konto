@@ -299,6 +299,19 @@ describe("the Arbeitsplatz", () => {
     );
   });
 
+  it("offers only to dismiss a line that is no incoming payment", async () => {
+    const line = {
+      ...work.find((w) => w.id === "L-1"),
+      sentence: "Die Bank lehnt eine Zahlung aus dem Lauf DD-1 ab.",
+      amount: undefined,
+      action: "dismiss",
+    };
+    kontod({ ...desk, "GET /v1/worklist": { items: [line] } });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    expect(await screen.findByRole("button", { name: /^Verwerfen: Die Bank/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Zuordnen/ })).toBeNull();
+  });
+
   it("marks how long an item has waited", async () => {
     kontod({ ...desk, "GET /v1/worklist": { items: [{ ...work[0], days: 15 }] } });
     const { container } = render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);

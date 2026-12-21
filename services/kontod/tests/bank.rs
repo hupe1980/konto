@@ -1342,3 +1342,221 @@ async fn two_collections_in_one_week() {
     let dir = tempfile::tempdir().unwrap();
     two_collections_in_one_week_on(&sqlite(&dir)).await;
 }
+
+/// A pain.002 on `run`: `file` is its group status, `blocks` its payment information blocks.
+fn pain002(message: &str, run: &str, file: &str, blocks: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10"><CstmrPmtStsRpt><GrpHdr><MsgId>{message}</MsgId><CreDtTm>2027-03-02T09:00:00</CreDtTm></GrpHdr><OrgnlGrpInfAndSts><OrgnlMsgId>{run}</OrgnlMsgId><OrgnlMsgNmId>pain.008.001.08</OrgnlMsgNmId>{file}</OrgnlGrpInfAndSts>{blocks}</CstmrPmtStsRpt></Document>"#
+    )
+}
+
+fn block(id: &str, status: &str, transactions: &str) -> String {
+    format!(
+        "<OrgnlPmtInfAndSts><OrgnlPmtInfId>{id}</OrgnlPmtInfId>{status}{transactions}</OrgnlPmtInfAndSts>"
+    )
+}
+
+fn reason(code: &str) -> String {
+    format!("<StsRsnInf><Rsn><Cd>{code}</Cd></Rsn></StsRsnInf>")
+}
+
+fn rejected_tx(end_to_end: Option<&str>, code: &str) -> String {
+    let id = end_to_end.map_or_else(
+        || "<OrgnlInstrId>INSTR-9</OrgnlInstrId>".to_owned(),
+        |e| format!("<OrgnlEndToEndId>{e}</OrgnlEndToEndId>"),
+    );
+    format!(
+        "<TxInfAndSts>{id}<TxSts>RJCT</TxSts>{}</TxInfAndSts>",
+        reason(code)
+    )
+}
+
+/// Each debit of `run` with its state and reason, in order.
+async fn outcomes(app: &Router, run: &str) -> Vec<(String, Value)> {
+    let run = ok(app, "GET", &format!("/v1/debit-runs/{run}"), None).await;
+    run["debits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["state"].as_str().unwrap().to_owned(), d["reason"].clone()))
+        .collect()
+}
+
+fn booked() -> (String, Value) {
+    ("booked".into(), Value::Null)
+}
+
+fn rejected(code: &str) -> (String, Value) {
+    ("rejected".into(), json!(code))
+}
+
+/// Three mandated accounts, collected by one run; the run's id.
+async fn three_debits(app: &Router) -> String {
+    ok(
+        app,
+        "POST",
+        "/v1/ledger/imports",
+        Some(&shared_iban_import("20.00")),
+    )
+    .await;
+    for n in 1..=3 {
+        let number = format!("T-{n}");
+        ok(
+            app,
+            "POST",
+            "/v1/receivables",
+            Some(&json!({
+                "number": number,
+                "digest": format!("sha256:{}", konto_core::Digest::of(number.as_bytes())),
+                "account": format!("VK-300000{n}"),
+                "issue_date": "2027-02-03",
+                "due_date": "2027-02-17",
+                "gross": "40.00",
+                "mandate": format!("ALT-{n}"),
+                "items": [{ "contract": "telco:contract/C-7", "section": "glasfaser", "category": "S", "rate": "19", "net": "33.61", "tax": "6.39" }],
+            })),
+        )
+        .await;
+    }
+    let body = run_body("2027-03-03");
+    let review = ok(app, "POST", "/v1/debits/review", Some(&body)).await;
+    let run = ok(
+        app,
+        "POST",
+        "/v1/debits",
+        Some(&with(&body, &json!({ "review": review["review"] }))),
+    )
+    .await;
+    assert_eq!(run["debits"].as_array().unwrap().len(), 3, "{run}");
+    run["id"].as_str().unwrap().to_owned()
+}
+
+/// A recurring mandate's older run is rejected after the newer one went out: only the older
+/// debit reopens, and the same report again changes nothing.
+#[tokio::test]
+async fn a_late_status_report_keeps_to_its_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _, clock) = service_with(&sqlite(&dir), &[]).await;
+    seal_december(&app).await;
+    let (first, _) = collect(&app, "2027-03-03").await;
+    seal_january(&app).await;
+    clock.advance(time::Duration::days(2));
+    let (second, _) = collect(&app, "2027-03-05").await;
+    let run = |debit: &str| debit.rsplit_once('-').unwrap().0.to_owned();
+    let (older, newer) = (run(&first), run(&second));
+
+    let late = pain002(
+        "PSR-1",
+        &older,
+        "",
+        &block(
+            &format!("{older}-FRST"),
+            "",
+            &rejected_tx(Some(&first), "AM04"),
+        ),
+    );
+    for _ in 0..2 {
+        let (status, read) = post_raw(&app, "/v1/bank/files", &late).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(outcomes(&app, &older).await, [rejected("AM04")]);
+        assert_eq!(outcomes(&app, &newer).await, [booked()]);
+    }
+
+    // The older run's report naming the newer run's debit is inconsistent: a clerk looks.
+    let crossed = pain002(
+        "PSR-2",
+        &older,
+        "",
+        &block(
+            &format!("{older}-FRST"),
+            "",
+            &rejected_tx(Some(&second), "AM04"),
+        ),
+    );
+    let (status, read) = post_raw(&app, "/v1/bank/files", &crossed).await;
+    assert_eq!(
+        (status, &read["open"]),
+        (StatusCode::OK, &json!(1)),
+        "{read}"
+    );
+    assert_eq!(outcomes(&app, &newer).await, [booked()]);
+}
+
+/// A rejection that does not say what it rejects books nothing, and waits at the Desk until a
+/// clerk dismisses it; the report again does not bring it back.
+#[tokio::test]
+async fn a_rejection_without_a_name_is_never_the_whole_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _, _) = service_with(&sqlite(&dir), &[]).await;
+    let run = three_debits(&app).await;
+    let report = pain002(
+        "PSR-1",
+        &run,
+        "",
+        &(block(&format!("{run}-RCUR"), "", &rejected_tx(None, "AM04"))
+            + &block(
+                "ANDERER-BLOCK",
+                &format!("<PmtInfSts>RJCT</PmtInfSts>{}", reason("AC04")),
+                "",
+            )),
+    );
+    let (status, read) = post_raw(&app, "/v1/bank/files", &report).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!((&read["booked"], &read["open"]), (&json!(0), &json!(2)));
+    assert_eq!(outcomes(&app, &run).await, [booked(), booked(), booked()]);
+
+    let work = ok(&app, "GET", "/v1/worklist", None).await;
+    let items = work["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{work}");
+    for item in items {
+        assert_eq!(item["action"], "dismiss", "{item}");
+        let sentence = item["sentence"].as_str().unwrap();
+        assert!(sentence.starts_with("Die Bank lehnt "), "{sentence}");
+        ok(
+            &app,
+            "POST",
+            &format!("/v1/bank/lines/{}/dismiss", item["id"].as_str().unwrap()),
+            Some(&json!({ "reason": "Mit der Bank geklärt" })),
+        )
+        .await;
+    }
+    let (status, again) = post_raw(&app, "/v1/bank/files", &report).await;
+    assert_eq!(
+        (status, &again["open"]),
+        (StatusCode::OK, &json!(0)),
+        "{again}"
+    );
+}
+
+/// Every level of one report at once: each debit is booked once, by its most specific reason.
+#[tokio::test]
+async fn the_most_specific_rejection_wins() {
+    let grouped = format!("<GrpSts>RJCT</GrpSts>{}", reason("FF01"));
+    let refused = format!("<PmtInfSts>RJCT</PmtInfSts>{}", reason("AC04"));
+    for (file, status, rest) in [
+        (grouped.as_str(), "", "FF01"),
+        ("", refused.as_str(), "AC04"),
+        (grouped.as_str(), refused.as_str(), "AC04"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _, _) = service_with(&sqlite(&dir), &[]).await;
+        let run = three_debits(&app).await;
+        // The second transaction has no status of its own, the third is not listed.
+        let listed = rejected_tx(Some(&format!("{run}-0001")), "AM04")
+            + &format!("<TxInfAndSts><OrgnlEndToEndId>{run}-0002</OrgnlEndToEndId></TxInfAndSts>");
+        let report = pain002(
+            "PSR-1",
+            &run,
+            file,
+            &block(&format!("{run}-RCUR"), status, &listed),
+        );
+        let (answer, read) = post_raw(&app, "/v1/bank/files", &report).await;
+        assert_eq!(answer, StatusCode::OK, "{read}");
+        assert_eq!((&read["booked"], &read["open"]), (&json!(3), &json!(0)));
+        assert_eq!(
+            outcomes(&app, &run).await,
+            [rejected("AM04"), rejected(rest), rejected(rest)]
+        );
+    }
+}

@@ -4,6 +4,7 @@ description = "konto schreibt zu jedem gebuchten Fakt ein CloudEvent. Lesen Sie 
 weight = 77
 
 [extra]
+seo_title = "Events per Feed oder signiertem Webhook empfangen"
 topic = "Embed and integrate"
 +++
 

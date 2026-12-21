@@ -32,7 +32,7 @@ build your own service on the crates.
 - **Exact money.** Decimals, never floats; payments allocated by § 366 BGB; review, then
   confirm for every booking; payouts to an account a second person verified.
 - **The bank side.** SEPA direct debit (pain.008), statements (camt.053, camt.054) matched to
-  accounts, returns with their reason and fee, and invoices other systems sealed collected on
+  accounts, returns and rejections (pain.002) with their reason and fee, and invoices other systems sealed collected on
   the same account.
 - **A sub-ledger for SAP or DATEV.** A numbered Übergabe, reconciled to the cent, and a month
   that says whether it can close.
@@ -100,8 +100,8 @@ konto is the platform for the customer account: ledger, payments, dunning and on
 the [Open Utility Stack](https://hupe1980.github.io/open-utility-stack/), open source for
 energy, e-mobility and telco. It speaks the umbrella's role contracts
 (`bill@1`, `bill-section@1`, `rated-charge@1`, `account-holder@1`, `order@1`,
-`collection-terms@1`), so any
-system that speaks them can work beside it or take its place. See the
+`collection-terms@1`), so any system that speaks them can work beside it or take its place.
+See the
 [platforms](https://hupe1980.github.io/open-utility-stack/docs/platforms/) and the
 [contracts](https://hupe1980.github.io/open-utility-stack/docs/contracts/).
 

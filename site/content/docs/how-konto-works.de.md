@@ -4,6 +4,7 @@ description = "Konten statt Verträge: was konto für jede Sparte führt, was es
 weight = 20
 
 [extra]
+seo_title = "Ein Kundenkonto für alle Sparten: so geht es"
 topic = "Start here"
 +++
 

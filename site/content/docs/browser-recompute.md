@@ -4,6 +4,7 @@ description = "konto's bill recompute as WebAssembly: the code that sealed the b
 weight = 95
 
 [extra]
+seo_title = "Recompute an invoice in the browser with WebAssembly"
 topic = "Embed and integrate"
 +++
 

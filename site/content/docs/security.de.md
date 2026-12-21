@@ -4,6 +4,7 @@ description = "Wie konto Mandanten, Geld und personenbezogene Daten schützt, we
 weight = 130
 
 [extra]
+seo_title = "Sicherheit: Mandanten, Cedar und Datenschutz"
 topic = "Reference"
 +++
 

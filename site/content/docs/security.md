@@ -4,6 +4,7 @@ description = "How konto protects tenants, money and personal data, the limits i
 weight = 130
 
 [extra]
+seo_title = "Security: tenants, Cedar policy and data protection"
 topic = "Reference"
 +++
 

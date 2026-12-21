@@ -4,7 +4,7 @@ description = "Offene Posten je Rechnung und Vertrag, Zahlungen verrechnet in de
 weight = 50
 
 [extra]
-seo_title = "Nebenbuch: offene Posten und Verrechnung nach § 366 BGB"
+seo_title = "Nebenbuch: offene Posten, Verrechnung § 366 BGB"
 topic = "Money"
 +++
 

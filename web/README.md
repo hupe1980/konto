@@ -2,8 +2,9 @@
 
 The customer portal: passkey sign-in, the accounts of every company, the bill that
 recomputes itself in the browser with konto's own WebAssembly, sharing, payment and
-delivery; and, for staff, the Arbeitsplatz with search and worklist. React 19, Tailwind 4 on the open-utility-stack's design system, Vite, TypeScript;
-Biome, Vitest, Playwright with axe, as the other open-utility-stack screens.
+delivery; and, for staff, the Arbeitsplatz with search and worklist. React 19 and Tailwind 4 on
+the Open Utility Stack's design system, Vite and TypeScript, checked with Biome, Vitest and
+Playwright with axe.
 
 ```sh
 npm ci

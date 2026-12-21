@@ -4,4 +4,7 @@ description = "Run konto, bill across sectors, keep the ledger, hand the books t
 sort_by = "weight"
 template = "docs/section.html"
 page_template = "docs/page.html"
+
+[extra]
+seo_title = "Guides: billing, SEPA, ledger and portal"
 +++

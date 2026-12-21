@@ -4,6 +4,7 @@ description = "Engines senden bewertete Positionen, Abschnitte, Mahnregeln, Prod
 weight = 76
 
 [extra]
+seo_title = "Events senden: CloudEvents, Standard Webhooks"
 topic = "Run kontod"
 +++
 

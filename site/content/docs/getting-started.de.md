@@ -4,6 +4,7 @@ description = "Starten Sie die konto-Sandbox mit Rechnungen für Haushalt und En
 weight = 10
 
 [extra]
+seo_title = "Erste Schritte mit der Stadtwerke-Abrechnung"
 topic = "Start here"
 +++
 

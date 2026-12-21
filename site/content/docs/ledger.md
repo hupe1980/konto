@@ -4,7 +4,7 @@ description = "Open items per bill and contract, payments allocated in the statu
 weight = 50
 
 [extra]
-seo_title = "Customer sub-ledger: open items and § 366 BGB allocation"
+seo_title = "Customer sub-ledger: open items, § 366 BGB"
 topic = "Money"
 +++
 

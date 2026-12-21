@@ -4,6 +4,7 @@ description = "Engines send rated charges, sections, collection terms, products 
 weight = 76
 
 [extra]
+seo_title = "Send billing events: CloudEvents, Standard Webhooks"
 topic = "Run kontod"
 +++
 

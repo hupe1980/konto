@@ -4,6 +4,7 @@ description = "Stadtwerk und Glasfasertochter: Jedes Unternehmen behält eigene 
 weight = 88
 
 [extra]
+seo_title = "Ein Kundenportal für mehrere Unternehmen"
 topic = "Run kontod"
 +++
 

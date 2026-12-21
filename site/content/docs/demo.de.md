@@ -4,6 +4,7 @@ description = "Spielen Sie zwei Monate einer Energiegemeinschaft mit einem Befeh
 weight = 15
 
 [extra]
+seo_title = "Abrechnungs-Demo mit Docker und PostgreSQL"
 topic = "Start here"
 +++
 
@@ -84,7 +85,7 @@ docker run --read-only --cap-drop ALL -p 8080:8080 \
   -e KONTO_REVIEW_KEY_FILE=/run/secrets/review-key \
   -e KONTO_TOKENS_FILE=/run/secrets/tokens \
   -e KONTO_CREDITORS_FILE=/run/secrets/creditors \
-  -v "$PWD/secrets:/run/secrets:ro" ghcr.io/hupe1980/konto-kontod:v0.16.0
+  -v "$PWD/secrets:/run/secrets:ro" ghcr.io/hupe1980/konto-kontod:v0.17.0
 ```
 
 - Es läuft als `nonroot`, schreibt nichts in sein Dateisystem und enthält keine Shell.
@@ -92,6 +93,6 @@ docker run --read-only --cap-drop ALL -p 8080:8080 \
   Container abfragt. Setzen Sie `KONTO_OPS_BIND=0.0.0.0:9090`, damit Ihre Probes und Metriken
   diesen Listener in einem privaten Netz erreichen.
 - Basis-Images sind per Digest gepinnt. Ein Release trägt seine SBOM und Provenance:
-  `gh attestation verify oci://ghcr.io/hupe1980/konto-kontod:v0.16.0 --owner hupe1980`.
+  `gh attestation verify oci://ghcr.io/hupe1980/konto-kontod:v0.17.0 --owner hupe1980`.
 
 [kontod betreiben](@/docs/kontod.de.md) nennt jede Variable.

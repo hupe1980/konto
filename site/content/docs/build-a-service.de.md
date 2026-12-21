@@ -4,6 +4,7 @@ description = "Schreiben Sie mit konto-service und konto-events einen Rust-Servi
 weight = 101
 
 [extra]
+seo_title = "Eigenen Abrechnungsservice in Rust bauen"
 topic = "Embed and integrate"
 +++
 
@@ -13,8 +14,8 @@ dafür, dass er sich auf der Leitung und im Betrieb wie kontod verhält.
 
 ```toml
 [dependencies]
-konto-events = { version = "0.16", features = ["envelope"] }
-konto-service = "0.16"
+konto-events = { version = "0.17", features = ["envelope"] }
+konto-service = "0.17"
 ```
 
 | Crate | Liefert |

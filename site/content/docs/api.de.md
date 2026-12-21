@@ -4,6 +4,7 @@ description = "Alle Routen von kontod mit den zugelassenen Rollen, dem Problem-F
 weight = 105
 
 [extra]
+seo_title = "HTTP-API von kontod: Routen, Rollen, OpenAPI"
 topic = "Reference"
 +++
 

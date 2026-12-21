@@ -4,6 +4,7 @@ description = "Senden Sie rated-charge@1- und bill-section@1-Dokumente an kontod
 weight = 75
 
 [extra]
+seo_title = "Bewertete Positionen liefern, Rechnung erstellen"
 topic = "Run kontod"
 +++
 
