@@ -19,6 +19,7 @@ pusht sie.
 |---|---|---|
 | `de.konto.payment.booked` | Betreiber, Engine | eine Zahlung wurde auf ein Konto gebucht; die Engine erfährt von einer für ihren Vertrag |
 | `de.konto.payment.released` | Betreiber, Engine | was von einer Zahlung für einen Vertrag übrig ist, gilt nun für das ganze Konto |
+| `de.konto.payment.returned` | Betreiber, Engine | eine Zahlung wurde zurückgebucht: was sie beglichen hat, ist wieder offen |
 | `de.konto.bill.sealed` | Betreiber | eine Rechnung wurde versiegelt; `data` ist ihr `bill@1`-Dokument |
 | `de.konto.bill.delivered` | Betreiber | eine versiegelte Rechnung ging per E-Mail oder Post hinaus |
 | `de.konto.mandate.changed` | Betreiber | ein SEPA-Lastschriftmandat wurde erteilt oder beendet |
@@ -66,8 +67,8 @@ export KONTO_TOKENS='[…, {"sha256":"…","creditor":"stadtwerke-musterstadt","
 ```
 
 Events werden 30 Tage aufbewahrt, nachdem jeder Push-Abonnent sie erhalten hat. Ein älterer
-Cursor antwortet mit `410` und der Position, an der es weitergeht; gleichen Sie die Lücke über
-die API ab.
+Cursor antwortet mit `410` gone, sein `next` ist der Cursor, an dem es weitergeht; gleichen Sie
+die Lücke über die API ab.
 
 ## Pushen lassen {#have-them-pushed}
 

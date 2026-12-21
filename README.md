@@ -33,8 +33,8 @@ build your own service on the crates.
   Payments are allocated by § 366 BGB, and a prepaid top-up pays its own contract only. Every
   booking is reviewed, then confirmed; payouts go to an account a second person verified.
 - **The bank side.** SEPA direct debit (pain.008), statements (camt.053, camt.054) matched to
-  accounts, returns and rejections (pain.002) with their reason and fee, and invoices other
-  systems sealed collected on the same account.
+  accounts, returned debits and transfers and rejections (pain.002) with their reason, and
+  invoices other systems sealed collected on the same account.
 - **A sub-ledger for SAP or DATEV.** A numbered Übergabe, reconciled to the cent, and a month
   that says whether it can close.
 - **A Kundenportal and a Desk.** Customers sign in with a passkey or your own login,

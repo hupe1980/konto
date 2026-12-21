@@ -175,6 +175,27 @@ payload! {
 }
 
 payload! {
+    /// `de.konto.payment.returned`
+    PaymentReturned: crate::payment::RETURNED, subject = payment, partition = account {
+        /// The creditor.
+        creditor: String,
+        /// The contract account.
+        account: String,
+        /// The payment's id.
+        payment: String,
+        /// The contract it was made for, when it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contract: Option<String>,
+        /// The bank's ISO 20022 reason code, such as `FRAD`; `NARR` when a clerk took it back.
+        reason: String,
+        /// The day it was taken back.
+        #[serde(with = "day")]
+        #[cfg_attr(feature = "schema", schemars(with = "Day"))]
+        on: Date,
+    }
+}
+
+payload! {
     /// `de.konto.bill.delivered`
     Delivered: crate::bill::DELIVERED, subject = bill, partition = account {
         /// The creditor.

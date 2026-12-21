@@ -1,12 +1,13 @@
-//! Why a bank rejected or returned a SEPA direct debit: the ISO 20022 reason codes the EPC
-//! allows for SDD Core R-transactions, with the meaning a clerk and a customer read
-//! [EPC173-14 v8.0, section 3].
+//! Why a bank rejected or returned a SEPA payment: the ISO 20022 reason codes the EPC allows
+//! for SDD Core R-transactions [EPC173-14 v8.0, section 3] and for returned credit transfers
+//! [EPC135-18 v6.0], with the meaning a clerk and a customer read.
 
 /// The German meaning of an SDD reason code; `None` for a code outside the EPC's list.
 #[must_use]
 pub fn reason_de(code: &str) -> Option<&'static str> {
     Some(match code {
         "AC01" => "IBAN fehlerhaft",
+        "AC03" => "Empfängerkonto fehlerhaft",
         "AC04" => "Konto erloschen",
         "AC06" => "Konto gesperrt",
         "AC13" => "Verbraucherkonto (Firmenlastschrift nicht zulässig)",
@@ -14,11 +15,17 @@ pub fn reason_de(code: &str) -> Option<&'static str> {
         "AG02" => "Lastschriftart oder Sequenz fehlerhaft",
         "AM04" => "Deckung unzureichend",
         "AM05" => "Doppelte Einreichung",
+        "AM09" => "Falscher Betrag",
         "BE05" => "Gläubiger-ID fehlerhaft",
+        "CUST" => "Rückruf auf Verlangen des Zahlers",
         "CNOR" => "Bank des Zahlungsempfängers nicht erreichbar",
         "DNOR" => "Bank des Zahlungspflichtigen nicht erreichbar",
+        "DUPL" => "Doppelte Zahlung",
         "ED05" => "Verrechnung gescheitert",
         "FF01" => "Dateiformat fehlerhaft",
+        "FOCR" => "Rückgabe nach einem Rückruf",
+        "FRAD" => "Betrugsverdacht",
+        "LEGL" => "Gerichtliche oder behördliche Entscheidung",
         "MD01" => "Kein gültiges Mandat",
         "MD02" => "Mandatsdaten fehlen oder sind fehlerhaft",
         "MD06" => "Erstattung auf Verlangen des Zahlungspflichtigen",
@@ -31,6 +38,7 @@ pub fn reason_de(code: &str) -> Option<&'static str> {
         "RR03" => "Name oder Anschrift des Zahlungsempfängers fehlt",
         "RR04" => "Aufsichtsrechtlicher Grund",
         "SL01" => "Sperre durch die Bank des Zahlungspflichtigen",
+        "TECH" => "Technischer Fehler",
         _ => return None,
     })
 }
@@ -63,7 +71,12 @@ mod tests {
     #[test]
     fn every_listed_code_has_a_meaning_and_others_do_not() {
         assert_eq!(reason_label("AM04"), "Deckung unzureichend (AM04)");
-        assert_eq!(reason_label("FOCR"), "Grund FOCR", "not an SDD code");
+        assert_eq!(
+            reason_label("FRAD"),
+            "Betrugsverdacht (FRAD)",
+            "a transfer's return"
+        );
+        assert_eq!(reason_label("ZZ99"), "Grund ZZ99", "no listed code");
         assert!(reason_de("am04").is_none(), "codes are upper case");
     }
 

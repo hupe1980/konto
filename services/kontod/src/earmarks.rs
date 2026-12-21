@@ -9,7 +9,10 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use konto_core::{AccountId, ContractRef, PaymentId, Refusal, RefusalKind, day, format_eur};
+use konto_core::{
+    AccountId, ContractRef, PaymentId, Refusal, RefusalKind, day, format_date_de, format_eur,
+    reason_label,
+};
 use konto_ledger::BookedPayment;
 use sepa::RfReference;
 use serde::Deserialize;
@@ -136,8 +139,8 @@ pub(crate) async fn forget(
     }
 }
 
-fn view(id: &PaymentId, p: &BookedPayment) -> Value {
-    json!({
+pub(crate) fn view(id: &PaymentId, p: &BookedPayment) -> Value {
+    let mut out = json!({
         "payment": id,
         "account": p.account,
         "contract": p.contract,
@@ -146,8 +149,17 @@ fn view(id: &PaymentId, p: &BookedPayment) -> Value {
         "amount_de": format_eur(p.amount),
         "open": p.open.to_string(),
         "open_de": format_eur(p.open),
-        "reserved": p.contract.is_some() && !p.released,
-    })
+        "reserved": p.contract.is_some() && !p.released && p.returned.is_none(),
+    });
+    if let Some(r) = &p.returned {
+        out["returned"] = json!({
+            "on": day::format(r.on),
+            "on_de": format_date_de(r.on),
+            "reason": r.code,
+            "reason_de": r.text.clone().unwrap_or_else(|| reason_label(&r.code)),
+        });
+    }
+    out
 }
 
 /// The booked payment, for a clerk or the engine of its contract. To another engine it does

@@ -52,6 +52,10 @@ Guthaben.
 Die Verrechnung wird geprüft, dann bestätigt. Die Prüfung ist an die offenen Beträge gebunden,
 die sie gelesen hat; hat eine Buchung sie zwischenzeitlich geändert, ist die Bestätigung veraltet.
 
+Eine [zurückgebuchte Zahlung](@/docs/bank.de.md#payments-taken-back) (`Books::return_payment`)
+macht in einer Buchung rückgängig, was sie beglichen hat: Jeder Posten ist wieder offen, mit
+seinem Vertrag und Fälligkeitstag, und der Kontoauszug nennt den Grund.
+
 ```rust
 use konto_ledger::{Books, Purpose};
 

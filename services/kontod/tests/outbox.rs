@@ -148,7 +148,10 @@ async fn a_pruned_cursor_is_gone_not_skipped() {
     let (status, problem) = feed(&app, TOKEN_SUBSCRIBER, "").await;
     assert_eq!(status, StatusCode::GONE, "{problem}");
     assert!(problem["detail"].as_str().unwrap().contains("after=2"));
-    let (status, page) = feed(&app, TOKEN_SUBSCRIBER, "?after=2").await;
+    // The position is a member of its own, so a reader goes on without reading the prose.
+    assert_eq!(problem["next"], 2);
+    let next = problem["next"].as_i64().unwrap();
+    let (status, page) = feed(&app, TOKEN_SUBSCRIBER, &format!("?after={next}")).await;
     assert_eq!((status, types(&page).len()), (StatusCode::OK, 1));
 }
 

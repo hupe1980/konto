@@ -450,7 +450,7 @@ function WorkItem({
   onOpen: (account: string) => void;
   onSettled: (item: Work, what: string) => void;
 }) {
-  const [mode, setMode] = useState<"assign" | "dismiss" | null>(null);
+  const [mode, setMode] = useState<"assign" | "return" | "dismiss" | null>(null);
   const [target, setTarget] = useState<Found | null>(null);
   const [contract, setContract] = useState("");
   const [reason, setReason] = useState("");
@@ -502,7 +502,17 @@ function WorkItem({
             Zuordnen
           </Button>
         )}
-        {(item.action === "assign_or_dismiss" || item.action === "dismiss") && (
+        {item.action === "return_or_dismiss" && (
+          <Button
+            variant={mode === "return" ? "primary" : "secondary"}
+            aria-label={words.returnLine(item.sentence)}
+            aria-expanded={mode === "return"}
+            onClick={() => setMode(mode === "return" ? null : "return")}
+          >
+            Als Rückgabe buchen
+          </Button>
+        )}
+        {["assign_or_dismiss", "return_or_dismiss", "dismiss"].includes(item.action) && (
           <Button
             variant="link"
             aria-label={words.dismissLine(item.sentence)}
@@ -618,6 +628,37 @@ function WorkItem({
               }}
             />
           )}
+        </div>
+      )}
+      {mode === "return" && (
+        <div className="col-span-3 grid gap-3 rounded-control bg-fill p-4 sm:col-span-2 sm:col-start-2">
+          <p>
+            Welche Zahlung nimmt die Bank zurück? Was sie beglichen hat, ist danach wieder offen.
+          </p>
+          <ul className="grid gap-2">
+            {(item.returns ?? []).map((paid) => (
+              <li key={paid.payment} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  Zahlung <strong>{paid.payment}</strong> vom {paid.date_de} auf Konto{" "}
+                  {paid.account}
+                </span>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  aria-label={words.returnPayment(paid.payment, paid.account)}
+                  onClick={() =>
+                    act(
+                      `${line}/assign`,
+                      { payment: paid.payment },
+                      `Zahlung ${paid.payment} zurückgebucht.`,
+                    )
+                  }
+                >
+                  Zurückbuchen
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {mode === "dismiss" && (

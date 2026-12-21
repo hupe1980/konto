@@ -3,6 +3,41 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.19.0
+
+A payment can be taken back: by the bank, or by a clerk who booked it to the wrong account.
+
+**Breaking**
+
+- `konto-service`: `Problem::Gone` is `{ detail, next }`; the `410` body has `next`.
+- `konto-ledger`: `BookedPayment` has `returned`, `StatementLine` has `payment`.
+- `konto-events`: `ALL` has 14 types.
+- `GET /v1/worklist`: a bank line going out that matches a payment has the action
+  `return_or_dismiss` and lists the payments under `returns`.
+- `POST /v1/bank/lines/{id}/assign` takes `{account, contract?}` for money in or `{payment}`
+  for money out; a line assigned again after its payment was taken back books
+  `bank-<line>-2`.
+
+**Added**
+
+- `Books::return_payment`: what the payment settled is owed again, with its contract and due
+  day; money kept for a contract is gone, a credit it paid out is owed again.
+- A bank statement's debit with a return reason (FRAD, DUPL, CUST, …) under the end-to-end id
+  of a payment of the same amount takes that payment back. Other such lines wait at the Desk,
+  which offers the payments they may take back.
+- `POST /v1/payments/{id}/return` with `{reason}`: a clerk takes back a payment booked by
+  mistake, and its bank line is open again.
+- `de.konto.payment.returned`, to the operator and the engine of the payment's contract;
+  `GET /v1/payments/{id}` shows `returned`.
+- The feed's `410` names `next`, the cursor to continue from.
+- German labels for the SEPA credit transfer return reasons.
+- Desk: „Als Rückgabe buchen“ on a bank line going out, „Zurücknehmen“ in an account's
+  Verlauf.
+
+**Fixed**
+
+- `GET /v1/payments/{id}` answered `open` as `"0"` for a payment fully applied; it is `"0.00"`.
+
 ## 0.18.0
 
 A consumer price is billed to the cent, and a prepaid top-up pays its own contract only.

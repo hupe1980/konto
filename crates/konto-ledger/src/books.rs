@@ -7,6 +7,7 @@ use doubleentry::prelude::{
     AccountKind, Amount, BalanceQuery, BatchItem, Clearing, Document, EUR, Entry, EntryId, Journal,
     LedgerId, PostingRef, Side,
 };
+use doubleentry::record::{ClearingAction, Record};
 use doubleentry::{DimensionValue, Posting};
 use konto_bill::{Bill, BillStatus, PaymentReceived};
 use konto_core::{
@@ -101,6 +102,19 @@ pub struct BookedPayment {
     pub contract: Option<ContractRef>,
     /// Whether what is open is no longer kept for that contract.
     pub released: bool,
+    /// Its return, when it was taken back.
+    pub returned: Option<PaymentReturn>,
+}
+
+/// Why and when a payment was taken back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaymentReturn {
+    /// The bank's reason code, such as `FRAD`; `NARR` when a clerk took it back.
+    pub code: String,
+    /// The clerk's words, when a clerk took it back.
+    pub text: Option<String>,
+    /// The day of the return.
+    pub on: Date,
 }
 
 /// What an account owes, and what is kept for single contracts beside it.
@@ -690,8 +704,28 @@ impl Books {
         let open = self
             .credits(account)?
             .get(id.as_str())
-            .map_or(Decimal::ZERO, |i| i.open);
+            .map_or(Decimal::new(0, 2), |i| i.open);
+        let returned = self
+            .journal
+            .entry_by_key(format!("payment-return/{id}"))
+            .and_then(|r| {
+                let parts = r.parts();
+                let posting = parts.postings.get(1)?;
+                let dim = |axis: &str| {
+                    posting
+                        .dimensions
+                        .iter()
+                        .find(|(a, _)| a.as_str() == axis)
+                        .map(|(_, v)| v.as_str().to_owned())
+                };
+                Some(PaymentReturn {
+                    code: dim("reason")?,
+                    text: dim("text"),
+                    on: parts.booking_date,
+                })
+            });
         Ok(Some(BookedPayment {
+            returned,
             date: parts.booking_date,
             amount: decimal(credit.amount),
             open,
@@ -719,6 +753,104 @@ impl Books {
             )
             .about(id.as_str())),
         }
+    }
+
+    /// Take back the payment `id` once, on `on`, for the bank's reason `code` (`NARR` with a
+    /// clerk's `text`): every clearing that applied it is reset, so what it settled is owed as
+    /// before with its contract and due day, and a mirror of it takes what is left. A payout of
+    /// it is owed again. The same return again is a replay.
+    ///
+    /// # Errors
+    ///
+    /// [`RefusalKind::NotBooked`] for a payment never booked, [`RefusalKind::OutsideBooks`], or a
+    /// mapped ledger refusal.
+    pub fn return_payment(
+        &mut self,
+        id: &PaymentId,
+        (code, text): (&str, Option<&str>),
+        on: Date,
+    ) -> Result<Posted, Refusal> {
+        let key = format!("payment-return/{id}");
+        if let Some(done) = self.journal.entry_by_key(&key) {
+            return Ok(Posted {
+                entry: done.id(self.journal.id()),
+                replayed: true,
+            });
+        }
+        self.within(on)?;
+        let (Some(entry), Some(account)) = (
+            self.journal.entry_by_key(format!("payment/{id}")),
+            self.received.get(id).cloned(),
+        ) else {
+            return Err(Refusal::new(
+                RefusalKind::NotBooked,
+                format!("Die Zahlung {id} ist nicht gebucht."),
+            )
+            .about(id.as_str()));
+        };
+        let paid = PostingRef::at(entry.id(self.journal.id()), 1);
+        let value = entry
+            .parts()
+            .postings
+            .get(1)
+            .map(|p| p.amount)
+            .ok_or_else(|| ledger_gap(id))?;
+        let mut batch: Vec<BatchItem> = self
+            .clearings_of(paid)
+            .into_iter()
+            .map(|at| BatchItem::reset(format!("{key}/reset/{at}"), at, on))
+            .collect();
+        let mut debit = Posting::debit(receivable(&account).as_str(), value, EUR)
+            .dimension("payment-return", id.as_str())
+            .dimension("reason", code);
+        if let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) {
+            let text: String = text.chars().take(DimensionValue::MAX_CHARS).collect();
+            debit = debit.dimension("text", text.trim());
+        }
+        let mirror = self.journal.entry_id(&key).map_err(|e| ledger(&e))?;
+        batch.push(
+            Entry::new(key.as_str(), on)
+                .kind("payment-return")
+                .posting(Posting::credit(BANK, value, EUR))
+                .posting(debit)
+                .into(),
+        );
+        batch.push(
+            Clearing::new(
+                format!("{key}/clear"),
+                PostingRef::at(mirror, 1),
+                paid,
+                value,
+                on,
+            )
+            .into(),
+        );
+        self.journal.batch(batch).map_err(|e| ledger(&e))?;
+        self.released.remove(id);
+        Ok(Posted {
+            entry: mirror,
+            replayed: false,
+        })
+    }
+
+    /// The log positions of the clearings that apply `credit` and stand.
+    fn clearings_of(&self, credit: PostingRef) -> Vec<u64> {
+        let mut standing = BTreeSet::new();
+        for leaf in self.journal.leaves() {
+            let Ok(Record::Clearing(event)) = Record::<2>::decode(leaf.bytes) else {
+                continue;
+            };
+            match event.action {
+                ClearingAction::Apply { credit: c, .. } if c == credit => {
+                    standing.insert(leaf.position);
+                }
+                ClearingAction::Reset { clearing, .. } => {
+                    standing.remove(&clearing);
+                }
+                _ => {}
+            }
+        }
+        standing.into_iter().collect()
     }
 
     /// Open payment credits of an account by payment id.
@@ -915,5 +1047,12 @@ fn stale() -> Refusal {
     Refusal::new(
         RefusalKind::StaleEvidence,
         "Seit der Prüfung haben sich die offenen Posten geändert.",
+    )
+}
+
+fn ledger_gap(id: &PaymentId) -> Refusal {
+    Refusal::new(
+        RefusalKind::LedgerRejected,
+        format!("Die Buchung der Zahlung {id} hat keine Kontoposting."),
     )
 }

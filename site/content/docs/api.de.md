@@ -46,6 +46,7 @@ Der maschinenlesbare Vertrag ist
 | `POST /v1/payments` | clerk | einen Zahlungseingang buchen; mit `contract` zahlt er nur diesen Vertrag |
 | `GET /v1/payments/{id}` | producer (seine Verträge), clerk | eine [Zahlung für einen Vertrag](@/docs/bank.de.md#payments-for-one-contract): erhalten, noch offen, noch vorgemerkt |
 | `POST /v1/payments/{id}/release` | producer (seine Verträge), clerk | was von ihr übrig ist, gilt für das ganze Konto |
+| `POST /v1/payments/{id}/return` | clerk | eine irrtümlich gebuchte Zahlung zurücknehmen, `{reason}`: was sie beglichen hat, ist wieder offen |
 | `PUT /v1/payment-references/{reference}` | producer (seine Verträge), clerk | die RF-Referenz registrieren, unter der ein Vertrag bezahlt wird |
 | `DELETE /v1/payment-references/{reference}` | producer (seine Verträge), clerk | sie für spätere Zahlungen beenden |
 | `POST /v1/receivables` | producer, clerk | eine [Rechnung aus einem anderen System](@/docs/receivables.de.md) oder ihr Storno buchen, mit Nummer und Digest |
@@ -89,7 +90,7 @@ Der maschinenlesbare Vertrag ist
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | die SEPA-Überweisungsdatei des Laufs |
 | `POST /v1/bank/files` | clerk | eine camt.053-, camt.054- oder pain.002-Datei des eigenen Kontos lesen und buchen, was sie meldet |
 | `GET /v1/bank/lines` | clerk | die Bankumsätze, neueste zuerst; `?state=open` ist die Klärungsliste |
-| `POST /v1/bank/lines/{id}/assign` | clerk | einen offenen Zahlungseingang einem Vertragskonto zuordnen und buchen |
+| `POST /v1/bank/lines/{id}/assign` | clerk | einen offenen Umsatz buchen: einen Eingang als Zahlung auf ein Vertragskonto, einen Ausgang als Rückgabe einer Zahlung |
 | `POST /v1/bank/lines/{id}/dismiss` | clerk | einen offenen Umsatz ohne Buchung erledigen, mit Grund |
 | `POST /v1/debits/review` | clerk | einen Lastschriftlauf prüfen: wer eingezogen wird, wer übersprungen wird und warum |
 | `POST /v1/debits` | clerk | ihn bestätigen: die Lastschriften zum Einzugstag buchen, die pain.008-Datei aufbewahren |

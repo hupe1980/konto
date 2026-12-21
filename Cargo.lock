@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "konto"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "clap",
  "datev",
@@ -2875,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "konto-bill"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2888,7 +2888,7 @@ dependencies = [
 
 [[package]]
 name = "konto-collect"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "billing",
  "konto-core",
@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "konto-core"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "konto-events"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "cloudevents-kit",
  "schemars 1.2.3",
@@ -2925,7 +2925,7 @@ dependencies = [
 
 [[package]]
 name = "konto-ledger"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "datev",
  "doubleentry",
@@ -2941,7 +2941,7 @@ dependencies = [
 
 [[package]]
 name = "konto-render"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "en16931",
  "en16931-formats",
@@ -2961,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "konto-service"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "konto-wasm"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "konto-bill",
  "konto-core",
@@ -2992,7 +2992,7 @@ dependencies = [
 
 [[package]]
 name = "kontod"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "async-trait",
  "axum",

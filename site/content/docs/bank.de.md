@@ -93,6 +93,7 @@ zugeordnet, die einen Kandidaten nennt:
 |---|---|---|
 | `end_to_end` | eine Lastschrift, die konto eingezogen hat | der Einzug (`debit:…`) oder seine Rückgabe |
 | `end_to_end` | eine Auszahlung von konto | ausgeführt, oder zurückgekommen und als Guthaben zurückgebucht |
+| `end_to_end` | ein Ausgang mit Rückgabegrund, zu einer Zahlung gleichen Betrags unter dieser Referenz | die Zahlung [zurückgebucht](#payments-taken-back) |
 | `batch` | die Nachrichten-ID eines Laufs, ohne Einzelumsätze | der Lauf (`run:…`), nichts Neues zu buchen |
 | `reference` | eine für einen Vertrag registrierte [Zahlungsreferenz](#payments-for-one-contract) | eine Zahlung für diesen Vertrag |
 | `mandate` | eine Mandatsreferenz | eine Zahlung für dessen Konto |
@@ -110,9 +111,9 @@ nicht gebucht.
 
 `GET /v1/bank/lines?state=open` ist die Klärungsliste. Ein Sachbearbeiter ordnet einen
 Zahlungseingang einem Konto zu (`POST /v1/bank/lines/{id}/assign` mit `{"account":…}`, und mit
-`"contract"`, wenn er nur einem Vertrag gilt), was die Zahlung bucht, oder erledigt einen
-Umsatz mit Grund (`POST /v1/bank/lines/{id}/dismiss`
-mit `{"reason":…}`), was nichts bucht.
+`"contract"`, wenn er nur einem Vertrag gilt), was die Zahlung bucht; bucht einen Ausgang als
+[Rückgabe einer Zahlung](#payments-taken-back) (`{"payment":…}`); oder erledigt einen Umsatz
+mit Grund (`POST /v1/bank/lines/{id}/dismiss` mit `{"reason":…}`), was nichts bucht.
 
 ## Zahlungen für einen Vertrag {#payments-for-one-contract}
 
@@ -200,6 +201,31 @@ unter „Bezahlen“ mit Tag und Grund, und das Formular für ein neues ist geö
 Eine Rückgabe, die die Bank außerhalb einer Datei meldet, wird mit
 `POST /v1/debits/{id}/return` und `{"on":…,"reason":"AM04","fee":"3.00"}` erfasst. Die
 Rückgabegründe sind die des EPC [EPC173-14 v8.0]; konto nennt sie auf Deutsch.
+
+### Zurückgebuchte Zahlungen {#payments-taken-back}
+
+Auch eine Überweisung kann zurückkommen: Die Bank des Zahlers ruft sie zurück, oder die Bank
+gibt sie als Betrug oder Doppelzahlung zurück, unter der Ende-zu-Ende-Referenz der Überweisung
+und mit einem Grund wie FRAD, DUPL oder CUST [EPC135-18 v6.0]. konto bucht sie in einem
+Schritt zurück:
+
+- **Was sie beglichen hat, ist wieder offen,** jeder Posten mit seinem Vertrag und
+  Fälligkeitstag. Für einen Vertrag vorgehaltenes Geld ist weg; ein ausgezahltes Guthaben ist
+  wieder geschuldet.
+- **Der Verlauf sagt es:** „Zahlung bank-… zurückgebucht: Betrugsverdacht (FRAD)“.
+- **Die Engine erfährt es** mit `de.konto.payment.returned` (Zahlung, Konto, Vertrag, Grund,
+  Tag), und `GET /v1/payments/{id}` zeigt `returned`.
+
+Eine Rückgabe trifft über Ende-zu-Ende-Referenz, Grund und Betrag. Ein wiederkehrender Betrag
+von derselben IBAN nennt keine bestimmte Überweisung; ein solcher Umsatz wartet, der
+[Arbeitsplatz](@/docs/desk.md) bietet die Zahlungen an, die er zurücknehmen kann (von
+derselben IBAN oder unter derselben Referenz), und der Sachbearbeiter wählt eine.
+
+Ein Sachbearbeiter nimmt auch eine Zahlung zurück, die dem falschen Konto zugeordnet ist:
+`POST /v1/payments/{id}/return` mit `{"reason":"Falschem Konto zugeordnet"}`. Ihr Bankumsatz
+ist wieder offen, mit dem Grund als Notiz; neu zugeordnet bucht er die Zahlung
+`bank-<line>-2`. Eine Zahlung wird einmal und ganz zurückgenommen; auf die Rückgabe einer
+Überweisung fällt keine Gebühr an.
 
 ### Statusberichte (pain.002) {#status-reports-pain-002}
 

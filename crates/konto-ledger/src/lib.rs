@@ -44,7 +44,9 @@ mod receivable;
 mod statement;
 
 pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
-pub use books::{ALLOCATE, BookedPayment, Books, Item, Kept, Posted, Returned, Standing};
+pub use books::{
+    ALLOCATE, BookedPayment, Books, Item, Kept, PaymentReturn, Posted, Returned, Standing,
+};
 pub use claims::bill_posting;
 pub use collect::{COLLECT, Cleared, Debit, Debtor, MAX_DEBITS};
 pub use import::{

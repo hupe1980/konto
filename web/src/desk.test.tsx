@@ -378,6 +378,74 @@ describe("the Arbeitsplatz", () => {
     });
   });
 
+  it("books money going out as the return of the payment it matches", async () => {
+    const line: Work = {
+      ...(work.find((w) => w.id === "L-1") as Work),
+      id: "L-9",
+      sentence: "Ausgang −42,00 € am 06.03.2027 von Max Fremd: keine Regel hat ihn zugeordnet.",
+      amount: "-42.00",
+      action: "return_or_dismiss",
+      returns: [{ payment: "bank-L-1", account: "VK-7", date_de: "04.03.2027" }],
+    };
+    const calls = kontod({
+      ...desk,
+      "GET /v1/worklist": { items: [line] },
+      "POST /v1/bank/lines/L-9/assign": { id: "L-9", state: "booked" },
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    expect(screen.queryByRole("button", { name: /^Zuordnen/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /^Als Rückgabe buchen: Ausgang/ }));
+    expect(screen.getByText(/04\.03\.2027 auf Konto VK-7/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Zahlung bank-L-1 auf Konto VK-7 zurückbuchen" }),
+    );
+    await screen.findByText("Zahlung bank-L-1 zurückgebucht.");
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({
+      path: "/v1/bank/lines/L-9/assign",
+      body: { payment: "bank-L-1" },
+    });
+  });
+
+  it("takes back a payment from the Verlauf, for a reason", async () => {
+    history.replaceState(null, "", "#konto=VK-7");
+    const calls = kontod({
+      ...desk,
+      "GET /v1/accounts/VK-7/overview": {
+        account: "VK-7",
+        open: { amount: "-42.00", text_de: "Guthaben 42,00 €", hint_de: "", reserved: [] },
+        last_bill: null,
+        timeline: [
+          {
+            date: "2027-03-04",
+            kind: "payment",
+            text_de: "Zahlung, danke",
+            amount: "-42.00",
+            balance: "-42.00",
+            payment: "bank-L-1",
+          },
+        ],
+      },
+      "POST /v1/payments/bank-L-1/return": {},
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zahlung bank-L-1 zurücknehmen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zahlung zurücknehmen" }));
+    expect(screen.getByText("Bitte einen Grund angeben.")).toBeTruthy();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    fireEvent.change(screen.getByRole("combobox", { name: "Grund" }), {
+      target: { value: "Falschem Konto zugeordnet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Zahlung zurücknehmen" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === "/v1/accounts/VK-7/overview")).toHaveLength(2),
+    );
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({
+      path: "/v1/payments/bank-L-1/return",
+      search: "?creditor=sw",
+      body: { reason: "Falschem Konto zugeordnet" },
+    });
+  });
+
   it("offers only to dismiss a line that is no incoming payment", async () => {
     const line = {
       ...work.find((w) => w.id === "L-1"),

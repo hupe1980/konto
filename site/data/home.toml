@@ -102,7 +102,7 @@ q = "What if a meter reading is revised several times?"
 a = "Each correction names the original line and moves it by what changed since the last one. konto keeps the order, never lets a line go past zero, and explains each step down to the quarter hour."
 [[en.faq]]
 q = "Does konto collect by SEPA direct debit and read bank statements?"
-a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, payment reference, mandate, bill number and IBAN. A pain.002 rejection reopens only what it names. What no rule places waits for a clerk. A return reopens the bill with the bank's reason and fee."
+a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, payment reference, mandate, bill number and IBAN. A pain.002 rejection reopens only what it names. What no rule places waits for a clerk. A returned debit reopens the bill with the bank's reason and fee; a returned transfer reopens what it paid and tells the contract's engine."
 [[en.faq]]
 q = "Can konto bill a consumer price that includes VAT?"
 a = "Yes. A charge states either its net amount or its end price. An end price of 39,99 € is billed as exactly 39,99 €, with the VAT taken out of it on the bill and in the e-invoice."
@@ -226,7 +226,7 @@ q = "Was passiert, wenn ein Zählerstand mehrmals korrigiert wird?"
 a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto wahrt die Reihenfolge, führt keine Position über null hinaus und erklärt jeden Schritt bis zur Viertelstunde."
 [[de.faq]]
 q = "Zieht konto per SEPA-Lastschrift ein und liest es Kontoauszüge?"
-a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Zahlungsreferenz, Mandat, Verwendungszweck und IBAN zugeordnet. Eine Ablehnung (pain.002) öffnet nur, was sie nennt. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder."
+a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Zahlungsreferenz, Mandat, Verwendungszweck und IBAN zugeordnet. Eine Ablehnung (pain.002) öffnet nur, was sie nennt. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder; eine zurückgebuchte Überweisung öffnet, was sie bezahlt hat, und sagt es der Engine des Vertrags."
 [[de.faq]]
 q = "Kann konto einen Verbraucherpreis einschließlich Umsatzsteuer abrechnen?"
 a = "Ja. Eine Position nennt entweder ihren Nettobetrag oder ihren Endpreis. Ein Endpreis von 39,99 € wird mit genau 39,99 € abgerechnet; die Umsatzsteuer darin weisen Rechnung und E-Rechnung aus."

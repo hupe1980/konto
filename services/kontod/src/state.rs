@@ -46,6 +46,19 @@ pub enum Command {
         #[serde(with = "day")]
         on: Date,
     },
+    /// A payment taken back: by the bank's reason code, or `NARR` with a clerk's words.
+    PaymentReturn {
+        /// The payment.
+        payment: PaymentId,
+        /// The reason code.
+        code: String,
+        /// A clerk's words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// The day it was taken back.
+        #[serde(with = "day")]
+        on: Date,
+    },
     /// An allocation confirmed under its review.
     Allocate {
         /// The account.
@@ -146,6 +159,7 @@ impl Command {
             Self::Receivable { .. } => "receivable",
             Self::Receive { .. } => "receive",
             Self::Release { .. } => "release",
+            Self::PaymentReturn { .. } => "payment_return",
             Self::Allocate { .. } => "allocate",
             Self::Payout { .. } => "payout",
             Self::PayoutReturn { .. } => "payout_return",
@@ -161,6 +175,14 @@ impl Command {
             Self::Receivable { receivable } => books.post_receivable(receivable).map(|_| ()),
             Self::Receive { payment } => books.receive(payment).map(|_| ()),
             Self::Release { payment, .. } => books.release(payment).map(|_| ()),
+            Self::PaymentReturn {
+                payment,
+                code,
+                text,
+                on,
+            } => books
+                .return_payment(payment, (code, text.as_deref()), *on)
+                .map(|_| ()),
             Self::Allocate {
                 account,
                 payment,

@@ -60,6 +60,7 @@ pub mod portal;
 pub mod problem;
 pub mod profiles;
 pub mod receivables;
+pub mod returns;
 pub mod routes;
 pub mod security_txt;
 pub mod settings;
@@ -140,6 +141,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/payments", post(routes::payment))
         .route("/v1/payments/{id}", get(earmarks::read))
         .route("/v1/payments/{id}/release", post(earmarks::release))
+        .route("/v1/payments/{id}/return", post(returns::take_back))
         .route(
             "/v1/payment-references/{reference}",
             put(earmarks::register).delete(earmarks::forget),

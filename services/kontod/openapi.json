@@ -1065,7 +1065,7 @@
         "summary": "The account screen in one answer: open amount and due date, the last bill with what changed against the one before, the Verlauf newest first",
         "responses": {
           "200": {
-            "description": "{account, open: {amount, text_de, due?, hint_de, reserved: [{payment, contract, title, amount, amount_de, on, on_de}] (kept for one contract, not part of amount), debit: {collection, collection_de, amount, amount_de, iban (masked; null for a delegate)} | null, returned: {debit, on, on_de, reason, reason_de, fee, fee_de, transfer: {iban, name, reference}} | null, notice: {status: info | critical, text_de} | null}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, text_de, amount, balance}]}"
+            "description": "{account, open: {amount, text_de, due?, hint_de, reserved: [{payment, contract, title, amount, amount_de, on, on_de}] (kept for one contract, not part of amount), debit: {collection, collection_de, amount, amount_de, iban (masked; null for a delegate)} | null, returned: {debit, on, on_de, reason, reason_de, fee, fee_de, transfer: {iban, name, reference}} | null, notice: {status: info | critical, text_de} | null}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, payment?, text_de, amount, balance}] (payment: one still standing, which a clerk may take back)}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -2695,7 +2695,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{payment, account, contract, date, amount, amount_de, open, open_de, reserved}: reserved while what is open is kept for the contract"
+            "description": "{payment, account, contract, date, amount, amount_de, open, open_de, reserved, returned?}: reserved while what is open is kept for the contract; returned {on, on_de, reason, reason_de} once it was taken back"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -2764,6 +2764,88 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/{id}/return": {
+      "post": {
+        "summary": "Take back a payment booked by mistake",
+        "description": "Roles: clerk. What the payment settled is owed again, money kept for a contract is gone, and a bank line that brought it is open again to be assigned anew; the answer names it as line. Again it answers the payment with Idempotent-Replayed: true. Emits de.konto.payment.returned.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment, as GET /v1/payments/{id} answers it, with line when a bank line waits again"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment (not_found)"
+          },
+          "422": {
+            "description": "No reason, or one longer than 120 characters (reason_missing)"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Why, in German; the Verlauf and the reopened bank line show it"
+                  }
                 }
               }
             }
@@ -4916,7 +4998,7 @@
             "description": "The role may not (role_forbidden)"
           },
           "410": {
-            "description": "Events after the cursor are no longer kept (gone); the detail names where to continue"
+            "description": "Events after the cursor are no longer kept (gone); next is the cursor to continue from"
           },
           "422": {
             "description": "An invalid after, limit or filter"
@@ -5086,8 +5168,8 @@
     },
     "/v1/bank/lines/{id}/assign": {
       "post": {
-        "summary": "Book an open incoming line for an account",
-        "description": "Roles: clerk. Books a payment bank-<line> for the account the clerk names; an outgoing line is dismissed instead (invalid_amount).",
+        "summary": "Book an open line for an account, or as the return of a payment",
+        "description": "Roles: clerk. Money in becomes a payment bank-<line> (bank-<line>-2 once that was taken back) on the account the clerk names; money out takes back the payment it names, of the same amount.",
         "security": [
           {
             "bearer": []
@@ -5143,7 +5225,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{account, contract?}: with contract the payment settles that contract only"
+                "description": "{account, contract?} for money in, with contract the payment settles that contract only; {payment} for money out"
               }
             }
           }
@@ -5700,6 +5782,10 @@
           "subject": {
             "type": "string",
             "description": "The id the refusal is about"
+          },
+          "next": {
+            "type": "integer",
+            "description": "With 410 gone from the feed: the cursor to continue from"
           }
         }
       },

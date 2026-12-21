@@ -422,6 +422,8 @@ enum Decision {
         contract: Option<ContractRef>,
         rule: &'static str,
     },
+    /// A transfer booked as a payment that the bank returned, with its reason code.
+    PaymentReturn { payment: PaymentId, code: String },
     /// A debit the bank rejected or returned.
     DebitReturn {
         debit: DebitRow,
@@ -614,9 +616,7 @@ async fn decide(state: &AppState, caller: &Caller, read: &Read) -> Result<Decisi
         });
     }
     if amount <= Decimal::ZERO {
-        return Ok(Decision::Open(
-            "Abbuchung ohne Bezug zu einer Lastschrift oder Auszahlung.".into(),
-        ));
+        return outgoing(state, caller, line).await;
     }
     let referenced = referenced(state, caller, line).await?;
     match referenced.len() {
@@ -652,11 +652,30 @@ async fn decide(state: &AppState, caller: &Caller, read: &Read) -> Result<Decisi
     })
 }
 
+/// A transfer comes back under its own end-to-end id; a recurring amount from the same IBAN
+/// alone names no single transfer, so a clerk decides that.
+async fn outgoing(state: &AppState, caller: &Caller, line: &LineRow) -> Result<Decision, Problem> {
+    if let Some(code) = &line.reason
+        && let [(payment, _)] = crate::returns::candidates(state, caller, line, false)
+            .await?
+            .as_slice()
+    {
+        return Ok(Decision::PaymentReturn {
+            payment: payment.clone(),
+            code: code.clone(),
+        });
+    }
+    Ok(Decision::Open(
+        "Abbuchung ohne Bezug zu einer Lastschrift, Auszahlung oder Zahlung.".into(),
+    ))
+}
+
 fn rule_de(rule: &str) -> &'static str {
     match rule {
         "end_to_end" => "Ende-zu-Ende-Referenz",
         "batch" => "Sammelbuchung",
         "reference" => "Zahlungsreferenz",
+        "payment" => "Zahlung",
         "mandate" => "Mandatsreferenz",
         "remittance" => "Verwendungszweck",
         "iban" => "IBAN",
@@ -673,8 +692,13 @@ async fn book_payment(
     line: LineRow,
 ) -> Result<(), Problem> {
     let date = day::parse(&line.booked).ok_or(Problem::Internal)?;
+    let id = line
+        .target
+        .as_deref()
+        .and_then(|t| t.strip_prefix("payment:"))
+        .ok_or(Problem::Internal)?;
     let payment = PaymentReceived {
-        id: PaymentId::new(format!("bank-{}", line.id))?,
+        id: PaymentId::new(id)?,
         account: account.clone(),
         creditor: caller.creditor.clone(),
         date,
@@ -717,6 +741,33 @@ async fn book_payment(
     crate::suspension::lift(state, &caller.creditor, account, date).await
 }
 
+/// The id of the payment an incoming line books: `bank-<line>`, and after a clerk took that
+/// back, the next free `bank-<line>-2`, `-3`, …
+async fn fresh_payment(
+    state: &AppState,
+    caller: &Caller,
+    line: &LineRow,
+) -> Result<String, Problem> {
+    let tenant = state.tenant(&caller.creditor).await?;
+    let tenant = tenant.lock().await;
+    let mut n = 1;
+    loop {
+        let id = if n == 1 {
+            format!("bank-{}", line.id)
+        } else {
+            format!("bank-{}-{n}", line.id)
+        };
+        if tenant
+            .books
+            .payment(&PaymentId::new(id.as_str())?)?
+            .is_none()
+        {
+            return Ok(id);
+        }
+        n += 1;
+    }
+}
+
 /// Store a line that books nothing.
 async fn keep(state: &AppState, caller: &Caller, line: &LineRow) -> Result<(), Problem> {
     state
@@ -748,6 +799,26 @@ async fn take(state: &AppState, caller: &Caller, read: Read) -> Result<LineRow, 
             line.account = Some(account.to_string());
             line.rule = Some(rule.into());
             book_payment(state, caller, (&account, contract), line.clone()).await?;
+        }
+        Decision::PaymentReturn { payment, code } => {
+            let code = reason_code(&code).unwrap_or_else(|_| "NARR".into());
+            line.target = Some(format!("payment-return:{payment}"));
+            line.rule = Some("end_to_end".into());
+            let tenant = state.tenant(&caller.creditor).await?;
+            line.account = tenant
+                .lock()
+                .await
+                .books
+                .payment(&payment)?
+                .map(|p| p.account.to_string());
+            crate::returns::book(
+                state,
+                caller,
+                &payment,
+                (&code, None, on),
+                Some(line.clone()),
+            )
+            .await?;
         }
         Decision::DebitReturn { debit, fee, code } => {
             let code = reason_code(&code).unwrap_or_else(|_| "NARR".into());
@@ -1119,10 +1190,15 @@ async fn open_line(state: &AppState, caller: &Caller, id: &str) -> Result<LineRo
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Assign {
-    account: AccountId,
+    /// For money in: the account the payment is for.
+    #[serde(default)]
+    account: Option<AccountId>,
     /// The contract the payment is for, when it is to settle that contract only.
     #[serde(default)]
     contract: Option<ContractRef>,
+    /// For money out: the payment the bank took back.
+    #[serde(default)]
+    payment: Option<PaymentId>,
 }
 
 /// `POST /v1/bank/lines/{id}/assign`: book an open incoming line as a payment for the
@@ -1135,27 +1211,82 @@ pub(crate) async fn assign(
 ) -> Result<Json<Value>, Problem> {
     let mut line = open_line(&state, &caller, &id).await?;
     let amount: Decimal = line.amount.parse().map_err(|_| Problem::Internal)?;
-    if amount <= Decimal::ZERO {
-        return Err(refused(
-            RefusalKind::InvalidAmount,
-            "Nur ein Zahlungseingang wird einem Vertragskonto zugeordnet; eine Abbuchung wird erledigt.",
-        ));
-    }
-    if !known(&state, &caller, body.account.as_str()).await? {
-        return Err(Problem::NotFound(format!("Vertragskonto {}", body.account)));
-    }
     line.state = "booked".into();
-    line.target = Some(format!("payment:bank-{}", line.id));
-    line.account = Some(body.account.to_string());
     line.rule = Some("clerk".into());
     line.decided_by = Some(caller.actor.clone());
-    book_payment(
-        &state,
-        &caller,
-        (&body.account, body.contract),
-        line.clone(),
-    )
-    .await?;
+    match (amount > Decimal::ZERO, body) {
+        (
+            true,
+            Assign {
+                account: Some(account),
+                contract,
+                payment: None,
+            },
+        ) => {
+            if !known(&state, &caller, account.as_str()).await? {
+                return Err(Problem::NotFound(format!("Vertragskonto {account}")));
+            }
+            line.target = Some(format!(
+                "payment:{}",
+                fresh_payment(&state, &caller, &line).await?
+            ));
+            line.account = Some(account.to_string());
+            book_payment(&state, &caller, (&account, contract), line.clone()).await?;
+        }
+        (
+            false,
+            Assign {
+                account: None,
+                contract: None,
+                payment: Some(payment),
+            },
+        ) => {
+            let paid = {
+                let tenant = state.tenant(&caller.creditor).await?;
+                let tenant = tenant.lock().await;
+                tenant.books.payment(&payment)?
+            }
+            .filter(|p| p.returned.is_none())
+            .ok_or_else(|| {
+                Problem::NotFound(format!(
+                    "Keine Zahlung {payment}, die zurückgebucht werden kann."
+                ))
+            })?;
+            if paid.amount != -amount {
+                return Err(refused(
+                    RefusalKind::InvalidAmount,
+                    format!(
+                        "Die Abbuchung über {} ist nicht die Zahlung {payment} über {}.",
+                        format_eur(-amount),
+                        format_eur(paid.amount)
+                    ),
+                ));
+            }
+            let on = day::parse(&line.booked).ok_or(Problem::Internal)?;
+            let code = line
+                .reason
+                .as_deref()
+                .and_then(|c| reason_code(c).ok())
+                .unwrap_or_else(|| "NARR".into());
+            let text = (code == "NARR").then_some("Von der Bank zurückgebucht");
+            line.target = Some(format!("payment-return:{payment}"));
+            line.account = Some(paid.account.to_string());
+            crate::returns::book(
+                &state,
+                &caller,
+                &payment,
+                (&code, text, on),
+                Some(line.clone()),
+            )
+            .await?;
+        }
+        _ => {
+            return Err(refused(
+                RefusalKind::InvalidAmount,
+                "Einen Zahlungseingang ordnen Sie mit account einem Konto zu, eine Abbuchung mit payment der Zahlung, die die Bank zurückgebucht hat.",
+            ));
+        }
+    }
     Ok(Json(line_json(&line)))
 }
 

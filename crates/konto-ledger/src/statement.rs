@@ -46,6 +46,9 @@ pub struct StatementLine {
     /// What the customer owes after this line; negative is a Guthaben.
     #[serde(with = "rust_decimal::serde::str")]
     pub balance: Decimal,
+    /// The payment received, while it can be taken back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment: Option<String>,
 }
 
 /// An account's statement.
@@ -142,8 +145,17 @@ impl Books {
                             .map(|(_, v)| v.as_str().to_owned())
                     })
             };
-            let (kind, reference, text_de) = describe(&kind, dim);
+            let (entry_kind, reference, text_de) = describe(&kind, dim);
+            let payment = reference.clone().filter(|id| {
+                kind == "payment"
+                    && self
+                        .journal()
+                        .entry_by_key(format!("payment-return/{id}"))
+                        .is_none()
+            });
+            let kind = entry_kind;
             lines.push(StatementLine {
+                payment,
                 date: line.booking_date,
                 kind,
                 reference,
@@ -232,6 +244,16 @@ fn describe(
                 "Rücklastschrift {}{}",
                 id.as_deref().unwrap_or_default(),
                 reason.map(|r| format!(": {r}")).unwrap_or_default()
+            );
+            (EntryKind::Payment, id, text)
+        }
+        "payment-return" => {
+            let id = dim("payment-return");
+            let why = dim("text").or_else(|| dim("reason").map(|c| konto_core::reason_label(&c)));
+            let text = format!(
+                "Zahlung {} zurückgebucht{}",
+                id.as_deref().unwrap_or_default(),
+                why.map(|r| format!(": {r}")).unwrap_or_default()
             );
             (EntryKind::Payment, id, text)
         }

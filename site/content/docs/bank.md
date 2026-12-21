@@ -86,6 +86,7 @@ candidate:
 |---|---|---|
 | `end_to_end` | a debit konto collected | the collection (`debit:…`), or its return |
 | `end_to_end` | a payout konto made | executed, or returned and booked back as credit |
+| `end_to_end` | money out with a return reason, for a payment of the same amount received under that id | the payment [taken back](#payments-taken-back) |
 | `batch` | a run's message id, without details | the run (`run:…`), nothing new to book |
 | `reference` | a [payment reference](#payments-for-one-contract) registered for a contract | a payment for that contract |
 | `mandate` | a mandate reference | a payment for its account |
@@ -102,9 +103,9 @@ informational entries are counted, not booked.
 
 `GET /v1/bank/lines?state=open` is the queue. A clerk assigns an incoming line to an
 account (`POST /v1/bank/lines/{id}/assign` with `{"account":…}`, and `"contract"` when it is
-for one contract only), which books the payment,
-or dismisses a line with a reason (`POST /v1/bank/lines/{id}/dismiss` with
-`{"reason":…}`), which books nothing.
+for one contract only), which books the payment; books an outgoing line as the
+[return of a payment](#payments-taken-back) (`{"payment":…}`); or dismisses a line with a
+reason (`POST /v1/bank/lines/{id}/dismiss` with `{"reason":…}`), which books nothing.
 
 ## Payments for one contract
 
@@ -186,6 +187,29 @@ reason, and the form for a new one opened.
 A return the bank reports outside a file is recorded with
 `POST /v1/debits/{id}/return` and `{"on":…,"reason":"AM04","fee":"3.00"}`. The reason codes
 are the EPC's [EPC173-14 v8.0]; konto names them in German.
+
+### Payments taken back
+
+A transfer can come back too: the payer's bank recalls it, or the bank returns it as a fraud
+or a duplicate, under the transfer's own end-to-end id and a reason such as FRAD, DUPL or
+CUST [EPC135-18 v6.0]. konto books it back in one step:
+
+- **What it settled is owed again,** each item with its contract and its due day.
+  Money kept for a contract is gone; a credit it paid out is owed again.
+- **The Verlauf says so:** „Zahlung bank-… zurückgebucht: Betrugsverdacht (FRAD)“.
+- **The engine is told** with `de.konto.payment.returned` (payment, account, contract,
+  reason, day), and `GET /v1/payments/{id}` shows `returned`.
+
+A return matches by its end-to-end id, reason and amount. A recurring amount from the same
+IBAN names no single transfer, so such a line waits; the [Desk](@/docs/desk.md) offers the
+payments it may take back, from the same IBAN or under the same end-to-end id, and the clerk
+picks one.
+
+A clerk also takes back a payment booked to the wrong account:
+`POST /v1/payments/{id}/return` with `{"reason":"Falschem Konto zugeordnet"}`. Its bank line
+is open again, with the reason as its note; assigned anew it books the payment
+`bank-<line>-2`. A payment is taken back once and whole; there is no fee on a transfer's
+return.
 
 ### Status reports (pain.002)
 

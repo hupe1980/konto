@@ -65,11 +65,14 @@ pub(crate) async fn feed(
     if let Some(oldest) = outbox::oldest(pool).await.map_err(|e| db(&e))?
         && q.after < oldest - 1
     {
-        return Err(Problem::Gone(format!(
-            "Die Ereignisse nach {} werden nicht mehr aufbewahrt; ab after={} weiterlesen und den Rest über die API abgleichen.",
-            q.after,
-            oldest - 1
-        )));
+        return Err(Problem::Gone {
+            detail: format!(
+                "Die Ereignisse nach {} werden nicht mehr aufbewahrt; ab after={} weiterlesen und den Rest über die API abgleichen.",
+                q.after,
+                oldest - 1
+            ),
+            next: Some(oldest - 1),
+        });
     }
     let page = outbox::page(
         pool,

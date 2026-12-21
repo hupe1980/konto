@@ -4,7 +4,7 @@ use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 
 use crate::payload::{
     Booked, Bound, Confirmed, DebitConfirmed, DebitReturned, Decided, Delivered, Executed, Lifted,
-    MandateChanged, PaymentReleased, Returned, Revoked,
+    MandateChanged, PaymentReleased, PaymentReturned, Returned, Revoked,
 };
 use crate::{EventType, find};
 
@@ -25,6 +25,7 @@ pub fn schema(name: &str) -> Option<Schema> {
     Some(match name {
         "de.konto.payment.booked" => of::<Booked>(kind),
         "de.konto.payment.released" => of::<PaymentReleased>(kind),
+        "de.konto.payment.returned" => of::<PaymentReturned>(kind),
         "de.konto.bill.delivered" => of::<Delivered>(kind),
         "de.konto.suspension.decided" => of::<Decided>(kind),
         "de.konto.suspension.lifted" => of::<Lifted>(kind),

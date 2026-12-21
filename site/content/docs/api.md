@@ -45,6 +45,7 @@ kontod at `GET /openapi.json`; a test keeps it, and this page, equal to the rout
 | `POST /v1/payments` | clerk | book a received payment; with `contract` it pays that contract only |
 | `GET /v1/payments/{id}` | producer (its contracts), clerk | a [payment made for one contract](@/docs/bank.md#payments-for-one-contract): received, still open, still kept |
 | `POST /v1/payments/{id}/release` | producer (its contracts), clerk | what is left of it settles the whole account |
+| `POST /v1/payments/{id}/return` | clerk | take back a payment booked by mistake, `{reason}`: what it settled is owed again |
 | `PUT /v1/payment-references/{reference}` | producer (its contracts), clerk | register the RF reference a contract is paid under |
 | `DELETE /v1/payment-references/{reference}` | producer (its contracts), clerk | end it for later payments |
 | `POST /v1/receivables` | producer, clerk | book an [invoice another system sealed](@/docs/receivables.md), or its cancellation, by number and digest |
@@ -88,7 +89,7 @@ kontod at `GET /openapi.json`; a test keeps it, and this page, equal to the rout
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | the run's SEPA credit transfer file |
 | `POST /v1/bank/files` | clerk | read a camt.053, camt.054 or pain.002 file of the own account and book what it reports |
 | `GET /v1/bank/lines` | clerk | the bank lines, newest first; `?state=open` is the queue |
-| `POST /v1/bank/lines/{id}/assign` | clerk | book an open incoming line as a payment for an account |
+| `POST /v1/bank/lines/{id}/assign` | clerk | book an open line: money in as a payment for an account, money out as the return of a payment |
 | `POST /v1/bank/lines/{id}/dismiss` | clerk | close an open line without booking, with a reason |
 | `POST /v1/debits/review` | clerk | review a direct debit run: whom it debits, whom it skips and why |
 | `POST /v1/debits` | clerk | confirm it: book the debits on the collection day, keep the pain.008 file |

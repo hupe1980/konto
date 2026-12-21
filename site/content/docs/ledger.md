@@ -51,6 +51,10 @@ the services of a bill [TKG § 62 Abs. 3]. What remains is an open credit, a Gut
 Allocation is reviewed, then confirmed. The review is bound to the open amounts it read;
 if a booking changed them in between, the confirm is stale.
 
+A payment [taken back](@/docs/bank.md#payments-taken-back) (`Books::return_payment`) undoes
+what it settled in one booking: each item is open again with its contract and due day, and the
+Kontoauszug names the reason.
+
 ```rust
 use konto_ledger::{Books, Purpose};
 

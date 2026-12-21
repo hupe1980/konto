@@ -92,13 +92,22 @@ export type Work = {
   since_de: string;
   sentence: string;
   amount?: string;
-  action: "settle" | "assign_or_dismiss" | "dismiss" | "verify" | "wait" | "requeue";
+  action:
+    | "settle"
+    | "assign_or_dismiss"
+    | "return_or_dismiss"
+    | "dismiss"
+    | "verify"
+    | "wait"
+    | "requeue";
   revision?: number;
   /** Days it has waited, by the business clock. */
   days?: number;
   /** A bank line's payer and Verwendungszweck. */
   name?: string | null;
   remittance?: string | null;
+  /** The payments an outgoing bank line may take back: same amount, same reference or IBAN. */
+  returns?: { payment: string; account: string; date_de: string }[];
 };
 
 type Recipient = {
@@ -162,6 +171,8 @@ export type Entry = {
   amount: string;
   balance: string;
   reference?: string | null;
+  /** A payment still standing, which a clerk may take back. */
+  payment?: string | null;
 };
 
 /** `GET /v1/accounts/{account}/overview`. */

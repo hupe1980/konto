@@ -567,6 +567,51 @@ impl Store {
         Ok(row.as_ref().map(line))
     }
 
+    /// The booked line that `target` names, such as `payment:bank-…`.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn line_of(
+        &self,
+        creditor: &str,
+        target: &str,
+    ) -> Result<Option<LineRow>, sqlx::Error> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {LINE_COLUMNS} FROM bank_lines WHERE creditor = $1 AND target = $2 AND state = 'booked'"
+        )))
+        .bind(creditor)
+        .bind(target)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(line))
+    }
+
+    /// The transfers booked as payments that a return of `amount` (negative) may take back:
+    /// by the transfer's end-to-end id, or else from `iban`. At most five, newest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn returnable(
+        &self,
+        creditor: &str,
+        (end_to_end, iban): (Option<&str>, Option<&str>),
+        amount: &str,
+    ) -> Result<Vec<LineRow>, sqlx::Error> {
+        let paid = amount.strip_prefix('-').unwrap_or(amount);
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {LINE_COLUMNS} FROM bank_lines WHERE creditor = $1 AND state = 'booked' AND target LIKE 'payment:%' AND amount = $2 AND (end_to_end = $3 OR iban = $4) ORDER BY booked DESC, id LIMIT 5"
+        )))
+        .bind(creditor)
+        .bind(paid)
+        .bind(end_to_end)
+        .bind(iban)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(line).collect())
+    }
+
     /// The bank lines in `state`, or all, newest booking day first, at most `limit`.
     ///
     /// # Errors
@@ -829,8 +874,23 @@ pub(super) async fn keep(
         }
     }
     if let Some(l) = &w.bank_line {
-        // A line a clerk decides was stored open; any other is new.
-        let stored = if l.decided_by.is_some() {
+        // A line a clerk decides was stored open, one a clerk reopens was booked; any other is
+        // new.
+        let stored = if l.state == "open" && l.decided_by.is_some() {
+            sqlx::query(
+                "UPDATE bank_lines SET state = 'open', target = NULL, account = NULL, rule = NULL, note = $1, decided_by = $2, updated = $3 WHERE creditor = $4 AND id = $5 AND state = 'booked'",
+            )
+            .bind(&l.note)
+            .bind(&l.decided_by)
+            .bind(w.at)
+            .bind(&w.creditor)
+            .bind(&l.id)
+            .execute(&mut **tx)
+            .await
+            .map_err(CommitError::Database)?
+            .rows_affected()
+                == 1
+        } else if l.decided_by.is_some() {
             sqlx::query(
                 "UPDATE bank_lines SET state = $1, target = $2, account = $3, rule = $4, decided_by = $5, updated = $6 WHERE creditor = $7 AND id = $8 AND state = 'open'",
             )

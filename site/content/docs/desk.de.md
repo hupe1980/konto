@@ -70,7 +70,7 @@ das Älteste zuerst:
 | Art | Wartet, bis | Erledigt durch |
 |---|---|---|
 | `return` | der Betrag einer zurückgegebenen Lastschrift bezahlt ist | die Zahlung der Kundin |
-| `bank_line` | eine [Bankzeile](@/docs/bank.de.md#the-open-lines), die keine Regel zugeordnet hat, zugeordnet (nur Zahlungseingänge) oder verworfen ist | `POST /v1/bank/lines/{id}/assign` oder `…/dismiss` |
+| `bank_line` | eine [Bankzeile](@/docs/bank.de.md#the-open-lines), die keine Regel zugeordnet hat, zugeordnet ist (ein Eingang einem Konto, ein Ausgang als Rückgabe einer Zahlung, die er unter `returns` nennt) oder verworfen | `POST /v1/bank/lines/{id}/assign` oder `…/dismiss` |
 | `payout_account` | eine zweite Person ein [Auszahlungskonto](@/docs/payouts.de.md) geprüft hat | `POST /v1/accounts/{account}/payout-account/verification` |
 | `delivery` | eine nicht zugestellte Rechnung erneut gesendet ist | `POST /v1/deliveries/{number}/requeue` |
 
@@ -86,15 +86,17 @@ andere erfährt, dass er erledigt ist.
   Enter öffnet das erste.
 - **Die Arbeitsliste** filtert eine Zahl je Art und zeigt, wie lange jeder Eintrag wartet.
   Alles wird an Ort und Stelle erledigt: Eine Zahlung wird nach einer Suche, die beim Zahler
-  beginnt, dem Konto oder einem seiner Verträge zugeordnet oder mit Grund verworfen;
-  ein Auszahlungskonto wird freigegeben; eine
+  beginnt, dem Konto oder einem seiner Verträge zugeordnet oder mit Grund verworfen; ein
+  Ausgang wird als Rückgabe der Zahlung gebucht, zu der er passt; ein Auszahlungskonto wird
+  freigegeben; eine
   Rechnung erneut oder per Post gesendet.
 - **Ein geöffnetes Konto** zeigt den **Rechnungsempfänger** (an wen und wie die Rechnungen
   gehen, wer ihn gemeldet hat, eine angekündigte Änderung), **Noch nicht abgerechnet**
   (gelieferte Positionen, die auf keiner Rechnung stehen) und danach Übersicht und Rechnung
   des Kunden. Eine [für einen Vertrag vorgemerkte
-  Zahlung](@/docs/bank.de.md#payments-for-one-contract) lässt sich dort freigeben. Zurück im
-  Browser führt zur Liste.
+  Zahlung](@/docs/bank.de.md#payments-for-one-contract) lässt sich dort freigeben und eine
+  Zahlung im Verlauf mit Grund [zurücknehmen](@/docs/bank.de.md#payments-taken-back). Zurück
+  im Browser führt zur Liste.
 - **Kunden einladen** erzeugt den Einladungscode zum Vorlesen am Telefon oder zum Drucken.
 - **Die Kollegen** stehen neben der Liste, mit Einladen und Beenden.
 

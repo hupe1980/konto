@@ -64,7 +64,7 @@ within each kind:
 | Kind | Waits until | Settled by |
 |---|---|---|
 | `return` | a returned direct debit's amount is paid | the customer's payment |
-| `bank_line` | a [bank line](@/docs/bank.md#the-open-lines) no rule placed is assigned (incoming money only) or dismissed | `POST /v1/bank/lines/{id}/assign` or `…/dismiss` |
+| `bank_line` | a [bank line](@/docs/bank.md#the-open-lines) no rule placed is assigned: money in to an account, money out as the return of a payment it lists under `returns`; or dismissed | `POST /v1/bank/lines/{id}/assign` or `…/dismiss` |
 | `payout_account` | a [payout account](@/docs/payouts.md) is verified by a second person | `POST /v1/accounts/{account}/payout-account/verification` |
 | `delivery` | a bill the courier could not deliver is sent again | `POST /v1/deliveries/{number}/requeue` |
 
@@ -79,14 +79,16 @@ two colleagues settle the same item at once, one succeeds and the other is told 
   first.
 - **The worklist** is filtered by a count per kind and shows how long each item has waited.
   Everything settles in place: a payment is assigned after a search that starts from its
-  payer, to the account or one of its contracts, or dismissed with a reason;
-  a payout account is verified; a bill is sent again or by
+  payer, to the account or one of its contracts, or dismissed with a reason; money going out
+  is booked as the return of the payment it matches; a payout account is verified; a bill is sent again or by
   post.
 - **An opened account** shows the **Rechnungsempfänger** (who the bills go to and how, who
   stated it, a change ahead), **Noch nicht abgerechnet** (delivered charges no bill has taken
   yet), and the customer's own overview and bill. A
   [payment kept for one contract](@/docs/bank.md#payments-for-one-contract) can be released
-  there. The browser's Back returns to the list.
+  there, and a payment in the Verlauf
+  [taken back](@/docs/bank.md#payments-taken-back) for a reason. The browser's Back returns
+  to the list.
 - **Kunden einladen** makes the customer's invitation code, to read out on the phone or print.
 - **Colleagues** stand beside the list, with invite and end.
 

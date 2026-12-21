@@ -18,6 +18,7 @@ no fact without its event. Your systems read them by cursor, or kontod pushes th
 |---|---|---|
 | `de.konto.payment.booked` | operator, engine | a payment was booked to an account; the engine hears of one made for its contract |
 | `de.konto.payment.released` | operator, engine | what is left of a payment for one contract now counts for the whole account |
+| `de.konto.payment.returned` | operator, engine | a payment was taken back: what it settled is open again |
 | `de.konto.bill.sealed` | operator | a bill was sealed; `data` is its `bill@1` document |
 | `de.konto.bill.delivered` | operator | a sealed bill went out by e-mail or post |
 | `de.konto.mandate.changed` | operator | a SEPA mandate was granted or ended |
@@ -63,7 +64,8 @@ export KONTO_TOKENS='[…, {"sha256":"…","creditor":"stadtwerke-musterstadt","
 ```
 
 Events are kept 30 days after every push subscriber received them. A cursor older than
-that answers `410` with the position to continue from; reconcile the gap through the API.
+that answers `410` gone, its `next` the cursor to continue from; reconcile the gap through the
+API.
 
 ## Have them pushed
 

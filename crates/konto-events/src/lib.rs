@@ -93,7 +93,7 @@ macro_rules! own {
 pub mod payment {
     use crate::EventType;
     #[cfg(feature = "serde")]
-    pub use crate::payload::{Booked, PaymentReleased as Released};
+    pub use crate::payload::{Booked, PaymentReleased as Released, PaymentReturned as Returned};
     /// A payment was booked to an account.
     pub const BOOKED: EventType = own!(
         "de.konto.payment.booked",
@@ -103,6 +103,11 @@ pub mod payment {
     pub const RELEASED: EventType = own!(
         "de.konto.payment.released",
         "What is left of a payment made for one contract is no longer kept for it."
+    );
+    /// A payment was taken back: what it settled is open again.
+    pub const RETURNED: EventType = own!(
+        "de.konto.payment.returned",
+        "A payment was taken back: what it settled is open again."
     );
 }
 
@@ -201,9 +206,10 @@ pub mod debit {
 }
 
 /// Every own type, in catalogue order.
-pub const ALL: [&EventType; 13] = [
+pub const ALL: [&EventType; 14] = [
     &payment::BOOKED,
     &payment::RELEASED,
+    &payment::RETURNED,
     &bill::DELIVERED,
     &suspension::DECIDED,
     &suspension::LIFTED,

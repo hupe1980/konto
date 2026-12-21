@@ -26,7 +26,7 @@ export function AccountView({
   account: string;
   holder: boolean;
   signin?: SigninState;
-  /** At the Desk: kept payments may be released. */
+  /** At the Desk: kept payments may be released, payments taken back. */
   clerk?: boolean;
   /** The account's heading, when it is not the customer's own „Ihr Konto …“. */
   heading?: string;
@@ -51,6 +51,13 @@ export function AccountView({
     overview.reload();
   }
 
+  async function takeBack(payment: string, reason: string) {
+    await send(named(`${API}/payments/${encodeURIComponent(payment)}/return`, creditor), "POST", {
+      reason,
+    });
+    overview.reload();
+  }
+
   function open(n: string) {
     setPicked(n);
     billRef.current?.focus({ preventScroll: true });
@@ -64,7 +71,7 @@ export function AccountView({
           overview={overview.loaded}
           onOpen={open}
           {...(heading ? { heading } : {})}
-          {...(clerk ? { onRelease: release } : {})}
+          {...(clerk ? { onRelease: release, onTakeBack: takeBack } : {})}
         />
         <div ref={billRef} tabIndex={-1} className="outline-none">
           {src && bill.loaded.state === "loading" && <Loading>Rechnung wird geladen …</Loading>}

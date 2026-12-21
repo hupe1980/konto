@@ -4,19 +4,22 @@ import { messageOf } from "./api.ts";
 import { formatDate, negate, prose } from "./format.ts";
 import type { Loaded } from "./load.ts";
 import type { Entry, Open, Overview, Reserved } from "./types.ts";
-import { Button, Card, Failure, Figure, Label, Loading, Money, Note } from "./ui.tsx";
+import { Button, Card, Failure, Field, Figure, Label, Loading, Money, Note } from "./ui.tsx";
 import { words } from "./words.ts";
 
 export function Account({
   overview,
   onOpen,
   onRelease,
+  onTakeBack,
   heading,
 }: {
   overview: Loaded<Overview>;
   onOpen: (number: string) => void;
   /** For a clerk: let a kept payment settle the whole account. */
   onRelease?: (kept: Reserved) => Promise<void>;
+  /** For a clerk: take back a payment booked by mistake, for a reason. */
+  onTakeBack?: (payment: string, reason: string) => Promise<void>;
   /** The heading, when it is not the customer's own „Ihr Konto …“. */
   heading?: string;
 }) {
@@ -74,7 +77,7 @@ export function Account({
           </Card>
         )}
       </div>
-      <Timeline entries={o.timeline} onOpen={onOpen} />
+      <Timeline entries={o.timeline} onOpen={onOpen} {...(onTakeBack ? { onTakeBack } : {})} />
     </section>
   );
 }
@@ -174,7 +177,15 @@ function Transfer({ open, returned }: { open: Open; returned: NonNullable<Open["
   );
 }
 
-function Timeline({ entries, onOpen }: { entries: Entry[]; onOpen: (number: string) => void }) {
+function Timeline({
+  entries,
+  onOpen,
+  onTakeBack,
+}: {
+  entries: Entry[];
+  onOpen: (number: string) => void;
+  onTakeBack?: (payment: string, reason: string) => Promise<void>;
+}) {
   const title = useId();
   return (
     <section className="grid gap-2" aria-labelledby={title}>
@@ -210,10 +221,93 @@ function Timeline({ entries, onOpen }: { entries: Entry[]; onOpen: (number: stri
               <span className="col-start-2 text-sm text-text-2">
                 Stand <Money value={entry.balance} />
               </span>
+              {onTakeBack && entry.payment && (
+                <TakeBack payment={entry.payment} onTakeBack={onTakeBack} />
+              )}
             </li>
           ))}
         </ol>
       )}
     </section>
+  );
+}
+
+const TAKE_BACK_REASONS = ["Falschem Konto zugeordnet", "Doppelt gebucht"];
+
+/** A clerk takes back a payment: what it settled is open again, its bank line waits anew. */
+function TakeBack({
+  payment,
+  onTakeBack,
+}: {
+  payment: string;
+  onTakeBack: (payment: string, reason: string) => Promise<void>;
+}) {
+  const [asked, setAsked] = useState(false);
+  const [reason, setReason] = useState("");
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const reasons = useId();
+
+  if (!asked) {
+    return (
+      <Button
+        variant="link"
+        className="col-start-2 justify-self-start text-sm"
+        aria-label={words.takeBack(payment)}
+        onClick={() => setAsked(true)}
+      >
+        Zurücknehmen
+      </Button>
+    );
+  }
+  return (
+    <form
+      className="col-span-2 col-start-2 grid max-w-md gap-2 pt-2"
+      noValidate
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!reason.trim()) return setFailed("Bitte einen Grund angeben.");
+        setBusy(true);
+        try {
+          await onTakeBack(payment, reason.trim());
+        } catch (error) {
+          setFailed(messageOf(error));
+          setBusy(false);
+        }
+      }}
+    >
+      <p>
+        Was die Zahlung beglichen hat, ist danach wieder offen; ihr Bankumsatz wartet neu auf
+        Zuordnung.
+      </p>
+      <Field
+        label="Grund"
+        name="reason"
+        autoComplete="off"
+        list={reasons}
+        required
+        maxLength={120}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <datalist id={reasons}>
+        {TAKE_BACK_REASONS.map((r) => (
+          <option key={r} value={r} />
+        ))}
+      </datalist>
+      <p className="flex flex-wrap gap-x-4 gap-y-2">
+        <Button type="submit" variant="secondary" disabled={busy}>
+          Zahlung zurücknehmen
+        </Button>
+        <Button variant="link" onClick={() => setAsked(false)}>
+          Abbrechen
+        </Button>
+      </p>
+      {failed && (
+        <p role="alert" className="text-critical">
+          {failed}
+        </p>
+      )}
+    </form>
   );
 }

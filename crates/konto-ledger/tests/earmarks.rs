@@ -1,4 +1,5 @@
-//! A payment made for one contract settles that contract only, until somebody releases it.
+//! A payment made for one contract settles that contract only, until somebody releases it;
+//! and any payment can be taken back.
 
 use std::collections::BTreeMap;
 
@@ -339,4 +340,115 @@ fn a_payment_reads_as_booked() {
             .receive(&payment("top-up", "20.00", Some(STROM)))
             .is_err()
     );
+}
+
+fn statement_text(books: &Books) -> String {
+    books
+        .statement(&account())
+        .unwrap()
+        .lines
+        .last()
+        .unwrap()
+        .text_de
+        .clone()
+}
+
+#[test]
+fn a_returned_payment_owes_the_bill_again() {
+    let mut books = books();
+    let paid = payment("p-1", "119.00", None);
+    books.receive(&paid).unwrap();
+    let bill = seal(
+        &request(("2027-01-01", "2027-02-01"), None, vec![paid]),
+        number(1),
+        None,
+    )
+    .unwrap();
+    books.post_bill(&bill).unwrap();
+    assert_eq!(open(&books, STROM), d("0"));
+
+    let id = PaymentId::new("p-1").unwrap();
+    let on = date("2027-02-10");
+    let first = books.return_payment(&id, ("FRAD", None), on).unwrap();
+    assert!(!first.replayed);
+    assert_eq!(open(&books, STROM), d("119.00"));
+    assert_eq!(books.standing(&account()).unwrap().owed, d("119.00"));
+    let item = books
+        .items(&account())
+        .unwrap()
+        .into_iter()
+        .find(|i| i.side == Side::Debit)
+        .unwrap();
+    assert_eq!(item.due, date("2027-02-01"), "the bill's own due day");
+
+    let read = books.payment(&id).unwrap().unwrap();
+    assert_eq!(read.open, d("0"));
+    let returned = read.returned.unwrap();
+    assert_eq!((returned.code.as_str(), returned.on), ("FRAD", on));
+    assert_eq!(
+        statement_text(&books),
+        "Zahlung p-1 zurückgebucht: Betrugsverdacht (FRAD)"
+    );
+
+    let again = books.return_payment(&id, ("FRAD", None), on).unwrap();
+    assert_eq!((again.entry, again.replayed), (first.entry, true));
+    books.audit().unwrap();
+}
+
+#[test]
+fn a_returned_top_up_keeps_nothing() {
+    let mut books = books();
+    books
+        .receive(&payment("top-up", "20.00", Some(MOBIL)))
+        .unwrap();
+    assert_eq!(books.standing(&account()).unwrap().kept.len(), 1);
+    let id = PaymentId::new("top-up").unwrap();
+    books
+        .return_payment(&id, ("NARR", Some("falsches Konto")), date("2027-01-11"))
+        .unwrap();
+    let standing = books.standing(&account()).unwrap();
+    assert_eq!((standing.owed, standing.kept.len()), (d("0.00"), 0));
+    assert_eq!(
+        statement_text(&books),
+        "Zahlung top-up zurückgebucht: falsches Konto"
+    );
+    let returned = books.payment(&id).unwrap().unwrap().returned.unwrap();
+    assert_eq!(returned.text.as_deref(), Some("falsches Konto"));
+    books.audit().unwrap();
+}
+
+#[test]
+fn a_paid_out_credit_is_owed_again() {
+    let mut books = books();
+    books.receive(&payment("free", "5.00", None)).unwrap();
+    let payees = [Payee {
+        account: account(),
+        revision: Digest::of(b"iban"),
+    }];
+    let on = date("2027-03-01");
+    let (review, _) = books
+        .review_payouts(&key(), run("p-1"), "clerk", on, &payees)
+        .unwrap();
+    books
+        .confirm_payouts(&key(), &review, "clerk", on, &payees, false)
+        .unwrap();
+    assert_eq!(books.standing(&account()).unwrap().owed, d("0.00"));
+    books
+        .return_payment(&PaymentId::new("free").unwrap(), ("DUPL", None), on)
+        .unwrap();
+    assert_eq!(books.standing(&account()).unwrap().owed, d("5.00"));
+    books.audit().unwrap();
+}
+
+#[test]
+fn only_a_booked_payment_comes_back() {
+    let mut books = books();
+    let refused = books
+        .return_payment(
+            &PaymentId::new("none").unwrap(),
+            ("FRAD", None),
+            date("2027-01-11"),
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind, RefusalKind::NotBooked);
 }

@@ -321,11 +321,29 @@ async fn bank_lines(state: &AppState, caller: &Caller) -> Result<Vec<Value>, Pro
             booked,
             &sentence,
         );
-        // Only money that came in can be assigned.
+        // Money in goes to an account; money out may take back a payment it matches.
         if amount > Decimal::ZERO {
             entry["action"] = json!("assign_or_dismiss");
         } else {
-            entry["action"] = json!("dismiss");
+            let returns: Vec<Value> = crate::returns::candidates(state, caller, &line, true)
+                .await?
+                .into_iter()
+                .map(|(id, paid)| {
+                    json!({
+                        "payment": id,
+                        "account": paid.account,
+                        "date_de": format_date_de(paid.date),
+                    })
+                })
+                .collect();
+            entry["action"] = json!(if returns.is_empty() {
+                "dismiss"
+            } else {
+                "return_or_dismiss"
+            });
+            if !returns.is_empty() {
+                entry["returns"] = json!(returns);
+            }
         }
         if !amount.is_zero() {
             entry["amount"] = json!(line.amount);

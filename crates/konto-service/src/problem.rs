@@ -17,8 +17,14 @@ pub enum Problem {
     NotFound(String),
     /// A body the server could not read: its status (400 syntax, 422 data) and why.
     Rejected(StatusCode, String),
-    /// What was asked for is no longer kept.
-    Gone(String),
+    /// What was asked for is no longer kept: why, and the cursor to go on from, which the
+    /// document carries as `next` [RFC 9457 § 3.2].
+    Gone {
+        /// Why, in German.
+        detail: String,
+        /// Where a reader goes on.
+        next: Option<i64>,
+    },
     /// Anything the caller cannot fix. The cause stays in the server.
     Internal,
 }
@@ -32,6 +38,8 @@ struct Body<'a> {
     detail: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     subject: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<i64>,
 }
 
 /// The HTTP status for a refusal kind. `409` says the state may change, so the same request
@@ -119,11 +127,11 @@ impl IntoResponse for Problem {
                 what.as_str(),
                 None,
             ),
-            Self::Gone(what) => (
+            Self::Gone { detail, .. } => (
                 StatusCode::GONE,
                 "gone".to_owned(),
                 "Nicht mehr vorhanden.",
-                what.as_str(),
+                detail.as_str(),
                 None,
             ),
             Self::Rejected(status, why) => (
@@ -156,6 +164,10 @@ impl IntoResponse for Problem {
             status: status.as_u16(),
             detail,
             subject,
+            next: match &self {
+                Self::Gone { next, .. } => *next,
+                _ => None,
+            },
         };
         let mut response = (status, Json(body)).into_response();
         let headers = response.headers_mut();

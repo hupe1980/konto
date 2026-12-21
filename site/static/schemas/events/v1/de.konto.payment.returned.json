@@ -1,0 +1,53 @@
+{
+  "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.payment.returned.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "de.konto.payment.returned",
+  "description": "A payment was taken back: what it settled is open again.",
+  "type": "object",
+  "properties": {
+    "creditor": {
+      "description": "The creditor.",
+      "type": "string"
+    },
+    "account": {
+      "description": "The contract account.",
+      "type": "string"
+    },
+    "payment": {
+      "description": "The payment's id.",
+      "type": "string"
+    },
+    "contract": {
+      "description": "The contract it was made for, when it was.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reason": {
+      "description": "The bank's ISO 20022 reason code, such as `FRAD`; `NARR` when a clerk took it back.",
+      "type": "string"
+    },
+    "on": {
+      "description": "The day it was taken back.",
+      "$ref": "#/$defs/Date"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "creditor",
+    "account",
+    "payment",
+    "reason",
+    "on"
+  ],
+  "$defs": {
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "examples": [
+        "2027-02-03"
+      ]
+    }
+  }
+}
