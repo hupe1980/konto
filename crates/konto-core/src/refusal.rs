@@ -27,6 +27,8 @@ pub enum RefusalKind {
     UnknownSection,
     /// A section was supplied without a charge.
     EmptySection,
+    /// No charge is billable: the account has nothing to bill.
+    NothingToBill,
     /// A regular charge lies outside the bill period.
     ChargeOutsidePeriod,
     /// The due date lies before the issue date.
@@ -193,7 +195,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 88] = [
+    pub const ALL: [Self; 89] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -203,6 +205,7 @@ impl RefusalKind {
         Self::DuplicateId,
         Self::UnknownSection,
         Self::EmptySection,
+        Self::NothingToBill,
         Self::ChargeOutsidePeriod,
         Self::DueBeforeIssue,
         Self::OutOfScopeMixed,
@@ -297,6 +300,7 @@ impl RefusalKind {
             Self::DuplicateId => "duplicate_id",
             Self::UnknownSection => "unknown_section",
             Self::EmptySection => "empty_section",
+            Self::NothingToBill => "nothing_to_bill",
             Self::ChargeOutsidePeriod => "charge_outside_period",
             Self::DueBeforeIssue => "due_before_issue",
             Self::OutOfScopeMixed => "out_of_scope_mixed",
@@ -399,6 +403,9 @@ impl RefusalKind {
             }
             Self::UnknownSection => "Den fehlenden Abschnitt vom Erzeuger mitliefern lassen.",
             Self::EmptySection => "Den Abschnitt ohne Position weglassen.",
+            Self::NothingToBill => {
+                "Nichts zu tun, oder mit einem späteren charges_end im Voraus abrechnen."
+            }
             Self::ChargeOutsidePeriod => {
                 "Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen."
             }

@@ -79,11 +79,14 @@ two colleagues settle the same item at once, one succeeds and the other is told 
   first.
 - **The worklist** is filtered by a count per kind and shows how long each item has waited.
   Everything settles in place: a payment is assigned after a search that starts from its
-  payer, or dismissed with a reason; a payout account is verified; a bill is sent again or by
+  payer, to the account or one of its contracts, or dismissed with a reason;
+  a payout account is verified; a bill is sent again or by
   post.
 - **An opened account** shows the **Rechnungsempfänger** (who the bills go to and how, who
   stated it, a change ahead), **Noch nicht abgerechnet** (delivered charges no bill has taken
-  yet), and the customer's own overview and bill. The browser's Back returns to the list.
+  yet), and the customer's own overview and bill. A
+  [payment kept for one contract](@/docs/bank.md#payments-for-one-contract) can be released
+  there. The browser's Back returns to the list.
 - **Kunden einladen** makes the customer's invitation code, to read out on the phone or print.
 - **Colleagues** stand beside the list, with invite and end.
 

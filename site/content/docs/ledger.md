@@ -15,8 +15,9 @@ hands open claims to collections.
 ## Open items
 
 A sealed bill is booked once. It becomes one open item per contract on the bill: the
-contract's net amount plus its share of each VAT group, split by largest remainder so the
-items add up to the bill's gross exactly. The bill's prepaid Abschläge are cleared against
+contract's end prices, its net amounts and their share of each VAT group, split by largest
+remainder so the items add up to the bill's gross exactly.
+The bill's prepaid Abschläge are cleared against
 it in the same booking.
 
 Each posting carries the dimensions `bill`, `contract` and `due`; the journal entry

@@ -164,17 +164,27 @@ async fn an_empty_bill_says_what_waits_and_how_to_take_it() {
     deliver_rated(&app, ACCOUNT, &charges).await;
     deliver_sections(&app, &sections()).await;
     let january = bill("2027-01-01", "2027-02-01", &json!({}));
-    let (status, problem) = at(&app, "preview", &january).await;
+    let says = |text: &Value| {
+        let text = text.as_str().unwrap();
+        assert!(
+            text.contains("2 Positionen enden später")
+                && text.contains("am 28.02.2027")
+                && text.contains("charges_end 2027-03-01"),
+            "{text}"
+        );
+    };
+    // Looking is no error: there is no bill yet, and why.
+    let (status, preview) = at(&app, "preview", &january).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["bill"], Value::Null);
+    assert_eq!(later(&preview), ["mako:next", "mako:then"]);
+    says(&preview["message"]);
+    // Asking for one is.
+    let (status, problem) = at(&app, "review", &january).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(problem["type"], "urn:konto:refusal:empty_section");
+    assert_eq!(problem["type"], "urn:konto:refusal:nothing_to_bill");
     assert_eq!(problem["subject"], "mako:next");
-    let detail = problem["detail"].as_str().unwrap();
-    assert!(
-        detail.contains("2 Positionen enden später")
-            && detail.contains("am 28.02.2027")
-            && detail.contains("charges_end 2027-03-01"),
-        "{detail}"
-    );
+    says(&problem["detail"]);
 }
 
 #[tokio::test]

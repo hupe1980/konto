@@ -22,7 +22,8 @@ eingegangenen Zahlungen. konto dann:
 - platziert den Abschnitt jeder Engine in seiner Reihenfolge, mit den Texten, die die
   Engine liefert, und ändert sie nie;
 - ermittelt die Umsatzsteuer einmal je Steuergruppe (Kategorie und Satz) und rundet jeden
-  Betrag einmal;
+  Betrag einmal; aus einem [Endpreis](@/docs/charge-inbox.de.md#prices-that-include-vat)
+  rechnet es die Steuer heraus, statt sie aufzuschlagen;
 - zieht eingegangene Zahlungen (Abschläge) ab; ein negativer Zahlbetrag ist ein Guthaben;
 - lehnt ab, was es nicht abrechnen kann: einen unbekannten Abschnitt, eine Position,
   deren Leistung danach endet, eine befreite Position ohne Grund, eine nicht

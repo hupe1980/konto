@@ -22,6 +22,7 @@ This page describes what the software does. It is not legal advice.
 | Full name and address of supplier and recipient | [UStG § 14 Abs. 4 Satz 1 Nr. 1] | seller from the operator's configuration, buyer as the account's holder; both inside the bill's digest |
 | The supplier's tax number or VAT ID | [UStG § 14 Abs. 4 Satz 1 Nr. 2] | refused without one |
 | A unique, sequential invoice number | [UStG § 14 Abs. 4 Satz 1 Nr. 4] | a gapless series per creditor; a number that is not the next one is refused |
+| The tax is part of what the recipient pays, and the invoice states it per rate | [UStG § 10 Abs. 1 Satz 2], [UStG § 14 Abs. 4 Satz 1 Nr. 7, 8] | the VAT in an [end price](@/docs/charge-inbox.md#prices-that-include-vat) is taken out of it, never added |
 | Electronic invoice in a structured format between businesses in Germany | [UStG § 14 Abs. 2 Satz 2 Nr. 1] | XRechnung 3.0 (EN 16931) in CII or UBL, validated before it is written, and embedded in every PDF |
 | Transition: paper or other formats allowed through 31.12.2026, and through 31.12.2027 for a prior-year turnover up to 800.000 € | [UStG § 27 Abs. 38] | the same e-invoice for every bill, so no switch-over is needed |
 | A final invoice deducts the instalments received and the tax on them, where invoices stated it | [UStG § 14 Abs. 5 Satz 2] | every payment listed with its day and tax in the HTML, the PDF and the e-invoice |
@@ -37,7 +38,7 @@ This page describes what the software does. It is not legal advice.
 
 | Requirement | Source | konto |
 |---|---|---|
-| A payment covers the debt the debtor names; otherwise what is due, the least secured, the most burdensome, the oldest, and equal debts in proportion | [BGB § 366 Abs. 1, 2] | allocation: named first, due before not due, oldest first, equal dates in proportion |
+| A payment covers the debt the debtor names; otherwise what is due, the least secured, the most burdensome, the oldest, and equal debts in proportion | [BGB § 366 Abs. 1, 2] | allocation: named first, by hand or by a contract's [payment reference](@/docs/bank.md#payments-for-one-contract), due before not due, oldest first, equal dates in proportion |
 | A partial payment on a telecom bill is split across its services in proportion | [TKG § 62 Abs. 3] | met by the proportional step of the same order |
 
 ## Metered quantities

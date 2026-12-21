@@ -38,6 +38,14 @@ pub enum Command {
         /// The payment.
         payment: PaymentReceived,
     },
+    /// What is left of a payment made for one contract, freed for anything open.
+    Release {
+        /// The payment.
+        payment: PaymentId,
+        /// The day of the release.
+        #[serde(with = "day")]
+        on: Date,
+    },
     /// An allocation confirmed under its review.
     Allocate {
         /// The account.
@@ -137,6 +145,7 @@ impl Command {
             Self::Seal { .. } => "seal",
             Self::Receivable { .. } => "receivable",
             Self::Receive { .. } => "receive",
+            Self::Release { .. } => "release",
             Self::Allocate { .. } => "allocate",
             Self::Payout { .. } => "payout",
             Self::PayoutReturn { .. } => "payout_return",
@@ -151,6 +160,7 @@ impl Command {
             Self::Seal { bill, .. } => books.post_bill(bill).map(|_| ()),
             Self::Receivable { receivable } => books.post_receivable(receivable).map(|_| ()),
             Self::Receive { payment } => books.receive(payment).map(|_| ()),
+            Self::Release { payment, .. } => books.release(payment).map(|_| ()),
             Self::Allocate {
                 account,
                 payment,

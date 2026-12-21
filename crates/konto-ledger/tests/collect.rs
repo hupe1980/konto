@@ -194,6 +194,7 @@ fn a_credit_is_collected_first_and_a_changed_item_makes_the_run_stale() {
             description: "Überweisung".into(),
             amount: d("10.00"),
             tax: None,
+            contract: None,
         })
         .unwrap();
     let dates = (on("2027-02-10"), on("2027-02-17"));
@@ -216,6 +217,7 @@ fn a_credit_is_collected_first_and_a_changed_item_makes_the_run_stale() {
             description: "Überweisung".into(),
             amount: d("1.00"),
             tax: None,
+            contract: None,
         })
         .unwrap();
     let refusal = books

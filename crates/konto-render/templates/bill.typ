@@ -93,7 +93,7 @@
         l.period,
         l.quantity,
         l.price,
-        l.net,
+        [#l.net #if l.gross != none { linebreak(); text(size: 7.5pt, fill: muted, l.gross) }],
       )).flatten(),
       table.cell(colspan: 4, stroke: none)[*#s.total_label*],
       table.cell(stroke: none)[*#s.total*],

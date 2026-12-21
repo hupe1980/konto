@@ -18,12 +18,13 @@ pub const MAX_CORRECTIONS: u32 = 100;
 pub struct Line {
     original: ChargeId,
     is_correction: bool,
+    tax_included: bool,
     sign: i8,
     stands: Stands,
     next: u32,
 }
 
-/// What a line stands at: nothing, a quantity at one unit and price, or a fixed net.
+/// What a line stands at: nothing, a quantity at one unit and price, or a fixed amount.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Stands {
     Zero,
@@ -56,7 +57,7 @@ impl Stands {
                 unit_price: *unit_price,
                 quantity: *quantity,
             },
-            ChargeAmount::Fixed { net } => Self::Fixed(*net),
+            ChargeAmount::Fixed { amount } => Self::Fixed(*amount),
         }
         .settled()
     }
@@ -70,12 +71,12 @@ impl Stands {
         }
     }
 
-    /// The sign of what stands: a price is never negative, so a quantity's sign is its net's.
+    /// The sign of what stands: a price is never negative, so a quantity's sign is its amount's.
     fn sign(&self) -> i8 {
         let value = match self {
             Self::Zero => return 0,
             Self::Metered { quantity, .. } => quantity,
-            Self::Fixed(net) => net,
+            Self::Fixed(amount) => amount,
         };
         if value.is_sign_negative() { -1 } else { 1 }
     }
@@ -89,6 +90,7 @@ impl Line {
         Self {
             original: original.id.clone(),
             is_correction: original.is_correction(),
+            tax_included: original.tax_included,
             sign: stands.sign(),
             stands,
             next: 1,
@@ -108,7 +110,8 @@ impl Line {
     /// - [`RefusalKind::CorrectionUnknown`]: it corrects another line, or the line is itself
     ///   a correction.
     /// - [`RefusalKind::CorrectionUnbalanced`]: it would turn the line into its opposite, or
-    ///   bill it at another unit or price, or without quantity, while the line still stands.
+    ///   bill it at another unit or price, without quantity, or net instead of with VAT
+    ///   included (and the reverse), while the line still stands.
     /// - [`RefusalKind::TooLarge`]: the line has [`MAX_CORRECTIONS`] already.
     /// - [`RefusalKind::Overflow`]: a quantity outside exact arithmetic.
     pub fn apply(&mut self, correction: &Charge) -> Result<Step, Refusal> {
@@ -135,6 +138,17 @@ impl Line {
                 format!("Die Position {original} hat bereits {MAX_CORRECTIONS} Korrekturen."),
             );
         }
+        if !self.is_zero() && self.tax_included != correction.tax_included {
+            let basis = |included| if included { "mit" } else { "ohne" };
+            return refuse(
+                RefusalKind::CorrectionUnbalanced,
+                format!(
+                    "Die Position {id} nennt ihren Betrag {} Umsatzsteuer, {original} {}; eine Korrektur nennt ihn wie ihre Position.",
+                    basis(correction.tax_included),
+                    basis(self.tax_included)
+                ),
+            );
+        }
         let stands = match (&self.stands, &correction.amount) {
             (Stands::Zero, amount) => Stands::of(amount),
             (
@@ -154,8 +168,8 @@ impl Line {
                 quantity: quantity.checked_add(*q).ok_or_else(Refusal::overflow)?,
             }
             .settled(),
-            (Stands::Fixed(net), ChargeAmount::Fixed { net: n }) => {
-                Stands::Fixed(net.checked_add(*n).ok_or_else(Refusal::overflow)?).settled()
+            (Stands::Fixed(amount), ChargeAmount::Fixed { amount: more }) => {
+                Stands::Fixed(amount.checked_add(*more).ok_or_else(Refusal::overflow)?).settled()
             }
             _ => {
                 return refuse(
@@ -183,6 +197,7 @@ impl Line {
             self.sign = stands.sign();
         }
         self.stands = stands;
+        self.tax_included = correction.tax_included;
         self.next += 1;
         Ok(step)
     }

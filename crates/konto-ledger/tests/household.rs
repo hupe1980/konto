@@ -62,6 +62,7 @@ fn payment(id: &str, amount: &str, date: &str) -> PaymentReceived {
         description: "Überweisung".into(),
         amount: d(amount),
         tax: None,
+        contract: None,
     }
 }
 
@@ -344,7 +345,9 @@ fn a_contract_credit_is_an_open_credit() {
         .iter_mut()
         .find(|c| c.section.as_str() == "wasser")
         .unwrap();
-    wasser.amount = konto_bill::ChargeAmount::Fixed { net: d("-50.00") };
+    wasser.amount = konto_bill::ChargeAmount::Fixed {
+        amount: d("-50.00"),
+    };
     let bill = seal(
         &r,
         InvoiceNumber {

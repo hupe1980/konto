@@ -17,7 +17,8 @@ pusht sie.
 
 | `type` | Für | Wann |
 |---|---|---|
-| `de.konto.payment.booked` | Betreiber | eine Zahlung wurde auf ein Konto gebucht |
+| `de.konto.payment.booked` | Betreiber, Engine | eine Zahlung wurde auf ein Konto gebucht; die Engine erfährt von einer für ihren Vertrag |
+| `de.konto.payment.released` | Betreiber, Engine | was von einer Zahlung für einen Vertrag übrig ist, gilt nun für das ganze Konto |
 | `de.konto.bill.sealed` | Betreiber | eine Rechnung wurde versiegelt; `data` ist ihr `bill@1`-Dokument |
 | `de.konto.bill.delivered` | Betreiber | eine versiegelte Rechnung ging per E-Mail oder Post hinaus |
 | `de.konto.mandate.changed` | Betreiber | ein SEPA-Lastschriftmandat wurde erteilt oder beendet |

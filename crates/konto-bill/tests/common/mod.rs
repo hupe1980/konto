@@ -70,6 +70,7 @@ pub fn charge(
         corrects: None,
         position: None,
         reversal: false,
+        tax_included: false,
     }
 }
 
@@ -81,8 +82,8 @@ pub fn metered(quantity: Decimal, unit_price: Decimal) -> ChargeAmount {
     }
 }
 
-pub fn fixed(net: Decimal) -> ChargeAmount {
-    ChargeAmount::Fixed { net }
+pub fn fixed(amount: Decimal) -> ChargeAmount {
+    ChargeAmount::Fixed { amount }
 }
 
 pub fn payment(id: &str, amount: Decimal) -> PaymentReceived {
@@ -94,6 +95,7 @@ pub fn payment(id: &str, amount: Decimal) -> PaymentReceived {
         description: "Abschlag".into(),
         amount,
         tax: None,
+        contract: None,
     }
 }
 

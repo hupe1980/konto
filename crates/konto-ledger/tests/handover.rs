@@ -65,7 +65,7 @@ fn bill(
             product: "p".into(),
             description: "d".into(),
             amount: ChargeAmount::Fixed {
-                net: Decimal::new(*net, 2),
+                amount: Decimal::new(*net, 2),
             },
             vat: VatTreatment::Standard {
                 rate: Decimal::from(if *reduced { 7 } else { 19 }),
@@ -75,6 +75,7 @@ fn bill(
             corrects: None,
             position: None,
             reversal: false,
+            tax_included: false,
         })
         .collect();
     let keys: BTreeSet<&str> = lines.iter().map(|l| l.0).collect();
@@ -141,6 +142,7 @@ fn payment(id: &str, account: &str, amount: &str, date: &str) -> PaymentReceived
         description: "Überweisung".into(),
         amount: d(amount),
         tax: None,
+        contract: None,
     }
 }
 

@@ -211,7 +211,7 @@ pub fn january_charges() -> Value {
                         amount["unit_price"].as_str().unwrap().parse().unwrap();
                     (q * p).normalize().to_string()
                 } else {
-                    amount["net"].as_str().unwrap().to_owned()
+                    amount["amount"].as_str().unwrap().to_owned()
                 };
                 let scale = |v: &str| v.split_once('.').map_or(0, |(_, f)| f.len());
                 let rate: rust_decimal::Decimal =

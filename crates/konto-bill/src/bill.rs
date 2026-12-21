@@ -106,7 +106,7 @@ impl Bill {
         for charge in &mut request.charges {
             match &mut charge.amount {
                 ChargeAmount::Metered { quantity, .. } => *quantity = turned(*quantity),
-                ChargeAmount::Fixed { net } => *net = turned(*net),
+                ChargeAmount::Fixed { amount } => *amount = turned(*amount),
             }
         }
         compose(&request).map_or(Cow::Borrowed(self), |computed| {
@@ -194,6 +194,11 @@ fn encode_computed(c: &mut Canon, computed: &Computed) {
                 .digest_value(&line.revision)
                 .decimal(line.net)
                 .tag(u8::from(line.correction));
+            // Appended only when present, as is a group's: a bill without end prices keeps its
+            // digest. The next line starts with a length, whose first byte is always zero.
+            if let Some(gross) = line.gross {
+                c.tag(1).decimal(gross);
+            }
         }
     }
     c.len(computed.vat_groups.len());
@@ -202,6 +207,9 @@ fn encode_computed(c: &mut Canon, computed: &Computed) {
             .decimal(group.rate)
             .decimal(group.base)
             .decimal(group.tax);
+        if let Some(gross) = group.gross {
+            c.tag(1).decimal(gross);
+        }
     }
     c.decimal(computed.net_total)
         .decimal(computed.vat_total)

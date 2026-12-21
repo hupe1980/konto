@@ -58,6 +58,12 @@ fn amount(element: &str, stated: Decimal, recomputed: Decimal) -> Option<Verdict
     (stated != recomputed).then(|| differs(element, format_eur(stated), format_eur(recomputed)))
 }
 
+fn end_price(of: &str, stated: Option<Decimal>, recomputed: Option<Decimal>) -> Option<Verdict> {
+    let shown = |v: Option<Decimal>| v.map_or_else(|| "keiner".to_owned(), format_eur);
+    (stated != recomputed)
+        .then(|| differs(format!("{of}, Endpreis"), shown(stated), shown(recomputed)))
+}
+
 fn compare(stated: &Computed, again: &Computed) -> Option<Verdict> {
     if stated.sections.len() != again.sections.len() {
         return Some(differs(
@@ -92,7 +98,9 @@ fn compare(stated: &Computed, again: &Computed) -> Option<Verdict> {
                     al.revision.to_string(),
                 ));
             }
-            if let Some(v) = amount(&format!("Zeile {}", sl.charge), sl.net, al.net) {
+            if let Some(v) = amount(&format!("Zeile {}", sl.charge), sl.net, al.net)
+                .or_else(|| end_price(&format!("Zeile {}", sl.charge), sl.gross, al.gross))
+            {
                 return Some(v);
             }
             if sl.correction != al.correction {
@@ -126,6 +134,7 @@ fn compare(stated: &Computed, again: &Computed) -> Option<Verdict> {
         }
         if let Some(v) = amount(&format!("{name}, Bemessungsgrundlage"), s.base, a.base)
             .or_else(|| amount(&format!("{name}, Steuer"), s.tax, a.tax))
+            .or_else(|| end_price(&name, s.gross, a.gross))
         {
             return Some(v);
         }

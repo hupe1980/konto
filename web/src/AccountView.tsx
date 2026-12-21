@@ -3,11 +3,11 @@
 import { useRef, useState } from "react";
 import { Access } from "./Access.tsx";
 import { Account } from "./Account.tsx";
-import { API, named } from "./api.ts";
+import { API, named, send } from "./api.ts";
 import { BillView, documentUrl } from "./Bill.tsx";
 import { useLoad } from "./load.ts";
 import { Settings } from "./Settings.tsx";
-import type { BillAnswer, Overview, SigninState } from "./types.ts";
+import type { BillAnswer, Overview, Reserved, SigninState } from "./types.ts";
 import { Failure, Loading } from "./ui.tsx";
 
 /** The recompute module, next to the page. */
@@ -19,12 +19,15 @@ export function AccountView({
   account,
   holder,
   signin,
+  clerk = false,
   heading,
 }: {
   creditor: string | null;
   account: string;
   holder: boolean;
   signin?: SigninState;
+  /** At the Desk: kept payments may be released. */
+  clerk?: boolean;
   /** The account's heading, when it is not the customer's own „Ihr Konto …“. */
   heading?: string;
 }) {
@@ -39,6 +42,15 @@ export function AccountView({
   const src = number ? named(`${API}/bills/${encodeURIComponent(number)}`, creditor) : null;
   const bill = useLoad<BillAnswer>(src);
 
+  async function release(kept: Reserved) {
+    await send(
+      named(`${API}/payments/${encodeURIComponent(kept.payment)}/release`, creditor),
+      "POST",
+      {},
+    );
+    overview.reload();
+  }
+
   function open(n: string) {
     setPicked(n);
     billRef.current?.focus({ preventScroll: true });
@@ -48,7 +60,12 @@ export function AccountView({
   return (
     <>
       <div className="grid items-start gap-10 lg:grid-cols-[5fr_6fr]">
-        <Account overview={overview.loaded} onOpen={open} {...(heading ? { heading } : {})} />
+        <Account
+          overview={overview.loaded}
+          onOpen={open}
+          {...(heading ? { heading } : {})}
+          {...(clerk ? { onRelease: release } : {})}
+        />
         <div ref={billRef} tabIndex={-1} className="outline-none">
           {src && bill.loaded.state === "loading" && <Loading>Rechnung wird geladen …</Loading>}
           {bill.loaded.state === "failed" && <Failure>{bill.loaded.error.message}</Failure>}

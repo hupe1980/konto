@@ -21,7 +21,7 @@ use crate::request::{BillRequest, PrecedingInvoice, Scope};
 ///
 /// # Errors
 ///
-/// [`RefusalKind::EmptySection`] when no charge is billable by then;
+/// [`RefusalKind::NothingToBill`] when no charge is billable by then;
 /// [`RefusalKind::InvalidPeriod`] when `charges_end` lies before the period's end;
 /// [`RefusalKind::UnknownSection`] when a taken charge names a section no producer delivered.
 #[expect(
@@ -60,13 +60,7 @@ pub fn assemble(
         .cloned()
         .collect();
     if taken.is_empty() {
-        return Err(Refusal::new(
-            RefusalKind::EmptySection,
-            format!(
-                "Für {account} liegen bis {} keine Positionen vor.",
-                format_date_de(until.previous_day().unwrap_or(until))
-            ),
-        ));
+        return Err(nothing_to_bill(account, until));
     }
     taken.sort_by(|a, b| a.id.cmp(&b.id));
     let mut used = Vec::new();
@@ -111,4 +105,16 @@ pub fn assemble(
         preceding: preceding.to_vec(),
         self_billing: None,
     })
+}
+
+/// The refusal of a bill for `account` that no charge ending before `until` is on.
+#[must_use]
+pub fn nothing_to_bill(account: &AccountId, until: Date) -> Refusal {
+    Refusal::new(
+        RefusalKind::NothingToBill,
+        format!(
+            "Für {account} liegen bis {} keine Positionen vor.",
+            format_date_de(until.previous_day().unwrap_or(until))
+        ),
+    )
 }

@@ -8,7 +8,19 @@ import { Icon, type IconName } from "./design/Icon.tsx";
 import { formatDate, lastDay } from "./format.ts";
 import { useLoad } from "./load.ts";
 import type { Company, Found, Holder, Inbox, Issued, Me, StaffList, Work } from "./types.ts";
-import { Badge, Button, Card, Failure, Field, Loading, Money, More, Note, Status } from "./ui.tsx";
+import {
+  Badge,
+  Button,
+  Card,
+  Failure,
+  Field,
+  Loading,
+  Money,
+  More,
+  Note,
+  Select,
+  Status,
+} from "./ui.tsx";
 import { words } from "./words.ts";
 
 /** How long typing rests before the search asks. */
@@ -440,6 +452,7 @@ function WorkItem({
 }) {
   const [mode, setMode] = useState<"assign" | "dismiss" | null>(null);
   const [target, setTarget] = useState<Found | null>(null);
+  const [contract, setContract] = useState("");
   const [reason, setReason] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -569,13 +582,19 @@ function WorkItem({
                 <Money value={item.amount ?? "0"} /> dem Konto <strong>{target.account}</strong>
                 {target.name ? ` (${target.name})` : ""} zuordnen?
               </p>
+              <ForContract
+                creditor={creditor}
+                account={target.account}
+                value={contract}
+                onChange={setContract}
+              />
               <div className="flex flex-wrap gap-4">
                 <Button
                   disabled={busy}
                   onClick={() =>
                     act(
                       `${line}/assign`,
-                      { account: target.account },
+                      { account: target.account, ...(contract ? { contract } : {}) },
                       `Zahlung dem Konto ${target.account} zugeordnet.`,
                     )
                   }
@@ -593,7 +612,10 @@ function WorkItem({
               label="Konto für diese Zahlung"
               pick="für diese Zahlung wählen"
               initial={lead(item)}
-              onPick={(_, found) => setTarget(found)}
+              onPick={(_, found) => {
+                setContract("");
+                setTarget(found);
+              }}
             />
           )}
         </div>
@@ -629,6 +651,35 @@ function WorkItem({
         </form>
       )}
     </Card>
+  );
+}
+
+/** Whether a payment is for the whole account or one contract; nothing to choose without one. */
+function ForContract({
+  creditor,
+  account,
+  value,
+  onChange,
+}: {
+  creditor: string;
+  account: string;
+  value: string;
+  onChange: (contract: string) => void;
+}) {
+  const { loaded } = useLoad<Inbox>(
+    named(`${API}/accounts/${encodeURIComponent(account)}/charges`, creditor),
+  );
+  const contracts = loaded.state === "done" ? (loaded.data.contracts ?? []) : [];
+  if (contracts.length === 0) return null;
+  return (
+    <Select label="Zahlung gilt für" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">das ganze Konto</option>
+      {contracts.map((c) => (
+        <option key={c.contract} value={c.contract}>
+          {c.title ? `nur ${c.title} (${c.contract})` : `nur ${c.contract}`}
+        </option>
+      ))}
+    </Select>
   );
 }
 
@@ -668,6 +719,7 @@ function OpenAccount({
           creditor={creditor}
           account={account}
           holder={false}
+          clerk
           heading={`Konto ${account}`}
         />
       </div>
@@ -786,6 +838,9 @@ function Unbilled({ creditor, account }: { creditor: string; account: string }) 
                     <span>{l.description}</span>
                     <span className="text-right">
                       <Money value={l.net} />
+                      {l.gross_de && (
+                        <span className="block text-sm text-text-2">{l.gross_de} inkl. USt</span>
+                      )}
                     </span>
                     <span className="col-span-2 text-sm text-text-2">
                       <span aria-hidden="true">

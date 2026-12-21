@@ -198,7 +198,7 @@ impl BillRequest {
         self.check_self_billing()?;
         if self.charges.is_empty() {
             return Err(Refusal::new(
-                RefusalKind::EmptySection,
+                RefusalKind::NothingToBill,
                 "Die Rechnung hat keine Position.",
             ));
         }
@@ -254,7 +254,10 @@ impl BillRequest {
             )
             .about(empty.key.as_str()));
         }
+        self.check_payments()
+    }
 
+    fn check_payments(&self) -> Result<(), Refusal> {
         let mut paid = BTreeSet::new();
         for payment in &self.payments {
             if payment.account != self.account || payment.creditor != self.creditor {
@@ -263,6 +266,18 @@ impl BillRequest {
                     format!(
                         "Die Zahlung {} gehört zu Vertragskonto {} bei {}, nicht zu dieser Rechnung.",
                         payment.id, payment.account, payment.creditor
+                    ),
+                )
+                .about(payment.id.as_str()));
+            }
+            if let Some(contract) = &payment.contract
+                && !self.charges.iter().any(|c| c.contract == *contract)
+            {
+                return Err(Refusal::new(
+                    RefusalKind::ForeignInput,
+                    format!(
+                        "Die Zahlung {} ist für den Vertrag {contract}, der auf dieser Rechnung keine Position hat.",
+                        payment.id
                     ),
                 )
                 .about(payment.id.as_str()));

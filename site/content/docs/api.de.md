@@ -43,7 +43,11 @@ Der maschinenlesbare Vertrag ist
 | `POST /v1/deliveries/{number}/sent` | clerk, courier | eine Zustellung als versandt melden, mit der Referenz des Zustellers |
 | `POST /v1/deliveries/{number}/failed` | clerk, courier | eine Zustellung als gescheitert melden, mit Grund |
 | `POST /v1/deliveries/{number}/requeue` | clerk | eine gescheiterte Zustellung erneut senden, auf Wunsch per Post |
-| `POST /v1/payments` | clerk | einen Zahlungseingang buchen |
+| `POST /v1/payments` | clerk | einen Zahlungseingang buchen; mit `contract` zahlt er nur diesen Vertrag |
+| `GET /v1/payments/{id}` | producer (seine Verträge), clerk | eine [Zahlung für einen Vertrag](@/docs/bank.de.md#payments-for-one-contract): erhalten, noch offen, noch vorgemerkt |
+| `POST /v1/payments/{id}/release` | producer (seine Verträge), clerk | was von ihr übrig ist, gilt für das ganze Konto |
+| `PUT /v1/payment-references/{reference}` | producer (seine Verträge), clerk | die RF-Referenz registrieren, unter der ein Vertrag bezahlt wird |
+| `DELETE /v1/payment-references/{reference}` | producer (seine Verträge), clerk | sie für spätere Zahlungen beenden |
 | `POST /v1/receivables` | producer, clerk | eine [Rechnung aus einem anderen System](@/docs/receivables.de.md) oder ihr Storno buchen, mit Nummer und Digest |
 | `GET /v1/accounts/{account}/charges` | clerk | die offenen Positionen des Kontos (der Eingang): jede Position, danach ihre Korrekturen in der Reihenfolge ihrer Geschichte; dazu als `lines` zum Lesen, das früheste Ende zuerst, mit ihrem Netto |
 | `GET /v1/accounts/{account}/holder` | clerk | der Rechnungsempfänger, seine Zustellung, wer ihn gemeldet hat, eine angekündigte Änderung und die Gutschriftsvereinbarung, mit ihrem `ETag` |

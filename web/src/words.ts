@@ -11,6 +11,7 @@ export const words = {
   /** A worklist action's name, so each one says which item it settles. */
   assignLine: (sentence: string) => `Zuordnen: ${sentence}`,
   dismissLine: (sentence: string) => `Verwerfen: ${sentence}`,
+  release: (amount: string, contract: string) => `${amount} für ${contract} freigeben`,
   verifyPayout: (account: string) => `Auszahlungskonto von ${account} freigeben`,
   resend: (number: string) => `Rechnung ${number} erneut senden`,
   byPost: (number: string) => `Rechnung ${number} per Post senden`,

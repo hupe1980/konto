@@ -141,7 +141,7 @@ proptest! {
         r.charges = nets.iter().enumerate().map(|(i, (net, reduced))| {
             let mut c = template.clone();
             c.id = konto_core::ChargeId::new(format!("c{i}")).unwrap();
-            c.amount = ChargeAmount::Fixed { net: Decimal::new(*net, 2) };
+            c.amount = ChargeAmount::Fixed { amount: Decimal::new(*net, 2) };
             c.vat = konto_bill::VatTreatment::Standard { rate: Decimal::from(if *reduced { 7 } else { 19 }) };
             c
         }).collect();
@@ -255,7 +255,7 @@ fn gutschrift() -> BillRequest {
                 unit: unit.clone(),
                 unit_price: *unit_price,
             },
-            ChargeAmount::Fixed { net } => ChargeAmount::Fixed { net: -*net },
+            ChargeAmount::Fixed { amount } => ChargeAmount::Fixed { amount: -*amount },
         };
     }
     r.self_billing = Some(konto_bill::SelfBilling {
@@ -318,7 +318,7 @@ fn a_gutschrift_below_zero_is_paid_by_the_generator() {
     for charge in &mut r.charges {
         match &mut charge.amount {
             ChargeAmount::Metered { quantity, .. } => *quantity = -*quantity,
-            ChargeAmount::Fixed { net } => *net = -*net,
+            ChargeAmount::Fixed { amount } => *amount = -*amount,
         }
     }
     r.buyer.mandate = None;
@@ -364,4 +364,93 @@ fn a_gutschrift_needs_the_generators_tax_identification() {
     )
     .unwrap_err();
     assert_eq!(refused.kind, konto_core::RefusalKind::SelfBillingMissing);
+}
+
+/// The household with `charge` stating an end price instead.
+fn with_end_prices(prices: &[(&str, &str)]) -> BillRequest {
+    let mut r = household();
+    r.payments.clear();
+    let pattern = r.charges[0].clone();
+    r.charges = prices
+        .iter()
+        .enumerate()
+        .map(|(i, (price, rate))| {
+            let mut c = pattern.clone();
+            c.id = konto_core::ChargeId::new(format!("end-{i}")).unwrap();
+            c.amount = ChargeAmount::Fixed {
+                amount: price.parse().unwrap(),
+            };
+            c.vat = konto_bill::VatTreatment::Standard {
+                rate: rate.parse().unwrap(),
+            };
+            c.tax_included = true;
+            c
+        })
+        .collect();
+    let used: Vec<_> = r.charges.iter().map(|c| c.section.clone()).collect();
+    r.sections.retain(|s| used.contains(&s.key));
+    r
+}
+
+#[test]
+fn an_end_price_is_the_einvoices_gross_to_the_cent() {
+    let bill = sealed(&with_end_prices(&[("39.99", "19")]));
+    for syntax in [Syntax::Cii, Syntax::Ubl] {
+        let back = read_back(&xrechnung(&bill, syntax).unwrap());
+        assert!(en16931::profiles::XRECHNUNG.validate(&back).is_valid());
+        let t = &back.totals;
+        assert_eq!(
+            (
+                t.taxable_total.to_string(),
+                t.vat_total.unwrap().to_string(),
+                t.gross_total.to_string(),
+                t.due.to_string()
+            ),
+            (
+                "33.61".into(),
+                "6.38".into(),
+                "39.99".into(),
+                "39.99".into()
+            )
+        );
+        assert_eq!(back.vat_breakdown[0].tax_amount.to_string(), "6.38");
+        let note = back.lines[0].note.as_deref().unwrap();
+        assert!(note.ends_with("; Endpreis 39,99 € inkl. USt"), "{note}");
+    }
+}
+
+#[test]
+fn a_reader_sees_the_end_price_and_the_tax_in_it() {
+    let bill = sealed(&with_end_prices(&[("39.99", "19")]));
+    let html = konto_render::html(&bill, None).replace('\u{a0}', " ");
+    assert!(html.contains(r#"33,61 €<span class="gross">39,99 € inkl. USt</span>"#));
+    assert!(html.contains("Umsatzsteuer 19 % auf 33,61 €, in 39,99 € enthalten"));
+
+    let mut mixed = with_end_prices(&[("39.99", "19"), ("100.00", "19")]);
+    mixed.charges[1].tax_included = false;
+    let html = konto_render::html(&sealed(&mixed), None).replace('\u{a0}', " ");
+    assert!(html.contains("Umsatzsteuer 19 % auf 133,61 €, teils in 39,99 € enthalten"));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+
+    #[test]
+    fn end_prices_are_valid_in_every_profile(
+        prices in prop::collection::vec((1_i64..90_000, prop::bool::ANY, prop::bool::ANY), 1..12)
+    ) {
+        let texts: Vec<(String, &str)> = prices
+            .iter()
+            .map(|(c, low, _)| (Decimal::new(*c, 2).to_string(), if *low { "7" } else { "19" }))
+            .collect();
+        let refs: Vec<(&str, &str)> = texts.iter().map(|(p, r)| (p.as_str(), *r)).collect();
+        let mut r = with_end_prices(&refs);
+        for (c, (_, _, end)) in r.charges.iter_mut().zip(&prices) {
+            c.tax_included = *end;
+        }
+        let bill = sealed(&r);
+        let back = read_back(&xrechnung(&bill, Syntax::Cii).unwrap());
+        prop_assert_eq!(Decimal::from(back.totals.gross_total), bill.computed.gross_total);
+        prop_assert_eq!(Decimal::from(back.totals.due), bill.computed.payable);
+    }
 }

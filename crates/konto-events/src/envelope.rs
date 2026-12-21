@@ -16,6 +16,7 @@
 //!     account: "VK-1000123".into(),
 //!     payment: "p-1".into(),
 //!     value_date: time::macros::date!(2027 - 02 - 03),
+//!     contract: None,
 //! };
 //! let context = Context {
 //!     id: "0190f5c2-7d1e-7000-8000-000000000001",

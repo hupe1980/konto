@@ -14,6 +14,7 @@ publish = false
 [dependencies]
 axum.workspace = true
 base64.workspace = true
+billing.workspace = true
 cedar-policy.workspace = true
 cloudevents-kit = { workspace = true, features = ["json"] }
 getrandom.workspace = true

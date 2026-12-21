@@ -33,6 +33,8 @@ pub enum Action {
     DeliverySend,
     /// Payments, allocations, holder, requeue, erasure.
     LedgerWrite,
+    /// Payments made for one contract: its reference, their state, their release.
+    PaymentEarmark,
     /// Collections: assessments and suspensions.
     CollectionsDecide,
     /// Invitations, access, passkeys and logins of customers.
@@ -65,13 +67,14 @@ pub enum Action {
 
 impl Action {
     /// Every action.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::ChargeDeliver,
         Self::BillSeal,
         Self::AccountsRead,
         Self::DocumentRead,
         Self::DeliverySend,
         Self::LedgerWrite,
+        Self::PaymentEarmark,
         Self::CollectionsDecide,
         Self::AccessManage,
         Self::SettingsUse,
@@ -98,6 +101,7 @@ impl Action {
             Self::DocumentRead => "document.read",
             Self::DeliverySend => "delivery.send",
             Self::LedgerWrite => "ledger.write",
+            Self::PaymentEarmark => "payment.earmark",
             Self::CollectionsDecide => "collections.decide",
             Self::AccessManage => "access.manage",
             Self::SettingsUse => "settings.use",

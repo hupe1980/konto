@@ -121,6 +121,15 @@ const answer = (seller: string, description: string): BillAnswer => ({
 });
 
 describe("the bill", () => {
+  it("shows an end price beside the net it contains", () => {
+    const priced = answer("Telco GmbH", "Mobilfunk");
+    const line = priced.bill.computed.sections[0]?.lines[0];
+    if (line) Object.assign(line, { net: "33.61", gross: "39.99" });
+    render(<BillView answer={priced} sources={SOURCES} />);
+    const row = screen.getByRole("row", { name: /Mobilfunk/ });
+    expect(row.textContent?.replaceAll("\u00a0", " ")).toMatch(/33,61 €39,99 € inkl\. USt/);
+  });
+
   it("shows what is to pay first, and every server text as text", () => {
     const { container } = render(<BillView answer={answer(MARKUP, MARKUP)} sources={SOURCES} />);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Rechnung R-2027-000001");
@@ -337,6 +346,7 @@ describe("the accounts of every company", () => {
           text_de: "Offen 42,83 €",
           due: "2027-01-18",
           hint_de: "fällig am 18.01.2027",
+          reserved: [],
           debit: null,
           returned: null,
           notice: {
@@ -358,6 +368,7 @@ describe("the accounts of every company", () => {
           text_de: "Ausgeglichen",
           due: null,
           hint_de: "Sie müssen nichts zahlen.",
+          reserved: [],
           debit: null,
           returned: null,
           notice: null,

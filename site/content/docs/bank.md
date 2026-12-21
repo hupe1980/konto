@@ -1,6 +1,6 @@
 +++
 title = "The bank"
-description = "SEPA direct debit runs as pain.008, camt.053 and camt.054 statements matched to accounts, returns with their reason and fee, and taking over another ledger."
+description = "SEPA direct debit runs as pain.008, camt.053 and camt.054 statements matched to accounts, returns with reason and fee, payment references for prepaid contracts."
 weight = 62
 
 [extra]
@@ -13,7 +13,7 @@ collects (pain.008) and reads what the bank booked (camt.053 statements, camt.05
 notifications) and rejected (pain.002). Every file is built from what konto stored and
 read against what konto booked, so the same run gives the same bytes and the same
 statement books nothing twice. konto does not talk to the bank itself: the operator's bank
-channel (EBICS, the online banking) carries the files.
+channel (online banking, or [EBICS](#files-over-ebics)) carries the files.
 
 ## Direct debit runs
 
@@ -87,6 +87,7 @@ candidate:
 | `end_to_end` | a debit konto collected | the collection (`debit:…`), or its return |
 | `end_to_end` | a payout konto made | executed, or returned and booked back as credit |
 | `batch` | a run's message id, without details | the run (`run:…`), nothing new to book |
+| `reference` | a [payment reference](#payments-for-one-contract) registered for a contract | a payment for that contract |
 | `mandate` | a mandate reference | a payment for its account |
 | `remittance` | a bill number or account in the Verwendungszweck | a payment for that account |
 | `iban` | the IBAN of a current mandate or payout account | a payment for that account |
@@ -100,9 +101,56 @@ informational entries are counted, not booked.
 ### The open lines
 
 `GET /v1/bank/lines?state=open` is the queue. A clerk assigns an incoming line to an
-account (`POST /v1/bank/lines/{id}/assign` with `{"account":…}`), which books the payment,
+account (`POST /v1/bank/lines/{id}/assign` with `{"account":…}`, and `"contract"` when it is
+for one contract only), which books the payment,
 or dismisses a line with a reason (`POST /v1/bank/lines/{id}/dismiss` with
 `{"reason":…}`), which books nothing.
+
+## Payments for one contract
+
+A prepaid top-up or a deposit belongs to one contract: the debtor who pays says which debt
+the payment is for [BGB § 366 Abs. 1]. The contract's engine registers a reference for it, an
+RF creditor reference (ISO 11649), and gives it to the customer:
+
+```sh
+curl -s -X PUT -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
+  localhost:8080/v1/payment-references/RF18539007547034 \
+  -d '{"account":"VK-1000123","contract":"telco:contract/C-9"}'
+# {"reference":"RF18539007547034","reference_de":"RF18 5390 0754 7034",…,"replayed":false}
+```
+
+- **Any transfer with the reference counts,** from whatever bank account, in the structured
+  field or typed into the Verwendungszweck, with spaces or in lower case. The check digits
+  tell a typing error from a reference.
+- **It pays that contract only.** It settles nothing else, on a bill, in an allocation or in a
+  debit run, and what is left is not paid out. The account screen shows it apart from what is
+  open, as „Für einzelne Verträge bezahlt“.
+- **The engine is told** with `de.konto.payment.booked`, and reads the payment at
+  `GET /v1/payments/{id}`: `amount`, `open` and `reserved`. Another engine gets `404`.
+- **Release the rest** when the contract ends: `POST /v1/payments/{id}/release`, by the engine
+  or by a clerk at the Desk. The rest then settles anything open or is paid out as credit.
+- **A reference is never moved** to another contract (`422 duplicate_id`), because customers
+  keep it in their banking app. `DELETE` ends it; later transfers wait for a clerk.
+
+## Files over EBICS
+
+[ebics-kit](https://github.com/hupe1980/ebics-kit)'s `ebics` command moves the files between
+the bank and konto. It is experimental: try it with your bank's test host first. Run it apart
+from kontod, under its own user, because its key signs payment files:
+
+```sh
+ebics download camt.053 --dir statements          # each file, acknowledged once on disk
+mkdir -p done && for f in statements/*; do
+  curl -sf "${C[@]}" -H 'Content-Type: application/xml' --data-binary @"$f" \
+    localhost:8080/v1/bank/files && mv "$f" done/
+done
+
+curl -sf "${C[@]}" -o run.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
+ebics upload sdd-core run.xml                     # a payout run: pain.001 and `sct`
+```
+
+Reading a statement again books nothing. Uploading a run again may collect twice: check
+`bank` on the run first.
 
 ## Returns
 

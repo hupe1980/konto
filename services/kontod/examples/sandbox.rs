@@ -160,12 +160,43 @@ async fn february(api: &Router) {
     common::deliver_rated(api, common::ACCOUNT, &json!([fibre])).await;
 }
 
+/// Erika's prepaid mobile contract: a reference to top it up under, and 25 € paid in under it.
+/// February's price waits as the end price she signed.
+async fn prepaid(api: &Router) {
+    let contract = "telco:vertrag/M-9";
+    let telco = common::TOKEN_TELCO;
+    let section = json!({ "sections": [{
+        "profile": "bill-section@1", "key": "mobil", "producer": "telco", "contract": contract,
+        "ordinal": 40, "title": "Mobilfunk Prepaid", "legal_basis": ["§ 65 TKG"], "blocks": [],
+    }] });
+    common::as_(api, telco, "POST", "/v1/sections", Some(&section)).await;
+    let reference = json!({ "account": common::ACCOUNT, "contract": contract });
+    let path = "/v1/payment-references/RF18539007547034";
+    common::as_(api, telco, "PUT", path, Some(&reference)).await;
+    let payment = json!({
+        "id": "aufladung-1", "account": common::ACCOUNT, "creditor": common::A,
+        "date": "2027-02-20", "description": "Aufladung Mobilfunk", "amount": "25.00",
+        "contract": contract,
+    });
+    common::ok(api, "POST", "/v1/payments", Some(&payment)).await;
+    let price = json!([{
+        "profile": "rated-charge@1", "client_reference": "mobil-2027-02",
+        "source_reference": contract, "product": "mobil-s", "section": "mobil",
+        "service_period": { "from": "2027-02-01", "to": "2027-02-28", "zone": "Europe/Berlin" },
+        "gross_amount": { "currency": "EUR", "value": "9.99", "scale": 2 },
+        "tax_category": "S", "tax_rate": "0.19", "description": "Mobil S, Februar",
+        "rating_evidence_digest": format!("sha256:{}", "5a".repeat(32)),
+    }]);
+    common::deliver_rated(api, common::ACCOUNT, &price).await;
+}
+
 /// The household's months, February's fibre waiting, the fibre account, the community, an open Übergabe and what
 /// waits at the Desk; the codes of the customer's, the fibre account's and Anna's invitations.
 async fn seed(api: &Router) -> [String; 3] {
     common::seal_december(api).await;
     common::seal_january(api).await;
     february(api).await;
+    prepaid(api).await;
     move_ahead(api).await;
     seal_fibre(api).await;
     common::community::months(api).await;

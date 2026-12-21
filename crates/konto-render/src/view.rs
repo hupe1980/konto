@@ -68,10 +68,12 @@ pub struct Line {
     pub period: String,
     /// `312,4 kWh`, empty for a fixed amount.
     pub quantity: String,
-    /// `0,312 €/kWh`, empty for a fixed amount.
+    /// `0,312 €/kWh`, for an end price `0,10 €/Min. inkl. USt`, empty for a fixed amount.
     pub price: String,
     /// Net amount.
     pub net: String,
+    /// `39,99 € inkl. USt`, when the charge states an end price.
+    pub gross: Option<String>,
 }
 
 /// One section as its producer titled it.
@@ -188,24 +190,11 @@ pub fn label(request: &BillRequest, charge: &Charge) -> Option<LineLabel> {
     match kind {
         CorrectionKind::Reversal => note.push("hebt die bisherige Berechnung auf".to_owned()),
         CorrectionKind::Rerating => {
-            let before = request.storno_before(charge);
-            if let (
-                Some(ChargeAmount::Metered {
-                    unit, unit_price, ..
-                }),
-                ChargeAmount::Metered {
-                    unit: now_unit,
-                    unit_price: now,
-                    ..
-                },
-            ) = (before.map(|b| &b.amount), &charge.amount)
-                && (unit_price != now || unit != now_unit)
+            let before = request.storno_before(charge).and_then(price);
+            if let (Some(before), Some(now)) = (before, price(charge))
+                && before != now
             {
-                note.push(format!(
-                    "{} statt bisher {}",
-                    price(*now, now_unit),
-                    price(*unit_price, unit)
-                ));
+                note.push(format!("{now} statt bisher {before}"));
             }
         }
         CorrectionKind::Difference => {}
@@ -223,10 +212,28 @@ pub fn label(request: &BillRequest, charge: &Charge) -> Option<LineLabel> {
     })
 }
 
-/// `0,318 €/kWh`.
-fn price(value: Decimal, unit: &str) -> String {
-    format!("{}\u{a0}€/{}", format_decimal_de(value), unit_label(unit))
+/// `0,318 €/kWh`, for an end price `0,10 €/Min. inkl. USt`; none for a fixed amount.
+fn price(charge: &Charge) -> Option<String> {
+    let ChargeAmount::Metered {
+        unit, unit_price, ..
+    } = &charge.amount
+    else {
+        return None;
+    };
+    let price = format!(
+        "{}\u{a0}€/{}",
+        format_decimal_de(*unit_price),
+        unit_label(unit)
+    );
+    Some(if charge.tax_included {
+        format!("{price} {INCLUSIVE}")
+    } else {
+        price
+    })
 }
+
+/// How an end price reads beside its amount.
+pub(crate) const INCLUSIVE: &str = "inkl.\u{a0}USt";
 
 /// Every labelled line's label by charge, for a reader that draws the bill itself.
 #[must_use]
@@ -336,16 +343,11 @@ fn sections(bill: &Bill) -> Vec<Section> {
                 .end()
                 .previous_day()
                 .unwrap_or(charge.period.end());
-            let (quantity, price) = match &charge.amount {
-                ChargeAmount::Metered {
-                    quantity,
-                    unit: code,
-                    unit_price,
-                } => (
-                    format!("{} {}", format_decimal_de(*quantity), unit_label(code)),
-                    price(*unit_price, code),
-                ),
-                ChargeAmount::Fixed { .. } => (String::new(), String::new()),
+            let quantity = match &charge.amount {
+                ChargeAmount::Metered { quantity, unit, .. } => {
+                    format!("{} {}", format_decimal_de(*quantity), unit_label(unit))
+                }
+                ChargeAmount::Fixed { .. } => String::new(),
             };
             lines.push(Line {
                 description: charge.description.clone(),
@@ -357,8 +359,9 @@ fn sections(bill: &Bill) -> Vec<Section> {
                     format_date_de(last)
                 ),
                 quantity,
-                price,
+                price: price(charge).unwrap_or_default(),
                 net: eur(line.net),
+                gross: line.gross.map(|g| format!("{} {INCLUSIVE}", eur(g))),
             });
         }
         out.push(Section {
@@ -378,18 +381,28 @@ fn sections(bill: &Bill) -> Vec<Section> {
     out
 }
 
-/// One row per VAT group.
+/// One row per VAT group: its rate, the Entgelt and the tax on it
+/// [UStG § 14 Abs. 4 Satz 1 Nr. 7 und 8], and the end prices that tax is part of.
 fn vat_rows(bill: &Bill) -> Vec<Row> {
     bill.computed
         .vat_groups
         .iter()
         .map(|g| Row {
             label: match g.category.as_str() {
-                "S" => format!(
-                    "Umsatzsteuer {} % auf {}",
-                    format_decimal_de(g.rate),
-                    eur(g.base)
-                ),
+                "S" => {
+                    let row = format!(
+                        "Umsatzsteuer {} % auf {}",
+                        format_decimal_de(g.rate),
+                        eur(g.base)
+                    );
+                    match g.gross {
+                        Some(gross) if g.base + g.tax == gross => {
+                            format!("{row}, in {} enthalten", eur(gross))
+                        }
+                        Some(gross) => format!("{row}, teils in {} enthalten", eur(gross)),
+                        None => row,
+                    }
+                }
                 "O" => format!("Nicht umsatzsteuerbar: {}", not_subject_reason(bill)),
                 other => format!("Steuerfrei ({other}) auf {}", eur(g.base)),
             },

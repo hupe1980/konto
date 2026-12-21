@@ -130,7 +130,7 @@ fn a_long_bill_breaks_across_pages_with_its_header_repeated() {
                 "Position {i} mit einer langen Beschreibung, die umbricht und umbricht und umbricht"
             );
             c.amount = ChargeAmount::Fixed {
-                net: Decimal::new(100 + i, 2),
+                amount: Decimal::new(100 + i, 2),
             };
             c
         })

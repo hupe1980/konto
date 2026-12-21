@@ -242,6 +242,7 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
                     key={l.charge}
                     line={l}
                     net={read(l.net)}
+                    {...(l.gross ? { gross: read(l.gross) } : {})}
                     charge={r.charges.find((ch) => ch.id === l.charge)}
                     label={answer.labels?.[l.charge]}
                     load={answer.evidence.includes(l.charge) ? line : null}
@@ -303,6 +304,7 @@ export function BillView({ answer, sources }: { answer: BillAnswer; sources: Sou
 function Line({
   line,
   net,
+  gross,
   charge,
   label,
   load,
@@ -310,6 +312,7 @@ function Line({
   line: Bill["computed"]["sections"][number]["lines"][number];
   label: LineLabel | undefined;
   net: string;
+  gross?: string;
   charge: Bill["request"]["charges"][number] | undefined;
   load: ((charge: string) => Promise<Explained>) | null;
 }) {
@@ -352,6 +355,11 @@ function Line({
         </th>
         <td className="py-2 text-right">
           <Money value={net} />
+          {gross && (
+            <span className="block text-sm whitespace-nowrap text-text-2">
+              <Money value={gross} /> inkl. USt
+            </span>
+          )}
         </td>
       </tr>
       {load && (

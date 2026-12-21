@@ -140,6 +140,7 @@ describe("the Arbeitsplatz", () => {
           text_de: "Ausgeglichen",
           due: null,
           hint_de: "",
+          reserved: [],
           debit: null,
           returned: null,
           notice: null,
@@ -209,7 +210,14 @@ describe("the Arbeitsplatz", () => {
   it("shows what no bill has taken yet, and says when everything is billed", async () => {
     const overview = {
       account: "VK-1",
-      open: { amount: "0.00", text_de: "Ausgeglichen", hint_de: "", returned: null, notice: null },
+      open: {
+        amount: "0.00",
+        text_de: "Ausgeglichen",
+        hint_de: "",
+        reserved: [],
+        returned: null,
+        notice: null,
+      },
       last_bill: null,
       timeline: [
         {
@@ -297,6 +305,77 @@ describe("the Arbeitsplatz", () => {
     await waitFor(() =>
       expect(calls.filter((c) => c.path === "/v1/worklist").length).toBeGreaterThan(1),
     );
+  });
+
+  it("assigns a payment to one contract of the account", async () => {
+    const calls = kontod({
+      ...desk,
+      "GET /v1/worklist": { items: work.filter((w) => w.id === "L-1") },
+      "GET /v1/search": {
+        results: [
+          { account: "VK-7", name: "Max", matched: "name", open: "0.00", open_de: "Ausgeglichen" },
+        ],
+        more: false,
+      },
+      "GET /v1/accounts/VK-7/charges": {
+        lines: [],
+        net: "0",
+        contracts: [{ contract: "telco:vertrag/M-1", title: "Mobilfunk" }],
+      },
+      "POST /v1/bank/lines/L-1/assign": { id: "L-1", state: "booked" },
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Zuordnen: Eingang/ }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Konto für diese Zahlung" }), {
+      target: { value: "max" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /für diese Zahlung wählen/ }));
+    const choice = await screen.findByRole("combobox", { name: "Zahlung gilt für" });
+    expect((choice as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("das ganze Konto");
+    fireEvent.change(choice, { target: { value: "telco:vertrag/M-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zuordnen bestätigen" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+        account: "VK-7",
+        contract: "telco:vertrag/M-1",
+      }),
+    );
+  });
+
+  it("releases a payment kept for one contract, after a confirmation", async () => {
+    history.replaceState(null, "", "#konto=VK-1");
+    const reserved = [
+      {
+        payment: "bank-1",
+        contract: "telco:vertrag/M-1",
+        title: "Mobilfunk",
+        amount: "15.01",
+        amount_de: "15,01 €",
+        on: "2027-01-20",
+        on_de: "20.01.2027",
+      },
+    ];
+    const calls = kontod({
+      ...desk,
+      "GET /v1/accounts/VK-1/overview": {
+        account: "VK-1",
+        open: { amount: "0.00", text_de: "Ausgeglichen", hint_de: "", reserved },
+        last_bill: null,
+        timeline: [],
+      },
+      "POST /v1/payments/bank-1/release": {},
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "15,01 € für Mobilfunk freigeben" }));
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Ja, freigeben" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === "/v1/accounts/VK-1/overview")).toHaveLength(2),
+    );
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({
+      path: "/v1/payments/bank-1/release",
+      search: "?creditor=sw",
+    });
   });
 
   it("offers only to dismiss a line that is no incoming payment", async () => {

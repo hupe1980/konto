@@ -471,6 +471,10 @@ action_extractor!(
     Ledger: LedgerWrite
 );
 action_extractor!(
+    /// Payments made for one contract; the route also checks whose contract it is.
+    Earmarker: PaymentEarmark
+);
+action_extractor!(
     /// Collections: assessments, proposals and decisions on suspensions.
     Collector: CollectionsDecide
 );

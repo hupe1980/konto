@@ -21,6 +21,11 @@ fn foreign_creditor_is_refused_and_named() {
     let mut r = household();
     r.payments[0].creditor = CreditorId::new("andere-gmbh").unwrap();
     assert_eq!(kind(&r), RefusalKind::ForeignInput);
+
+    // A payment for a contract the bill has no charge of pays nothing on it.
+    let mut r = household();
+    r.payments[0].contract = Some(konto_core::ContractRef::new("telco:contract/C-9").unwrap());
+    assert_eq!(kind(&r), RefusalKind::ForeignInput);
 }
 
 #[test]

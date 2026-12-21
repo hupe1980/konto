@@ -75,7 +75,7 @@
         "period": { "start": "2027-01-01", "end": "2027-02-01" },
         "product": "strom-grundpreis",
         "description": "Grundpreis Januar",
-        "amount": { "kind": "fixed", "net": "12.50" },
+        "amount": { "kind": "fixed", "amount": "12.50" },
         "vat": { "category": "standard", "rate": "19" },
         "source": "mako:vertrag/V-77/rating/2027-01",
         "evidence": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -90,7 +90,7 @@
         "period": { "start": "2026-12-01", "end": "2027-01-01" },
         "product": "strom-arbeitspreis",
         "description": "Korrektur Dezember: Ablesung statt Schätzung",
-        "amount": { "kind": "fixed", "net": "-4.20" },
+        "amount": { "kind": "fixed", "amount": "-4.20" },
         "vat": { "category": "standard", "rate": "19" },
         "source": "mako:vertrag/V-77/rerating/2026-12",
         "evidence": "3333333333333333333333333333333333333333333333333333333333333333",
@@ -107,7 +107,7 @@
         "period": { "start": "2027-01-01", "end": "2027-02-01" },
         "product": "glasfaser-500",
         "description": "Glasfaser 500 Mbit/s, Januar",
-        "amount": { "kind": "fixed", "net": "39.99" },
+        "amount": { "kind": "fixed", "amount": "39.99" },
         "vat": { "category": "standard", "rate": "19" },
         "source": "telco:subscription/S-9/2027-01",
         "evidence": "4444444444444444444444444444444444444444444444444444444444444444"

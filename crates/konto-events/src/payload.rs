@@ -150,6 +150,27 @@ payload! {
         #[serde(with = "day")]
         #[cfg_attr(feature = "schema", schemars(with = "Day"))]
         value_date: Date,
+        /// The contract it was made for, when it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contract: Option<String>,
+    }
+}
+
+payload! {
+    /// `de.konto.payment.released`
+    PaymentReleased: crate::payment::RELEASED, subject = payment, partition = account {
+        /// The creditor.
+        creditor: String,
+        /// The contract account.
+        account: String,
+        /// The payment's id.
+        payment: String,
+        /// The contract it was made for.
+        contract: String,
+        /// The day it was released.
+        #[serde(with = "day")]
+        #[cfg_attr(feature = "schema", schemars(with = "Day"))]
+        on: Date,
     }
 }
 
@@ -361,6 +382,7 @@ mod tests {
             account: "VK-1".into(),
             payment: "p-1".into(),
             value_date: date!(2027 - 02 - 03),
+            contract: None,
         };
         let json = serde_json::to_value(&booked).unwrap();
         assert_eq!(json["value_date"], "2027-02-03");

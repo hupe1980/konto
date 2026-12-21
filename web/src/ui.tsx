@@ -130,6 +130,29 @@ export function Field({
   );
 }
 
+/** A labelled choice from a few. */
+export function Select({
+  label,
+  children,
+  ...select
+}: ComponentProps<"select"> & { label: string }) {
+  const id = useId();
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={id} className="font-semibold">
+        {label}
+      </label>
+      <select
+        id={id}
+        className="rounded-control border border-separator bg-surface px-3 py-2 text-text"
+        {...select}
+      >
+        {children}
+      </select>
+    </div>
+  );
+}
+
 /** A labelled checkbox, for agreements. */
 export function Check({ label, ...input }: ComponentProps<"input"> & { label: string }) {
   const id = useId();

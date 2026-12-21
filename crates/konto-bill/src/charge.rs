@@ -2,6 +2,7 @@
 //!
 //! Every input is immutable. A correction is a new charge that cites the one it corrects.
 
+use billing::{Amount, AmountScale};
 use konto_core::{
     AccountId, Canon, ChargeId, ContractRef, CreditorId, Digest, PaymentId, Period, Refusal,
     RefusalKind, SectionKey, TextBlock, day,
@@ -32,8 +33,12 @@ pub struct Charge {
     pub product: String,
     /// The line text the customer reads.
     pub description: String,
-    /// The net amount, as quantity and price or as a fixed net.
+    /// The amount, as quantity and price or fixed; net unless `tax_included`.
     pub amount: ChargeAmount,
+    /// Whether `amount` is an end price: what the customer pays, VAT included. The bill then
+    /// takes the VAT out of it instead of adding it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tax_included: bool,
     /// The VAT treatment.
     pub vat: VatTreatment,
     /// Where the charge came from in the producer (contract, rating run).
@@ -65,7 +70,7 @@ pub enum CorrectionKind {
     Rerating,
 }
 
-/// A charge's net amount. A refund is a negative quantity or a negative net.
+/// A charge's amount. A refund is a negative quantity or a negative amount.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChargeAmount {
@@ -76,15 +81,15 @@ pub enum ChargeAmount {
         quantity: Decimal,
         /// The UN/ECE unit code, such as `KWH`.
         unit: String,
-        /// The net price per unit, exact.
+        /// The price per unit, exact.
         #[serde(with = "rust_decimal::serde::str")]
         unit_price: Decimal,
     },
-    /// A fixed net amount.
+    /// A fixed amount.
     Fixed {
-        /// The net amount, exact.
+        /// The amount, exact.
         #[serde(with = "rust_decimal::serde::str")]
-        net: Decimal,
+        amount: Decimal,
     },
 }
 
@@ -191,6 +196,10 @@ pub struct PaymentReceived {
     /// The value date.
     #[serde(with = "day")]
     pub date: Date,
+    /// The contract it was made for: it settles that contract only. The debtor names the debt
+    /// they pay [BGB § 366 Abs. 1].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract: Option<ContractRef>,
     /// What it was, as the customer reads it.
     pub description: String,
     /// The gross amount received.
@@ -243,29 +252,47 @@ impl Charge {
         }
     }
 
-    /// Its line net on a bill, rounded to the cent.
+    /// What it states, rounded to the cent: a net amount, or an end price when
+    /// `tax_included`.
     ///
     /// # Errors
     ///
-    /// [`Refusal::overflow`] beyond what a decimal holds.
-    pub fn net(&self) -> Result<Decimal, Refusal> {
-        let exact = match &self.amount {
+    /// [`Refusal::overflow`] beyond exact arithmetic.
+    pub fn stated(&self) -> Result<Decimal, Refusal> {
+        let factors = match &self.amount {
             ChargeAmount::Metered {
                 quantity,
                 unit_price,
                 ..
-            } => quantity
-                .checked_mul(*unit_price)
-                .ok_or_else(Refusal::overflow)?,
-            ChargeAmount::Fixed { net } => *net,
+            } => [*quantity, *unit_price],
+            ChargeAmount::Fixed { amount } => [*amount, Decimal::ONE],
         };
-        Ok(exact.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero))
+        // One rounding of the exact product, as the bill rounds.
+        AmountScale::EN16931
+            .reduce_ratio(&factors, &[Decimal::ONE])
+            .and_then(|amount: Amount| AmountScale::EN16931.decimal(amount))
+            .map_err(|_| Refusal::overflow())
     }
 
     /// Whether this charge corrects an earlier one.
     #[must_use]
     pub fn is_correction(&self) -> bool {
         self.corrects.is_some()
+    }
+
+    /// Its net on its own, to the cent. On a bill the VAT comes out of the sum of the end
+    /// prices of its rate, so an end-priced line's net there can be a cent off.
+    ///
+    /// # Errors
+    ///
+    /// As [`Charge::stated`], or a rate no invoice carries.
+    pub fn net(&self) -> Result<Decimal, Refusal> {
+        let stated = self.stated()?;
+        if self.tax_included {
+            crate::compose::net_of(self, stated)
+        } else {
+            Ok(stated)
+        }
     }
 
     /// Its revision: the digest of its canonical encoding (`konto/charge/v1`).
@@ -294,8 +321,8 @@ impl Charge {
             } => {
                 c.tag(0).decimal(*quantity).text(unit).decimal(*unit_price);
             }
-            ChargeAmount::Fixed { net } => {
-                c.tag(1).decimal(*net);
+            ChargeAmount::Fixed { amount } => {
+                c.tag(1).decimal(*amount);
             }
         }
         encode_vat(c, &self.vat);
@@ -303,6 +330,10 @@ impl Charge {
         c.option(self.corrects.as_ref(), |c, id| {
             c.text(id.as_str());
         });
+        // Appended only when set, so every net-priced charge keeps its revision.
+        if self.tax_included {
+            c.tag(1);
+        }
     }
 }
 
@@ -399,6 +430,9 @@ impl PaymentReceived {
         // tells it from what follows: a length's first byte is always zero.
         if let Some(tax) = self.tax {
             c.tag(1).decimal(tax);
+        }
+        if let Some(contract) = &self.contract {
+            c.tag(2).text(contract.as_str());
         }
     }
 }

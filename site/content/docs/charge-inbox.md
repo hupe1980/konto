@@ -1,6 +1,6 @@
 +++
 title = "Deliver charges"
-description = "Send rated-charge@1 and bill-section@1 documents to kontod, then preview, review and confirm the bill konto assembles from them."
+description = "Send net or VAT-inclusive prices as rated-charge@1, with bill sections, to kontod, then preview, review and confirm the bill konto assembles."
 weight = 75
 
 [extra]
@@ -65,11 +65,12 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 - **Races leave one.** Two deliveries correcting one line at the same moment cannot both
   land: the later is refused (`409 correction_conflict`, with `Retry-After`). Send it again
   unchanged; konto decides it against the line as it now stands.
-- **Checked before it is stored.** Quantity times unit price must give the net amount. A
-  line in category `E`, `AE` or `O` needs its `tax_exemption` (text, VATEX code or both),
-  which the e-invoice carries as BT-120 and BT-121. A currency other than EUR, an unknown
-  field, or a document naming another account than its delivery is refused, and nothing
-  enters the inbox.
+- **Checked before it is stored.** Quantity times unit price must give the stated amount,
+  exactly: send the product with all its places and let konto round. A line in category `E`,
+  `AE` or `O` needs its `tax_exemption` (text, VATEX code or both), which the e-invoice
+  carries as BT-120 and BT-121. A currency other than EUR or a document naming another account
+  than its delivery is refused, and nothing enters the inbox. A field konto does not know is
+  ignored.
 - **Say where a quantity comes from.** `rating_evidence_digest` is the digest of the
   document the line was rated from. Deliver that document as [evidence](@/docs/evidence.md),
   and the customer can follow the quantity to its quarter hours.
@@ -82,6 +83,32 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
 - **Your extensions stay yours.** Sector `extensions` in the document are accepted and
   never read.
 - **Or as events.** The same documents can arrive as [signed events](@/docs/events.md).
+
+## Prices that include VAT
+
+A consumer price is an end price: 39,99 € a month, VAT included [PAngV § 3 Abs. 1]. No net
+amount yields it, since 33,60 € plus 19 % is 39,98 € and 33,61 € plus 19 % is 40,00 €. State
+the price the customer signed as `gross_amount` instead of `net_amount`:
+
+```json
+"gross_amount": { "currency": "EUR", "value": "39.99", "scale": 2 },
+"tax_category": "S", "tax_rate": "0.19"
+```
+
+- The customer pays exactly 39,99 €. konto takes the VAT out of the sum of all end prices at
+  one rate [UStG § 10 Abs. 1 Satz 2], here 33,61 € and 6,38 €, and shows the end price beside
+  the net on screen, in the PDF and in the e-invoice's line note.
+- A line has one of the two amounts. With `gross_amount`, a `unit_price` includes VAT too.
+- End prices and net prices may share a bill, a section and a rate.
+- A correction states its amount the way its line does.
+
+## Credits and late months
+
+- **Credit a part of a month** as a line of its own: a negative quantity at the same unit
+  price, such as −0.5 months × 39,99 €, or a negative amount without a quantity. To change a
+  line that was already delivered, send a [correction](#send-charges) instead.
+- **Several months at once** need nothing special. Deliver each month as its own line with
+  its own period; the next bill takes them all and marks the earlier ones „Nachberechnet“.
 
 ## Send sections
 
@@ -145,8 +172,9 @@ nobody has to wonder where it went:
 To bill in advance, send `charges_end`, the first day after the last service to take, such
 as `"charges_end":"2027-03-01"`: charges up to that day come along and read „Im Voraus“. The
 bill's own period stays, and the review covers `charges_end`, so confirm sends the same.
-When nothing ends in the period, the refusal names the next charge and the date that would
-take it. A clerk sees everything that waits on the account's page at the
+When nothing ends in the period, there is nothing to bill: preview answers `"bill": null` with
+a `message` that names the next charge and the date that would take it, and review refuses
+with `422 nothing_to_bill`. A clerk sees everything that waits on the account's page at the
 [Desk](@/docs/desk.md#the-arbeitsplatz).
 
 **Charges not subject to VAT go on their own document.** A charge in category `O`, such as

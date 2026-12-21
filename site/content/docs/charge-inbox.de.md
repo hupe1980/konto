@@ -1,6 +1,6 @@
 +++
 title = "Positionen liefern"
-description = "Senden Sie rated-charge@1- und bill-section@1-Dokumente an kontod, dann prüfen Sie die daraus erstellte Rechnung in Vorschau und Review und bestätigen sie."
+description = "Senden Sie Netto- oder Endpreise als rated-charge@1 mit Rechnungsabschnitten an kontod, prüfen Sie die Rechnung in Vorschau und Review, bestätigen Sie sie."
 weight = 75
 
 [extra]
@@ -70,11 +70,12 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   korrigieren, landen nicht beide: Die spätere wird abgelehnt (`409 correction_conflict`,
   mit `Retry-After`). Unverändert erneut senden; konto entscheidet sie gegen den Stand, den
   die Position dann hat.
-- **Geprüft, bevor es gespeichert wird.** Menge mal Einzelpreis muss den Nettobetrag
-  ergeben. Eine Position der Kategorie `E`, `AE` oder `O` braucht ihre `tax_exemption`
-  (Text, VATEX-Code oder beides), die die E-Rechnung als BT-120 und BT-121 trägt. Eine
-  andere Währung als EUR, ein unbekanntes Feld oder ein Dokument, das ein anderes Konto als
-  seine Lieferung nennt, wird abgelehnt, und nichts gelangt in die Inbox.
+- **Geprüft, bevor es gespeichert wird.** Menge mal Einzelpreis muss genau den angegebenen
+  Betrag ergeben: Senden Sie das Produkt mit allen Stellen, konto rundet. Eine Position der
+  Kategorie `E`, `AE` oder `O` braucht ihre `tax_exemption` (Text, VATEX-Code oder beides),
+  die die E-Rechnung als BT-120 und BT-121 trägt. Eine andere Währung als EUR oder ein
+  Dokument, das ein anderes Konto als seine Lieferung nennt, wird abgelehnt, und nichts
+  gelangt in die Inbox. Ein Feld, das konto nicht kennt, wird ignoriert.
 - **Sagen Sie, woher eine Menge stammt.** `rating_evidence_digest` ist der Digest des
   Dokuments, aus dem die Position bewertet wurde. Liefern Sie dieses Dokument als
   [Nachweis](@/docs/evidence.de.md), und der Kunde kann die Menge bis zu ihren
@@ -91,6 +92,37 @@ curl -s -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
   und nie gelesen.
 - **Oder als Events.** Dieselben Dokumente können als
   [signierte Events](@/docs/events.de.md) ankommen.
+
+## Preise einschließlich Umsatzsteuer {#prices-that-include-vat}
+
+Ein Verbraucherpreis ist ein Endpreis: 39,99 € im Monat, einschließlich Umsatzsteuer [PAngV
+§ 3 Abs. 1]. Kein Nettobetrag ergibt ihn, denn 33,60 € plus 19 % sind 39,98 € und 33,61 €
+plus 19 % sind 40,00 €. Nennen Sie den Preis, den der Kunde unterschrieben hat, als
+`gross_amount` statt `net_amount`:
+
+```json
+"gross_amount": { "currency": "EUR", "value": "39.99", "scale": 2 },
+"tax_category": "S", "tax_rate": "0.19"
+```
+
+- Der Kunde zahlt genau 39,99 €. konto rechnet die Umsatzsteuer aus der Summe aller
+  Endpreise eines Steuersatzes heraus [UStG § 10 Abs. 1 Satz 2], hier 33,61 € und 6,38 €, und
+  zeigt den Endpreis neben dem Netto am Bildschirm, in der PDF und in der Positionsbemerkung
+  der E-Rechnung.
+- Eine Position hat einen der beiden Beträge. Mit `gross_amount` enthält auch ein `unit_price`
+  die Umsatzsteuer.
+- Endpreise und Nettopreise dürfen sich Rechnung, Abschnitt und Steuersatz teilen.
+- Eine Korrektur nennt ihren Betrag so, wie es ihre Position tut.
+
+## Teilgutschriften und verspätete Monate {#credits-and-late-months}
+
+- **Einen Teil eines Monats gutschreiben** Sie als eigene Position: eine negative Menge zum
+  selben Einzelpreis, etwa −0,5 Monate × 39,99 €, oder ein negativer Betrag ohne Menge. Um
+  eine schon gelieferte Position zu ändern, senden Sie stattdessen eine
+  [Korrektur](#send-charges).
+- **Mehrere Monate auf einmal** brauchen nichts Besonderes. Liefern Sie jeden Monat als eigene
+  Position mit eigenem Zeitraum; die nächste Rechnung nimmt alle mit und kennzeichnet die
+  früheren als „Nachberechnet“.
 
 ## Abschnitte senden {#send-sections}
 
@@ -157,8 +189,10 @@ wartet, und Vorschau und Review nennen sie, sodass niemand rätseln muss, wo sie
 Um im Voraus abzurechnen, senden Sie `charges_end`, den ersten Tag nach der letzten
 Leistung, die mitkommen soll, etwa `"charges_end":"2027-03-01"`: Positionen bis zu diesem
 Tag kommen mit und tragen „Im Voraus“. Der Rechnungszeitraum selbst bleibt, und das Review
-umfasst `charges_end`; die Bestätigung sendet also dasselbe. Endet im Zeitraum nichts, nennt
-die Ablehnung die nächste Position und das Datum, das sie mitnimmt. Was wartet, sieht eine
+umfasst `charges_end`; die Bestätigung sendet also dasselbe. Endet im Zeitraum nichts, gibt es
+nichts abzurechnen: Die Vorschau antwortet `"bill": null` mit einer `message`, die die nächste
+Position und das Datum nennt, das sie mitnimmt, und das Review lehnt mit `422 nothing_to_bill`
+ab. Was wartet, sieht eine
 Sachbearbeiterin auf der Seite des Kontos am
 [Arbeitsplatz](@/docs/desk.de.md#the-arbeitsplatz).
 

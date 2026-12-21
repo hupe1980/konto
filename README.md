@@ -29,11 +29,12 @@ build your own service on the crates.
 - **Legal documents.** XRechnung 3.0 and EN 16931 in CII or UBL, validated before they are
   written, and one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD. Feed-in is billed as a
   Gutschrift.
-- **Exact money.** Decimals, never floats; payments allocated by § 366 BGB; review, then
-  confirm for every booking; payouts to an account a second person verified.
+- **Exact money.** Decimals, never floats: a consumer price of 39,99 € is billed as 39,99 €.
+  Payments are allocated by § 366 BGB, and a prepaid top-up pays its own contract only. Every
+  booking is reviewed, then confirmed; payouts go to an account a second person verified.
 - **The bank side.** SEPA direct debit (pain.008), statements (camt.053, camt.054) matched to
-  accounts, returns and rejections (pain.002) with their reason and fee, and invoices other systems sealed collected on
-  the same account.
+  accounts, returns and rejections (pain.002) with their reason and fee, and invoices other
+  systems sealed collected on the same account.
 - **A sub-ledger for SAP or DATEV.** A numbered Übergabe, reconciled to the cent, and a month
   that says whether it can close.
 - **A Kundenportal and a Desk.** Customers sign in with a passkey or your own login,

@@ -1,8 +1,8 @@
 //! `rated-charge@1`: one rated line from a contract engine, mapped to konto's [`Charge`].
 //!
-//! The document carries the line before invoice rounding: a net amount, a quantity and unit
-//! price where it has them, a tax category with a fractional rate and, for a line without
-//! VAT, the exemption; an inclusive service period with its zone; the engine's evidence
+//! The document carries the line before invoice rounding: a net amount, or as `gross_amount`
+//! an end price with the VAT in it; a quantity and unit price where it has them; a tax
+//! category with a fractional rate and, for a line without VAT, the exemption; an inclusive service period with its zone; the engine's evidence
 //! digest. Sector detail stays in `extensions`, which konto accepts and never reads; fields
 //! konto does not know are ignored, so a minor addition to the profile breaks nothing.
 
@@ -38,12 +38,17 @@ pub struct RatedCharge {
     pub section: String,
     /// The service period; both dates inclusive.
     pub service_period: DatePeriod,
-    /// The net amount before invoice rounding.
-    pub net_amount: Money,
+    /// The net amount before invoice rounding. A line states this or `gross_amount`.
+    #[serde(default)]
+    pub net_amount: Option<Money>,
+    /// The end price before invoice rounding: what the customer pays, VAT included.
+    #[serde(default)]
+    pub gross_amount: Option<Money>,
     /// The rated quantity, where the line has one.
     #[serde(default)]
     pub quantity: Option<Quantity>,
-    /// The net price per unit, where the line has one.
+    /// The price per unit, where the line has one; with VAT when the line states its
+    /// `gross_amount`.
     #[serde(default)]
     pub unit_price: Option<Money>,
     /// UNTDID 5305: `S`, `Z`, `AE`, `E` or `O`.
@@ -156,7 +161,25 @@ impl RatedCharge {
         let last = date(&self.service_period.to)?;
         let end = last.next_day().ok_or_else(Refusal::overflow)?;
         let period = Period::new(date(&self.service_period.from)?, end)?;
-        for money in std::iter::once(&self.net_amount).chain(&self.unit_price) {
+        let (stated, tax_included) = match (&self.net_amount, &self.gross_amount) {
+            (Some(net), None) => (net, false),
+            (None, Some(gross)) => (gross, true),
+            _ => {
+                return Err(invalid(
+                    reference,
+                    "Eine Position nennt entweder ihren Nettobetrag oder ihren Endpreis.",
+                ));
+            }
+        };
+        if let Some(price) = &self.unit_price
+            && price.currency != stated.currency
+        {
+            return Err(invalid(
+                reference,
+                "Einzelpreis und Betrag haben verschiedene Währungen.",
+            ));
+        }
+        for money in std::iter::once(stated).chain(&self.unit_price) {
             if money.value.scale() > money.scale {
                 return Err(invalid(
                     reference,
@@ -177,33 +200,33 @@ impl RatedCharge {
                 account,
                 creditor,
                 contract: ContractRef::new(self.source_reference.as_str())?,
-                currency: self.net_amount.currency.clone(),
+                currency: stated.currency.clone(),
                 section: SectionKey::new(self.section.as_str())?,
                 period,
                 product: self.product.clone(),
                 description: self.description.clone(),
-                amount: self.amount(reference)?,
+                amount: self.amount(reference, stated.value)?,
                 vat: self.vat(reference)?,
                 source: self.source_reference.clone(),
                 evidence,
                 position: None,
                 corrects: self.corrects.as_deref().map(line).transpose()?,
                 reversal: false,
+                tax_included,
             },
             zone: self.service_period.zone.clone(),
         })
     }
 
-    /// Quantity times unit price where both are given and make the net amount exactly;
-    /// the net amount alone otherwise.
-    fn amount(&self, reference: &str) -> Result<ChargeAmount, Refusal> {
-        let net = self.net_amount.value;
+    /// Quantity times unit price where both are given and make `stated` exactly; `stated`
+    /// alone otherwise. A product a decimal would have to round proves nothing.
+    fn amount(&self, reference: &str, stated: Decimal) -> Result<ChargeAmount, Refusal> {
         match (&self.quantity, &self.unit_price) {
             (Some(q), Some(p)) => {
-                if q.value.checked_mul(p.value) != Some(net) {
+                if !billing::exact::mul(q.value, p.value).is_ok_and(|product| product == stated) {
                     return Err(invalid(
                         reference,
-                        "Menge mal Einzelpreis ergibt nicht den Nettobetrag.",
+                        "Menge mal Einzelpreis ergibt nicht genau den Betrag der Position.",
                     ));
                 }
                 Ok(ChargeAmount::Metered {
@@ -212,7 +235,7 @@ impl RatedCharge {
                     unit_price: p.value,
                 })
             }
-            _ => Ok(ChargeAmount::Fixed { net }),
+            _ => Ok(ChargeAmount::Fixed { amount: stated }),
         }
     }
 

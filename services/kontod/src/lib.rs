@@ -40,6 +40,7 @@ pub mod config;
 pub mod debits;
 pub mod desk;
 mod dev;
+pub mod earmarks;
 mod emit;
 pub mod erasure;
 pub mod events;
@@ -137,6 +138,12 @@ pub fn app(state: AppState) -> Router {
                 .post(holders::state_holder),
         )
         .route("/v1/payments", post(routes::payment))
+        .route("/v1/payments/{id}", get(earmarks::read))
+        .route("/v1/payments/{id}/release", post(earmarks::release))
+        .route(
+            "/v1/payment-references/{reference}",
+            put(earmarks::register).delete(earmarks::forget),
+        )
         .route("/v1/receivables", post(receivables::receive))
         .route(
             "/v1/accounts/{account}/allocations/review",

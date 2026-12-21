@@ -7,6 +7,10 @@
 //! `en16931`'s billing adapter, so the e-invoice cannot state another amount than the bill.
 //! Only an invoice that passes its profile is written.
 //!
+//! EN 16931 has net prices only. A line with an end price carries the net in it and names the
+//! end price in its note (BT-127); the tax and the totals are the bill's, which took the tax
+//! out of the end prices.
+//!
 //! A Gutschrift (self-billing, BT-3 `389`) is the generator's invoice issued by its
 //! customer: the generator is the seller, the creditor the buyer, the amounts are the
 //! generator's (the bill's negated) and payment goes to the generator's account. It is the
@@ -21,10 +25,11 @@ use en16931::invoice::{
     Contact, Party, PaymentInstructions, Period, PostalAddress, PrecedingInvoice,
 };
 use en16931::{
-    Date, DocumentReference, En16931, Identifier, Invoice, Profile, Validated, XRechnung, profiles,
+    Date, DocumentReference, En16931, Identifier, Invoice, InvoiceAmount, Profile, Validated,
+    XRechnung, profiles,
 };
 use en16931_formats::{Syntax as Wire, write};
-use konto_bill::{Address, Bill, BillStatus, Buyer, SelfBilling, Seller, document};
+use konto_bill::{Address, Bill, BillStatus, Buyer, Computed, SelfBilling, Seller, document};
 use konto_core::{Refusal, RefusalKind, day, format_eur};
 
 /// Which XML syntax.
@@ -202,11 +207,10 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
         ));
     };
     let r = &bill.request;
-    let own;
+    let shown = bill.as_read();
     let (doc, seller_party, buyer_party, payment) = if let Some(agreement) = &r.self_billing {
-        own = bill.as_read().into_owned().request;
         (
-            document(&own)?,
+            document(&shown.request)?,
             generator(&r.buyer, agreement, r.account.as_str())?,
             operator(&r.seller)?,
             PaymentInstructions::sepa_credit_transfer(agreement.payee_iban.clone(), None),
@@ -270,7 +274,8 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
     }
     let header = builder.build();
     let mut invoice = from_billing(&doc, header).map_err(refuse)?;
-    identify_lines(bill, &mut invoice)?;
+    settle_tax(&shown.computed, &mut invoice)?;
+    identify_lines(&shown, &mut invoice)?;
     // BG-3: the earlier bills whose charges this one corrects. CII carries one reference, so
     // its writer keeps the first; UBL and the documents a person reads carry all.
     for p in &r.preceding {
@@ -287,6 +292,25 @@ pub fn invoice(bill: &Bill) -> Result<Invoice, Refusal> {
         invoice.buyer.vat_identifier = None;
     }
     Ok(invoice)
+}
+
+/// The bill's tax and totals, where an end price states them: the document's own tax follows
+/// from the nets, which misses an end price by up to a cent (39,99 € at 19 %).
+fn settle_tax(computed: &Computed, invoice: &mut Invoice) -> Result<(), Refusal> {
+    let amount = |value| InvoiceAmount::try_from(value).map_err(refuse);
+    for group in computed.vat_groups.iter().filter(|g| g.gross.is_some()) {
+        let stated = invoice.vat_breakdown.iter_mut().find(|v| {
+            v.category.as_str() == group.category
+                && v.rate.is_some_and(|r| r.into_decimal() == group.rate)
+        });
+        stated
+            .ok_or_else(|| refuse(format!("USt-Gruppe {} fehlt", group.category)))?
+            .tax_amount = amount(group.tax)?;
+    }
+    invoice.totals.vat_total = Some(amount(computed.vat_total)?);
+    invoice.totals.gross_total = amount(computed.gross_total)?;
+    invoice.totals.due = amount(computed.payable)?;
+    Ok(())
 }
 
 /// The longest line note (BT-127) konto writes; a longer heading is cut, never refused.
@@ -348,6 +372,14 @@ fn identify_lines(bill: &Bill, invoice: &mut Invoice) -> Result<(), Refusal> {
                 "; Leistungszeitraum {} bis {}",
                 konto_core::format_date_de(charge.period.start()),
                 konto_core::format_date_de(last)
+            );
+        }
+        if let Some(gross) = computed.gross {
+            let _ = write!(
+                note,
+                "; Endpreis {} {}",
+                format_eur(gross),
+                crate::view::INCLUSIVE.replace('\u{a0}', " ")
             );
         }
         line.note = Some(cut(&note, MAX_LINE_NOTE));

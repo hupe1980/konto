@@ -86,12 +86,15 @@ andere erfährt, dass er erledigt ist.
   Enter öffnet das erste.
 - **Die Arbeitsliste** filtert eine Zahl je Art und zeigt, wie lange jeder Eintrag wartet.
   Alles wird an Ort und Stelle erledigt: Eine Zahlung wird nach einer Suche, die beim Zahler
-  beginnt, zugeordnet oder mit Grund verworfen; ein Auszahlungskonto wird freigegeben; eine
+  beginnt, dem Konto oder einem seiner Verträge zugeordnet oder mit Grund verworfen;
+  ein Auszahlungskonto wird freigegeben; eine
   Rechnung erneut oder per Post gesendet.
 - **Ein geöffnetes Konto** zeigt den **Rechnungsempfänger** (an wen und wie die Rechnungen
   gehen, wer ihn gemeldet hat, eine angekündigte Änderung), **Noch nicht abgerechnet**
   (gelieferte Positionen, die auf keiner Rechnung stehen) und danach Übersicht und Rechnung
-  des Kunden. Zurück im Browser führt zur Liste.
+  des Kunden. Eine [für einen Vertrag vorgemerkte
+  Zahlung](@/docs/bank.de.md#payments-for-one-contract) lässt sich dort freigeben. Zurück im
+  Browser führt zur Liste.
 - **Kunden einladen** erzeugt den Einladungscode zum Vorlesen am Telefon oder zum Drucken.
 - **Die Kollegen** stehen neben der Liste, mit Einladen und Beenden.
 

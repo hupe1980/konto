@@ -42,7 +42,7 @@ mod request;
 mod variance;
 mod verify;
 
-pub use assemble::assemble;
+pub use assemble::{assemble, nothing_to_bill};
 pub use bill::{Bill, BillStatus, InvoiceNumber, SEAL, confirm_seal, preview, review_seal, seal};
 pub use charge::{
     Charge, ChargeAmount, CorrectionKind, Exemption, Fact, PaymentReceived, Place, Section,

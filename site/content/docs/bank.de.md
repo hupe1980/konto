@@ -1,6 +1,6 @@
 +++
 title = "Die Bank"
-description = "SEPA-Lastschriftläufe als pain.008, Kontoauszüge (camt.053, camt.054) den Konten zugeordnet, Rücklastschriften mit Grund und Gebühr, Übernahme offener Posten."
+description = "SEPA-Lastschriftläufe als pain.008, Kontoauszüge (camt.053, camt.054) den Konten zugeordnet, Rücklastschriften mit Grund und Gebühr, RF-Referenzen für Prepaid."
 weight = 62
 
 [extra]
@@ -13,7 +13,8 @@ Lastschriften, die es einzieht (pain.008), und liest, was die Bank gebucht (camt
 camt.054-Avise) und abgelehnt hat (pain.002). Jede Datei entsteht aus dem, was konto
 gespeichert hat, und wird gegen das gelesen, was konto gebucht hat: Derselbe Lauf ergibt
 dieselben Bytes, und derselbe Auszug bucht nichts doppelt. konto spricht nicht selbst mit
-der Bank; der Bankkanal des Betreibers (EBICS, das Online-Banking) trägt die Dateien.
+der Bank; der Bankkanal des Betreibers (das Online-Banking oder [EBICS](#files-over-ebics))
+trägt die Dateien.
 
 ## Lastschriftläufe {#direct-debit-runs}
 
@@ -93,6 +94,7 @@ zugeordnet, die einen Kandidaten nennt:
 | `end_to_end` | eine Lastschrift, die konto eingezogen hat | der Einzug (`debit:…`) oder seine Rückgabe |
 | `end_to_end` | eine Auszahlung von konto | ausgeführt, oder zurückgekommen und als Guthaben zurückgebucht |
 | `batch` | die Nachrichten-ID eines Laufs, ohne Einzelumsätze | der Lauf (`run:…`), nichts Neues zu buchen |
+| `reference` | eine für einen Vertrag registrierte [Zahlungsreferenz](#payments-for-one-contract) | eine Zahlung für diesen Vertrag |
 | `mandate` | eine Mandatsreferenz | eine Zahlung für dessen Konto |
 | `remittance` | eine Rechnungsnummer oder ein Konto im Verwendungszweck | eine Zahlung für dieses Konto |
 | `iban` | die IBAN eines aktuellen Mandats oder Auszahlungskontos | eine Zahlung für dieses Konto |
@@ -107,9 +109,60 @@ nicht gebucht.
 ### Die offenen Umsätze {#the-open-lines}
 
 `GET /v1/bank/lines?state=open` ist die Klärungsliste. Ein Sachbearbeiter ordnet einen
-Zahlungseingang einem Konto zu (`POST /v1/bank/lines/{id}/assign` mit `{"account":…}`), was
-die Zahlung bucht, oder erledigt einen Umsatz mit Grund (`POST /v1/bank/lines/{id}/dismiss`
+Zahlungseingang einem Konto zu (`POST /v1/bank/lines/{id}/assign` mit `{"account":…}`, und mit
+`"contract"`, wenn er nur einem Vertrag gilt), was die Zahlung bucht, oder erledigt einen
+Umsatz mit Grund (`POST /v1/bank/lines/{id}/dismiss`
 mit `{"reason":…}`), was nichts bucht.
+
+## Zahlungen für einen Vertrag {#payments-for-one-contract}
+
+Eine Prepaid-Aufladung oder eine Kaution gehört zu einem Vertrag: Wer zahlt, bestimmt, welche
+Schuld er tilgt [BGB § 366 Abs. 1]. Die Engine des Vertrags registriert dafür eine Referenz,
+eine RF-Referenz (ISO 11649), und gibt sie dem Kunden:
+
+```sh
+curl -s -X PUT -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/json' \
+  localhost:8080/v1/payment-references/RF18539007547034 \
+  -d '{"account":"VK-1000123","contract":"telco:contract/C-9"}'
+# {"reference":"RF18539007547034","reference_de":"RF18 5390 0754 7034",…,"replayed":false}
+```
+
+- **Jede Überweisung mit der Referenz zählt,** gleich von welchem Bankkonto, im strukturierten
+  Feld oder in den Verwendungszweck getippt, mit Leerzeichen oder klein geschrieben. Die
+  Prüfziffern unterscheiden einen Tippfehler von einer Referenz.
+- **Sie bezahlt nur diesen Vertrag.** Sie gleicht sonst nichts aus, weder auf einer Rechnung
+  noch in einer Verrechnung oder einem Lastschriftlauf, und was übrig ist, wird nicht
+  ausgezahlt. Die Kontoansicht zeigt sie getrennt vom offenen Betrag, unter „Für einzelne
+  Verträge bezahlt“.
+- **Die Engine erfährt es** mit `de.konto.payment.booked` und liest die Zahlung unter
+  `GET /v1/payments/{id}`: `amount`, `open` und `reserved`. Eine andere Engine erhält `404`.
+- **Den Rest freigeben,** wenn der Vertrag endet: `POST /v1/payments/{id}/release`, durch die
+  Engine oder einen Sachbearbeiter am Arbeitsplatz. Der Rest gleicht dann jeden offenen Posten
+  aus oder wird als Guthaben ausgezahlt.
+- **Eine Referenz wechselt nie** zu einem anderen Vertrag (`422 duplicate_id`), denn Kunden
+  behalten sie in ihrer Banking-App. `DELETE` beendet sie; spätere Überweisungen warten auf
+  einen Sachbearbeiter.
+
+## Dateien über EBICS {#files-over-ebics}
+
+Der Befehl `ebics` aus [ebics-kit](https://github.com/hupe1980/ebics-kit) bewegt die Dateien
+zwischen Bank und konto. Er ist experimentell: Erproben Sie ihn zuerst am Testsystem Ihrer
+Bank. Betreiben Sie ihn getrennt von kontod, unter einem eigenen Benutzer, denn sein Schlüssel
+unterschreibt Zahlungsdateien:
+
+```sh
+ebics download camt.053 --dir auszuege            # jede Datei, quittiert, sobald gespeichert
+mkdir -p erledigt && for f in auszuege/*; do
+  curl -sf "${C[@]}" -H 'Content-Type: application/xml' --data-binary @"$f" \
+    localhost:8080/v1/bank/files && mv "$f" erledigt/
+done
+
+curl -sf "${C[@]}" -o lauf.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
+ebics upload sdd-core lauf.xml                    # ein Auszahlungslauf: pain.001 und `sct`
+```
+
+Einen Auszug erneut zu lesen, bucht nichts. Ein erneut hochgeladener Lauf kann doppelt
+einziehen: Prüfen Sie zuerst `bank` am Lauf.
 
 ## Rücklastschriften {#returns}
 

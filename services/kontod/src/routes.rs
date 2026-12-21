@@ -9,8 +9,8 @@ use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use konto_bill::{
     Bill, BillRequest, Buyer, Charge, InvoiceNumber, Line, MAX_SECTIONS, PaymentReceived,
-    PrecedingInvoice, Scope, Section, Verdict, assemble, confirm_seal, preview, recompute,
-    review_seal,
+    PrecedingInvoice, Scope, Section, Verdict, assemble, confirm_seal, nothing_to_bill, preview,
+    recompute, review_seal,
 };
 use konto_collect::{AccountCase, ClaimState, ContractCase, Letters, assess};
 use konto_core::{
@@ -34,7 +34,7 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 102] = [
+pub const ROUTES: [(&str, &str); 106] = [
     ("GET", "/health"),
     ("GET", "/.well-known/security.txt"),
     ("GET", "/security.txt"),
@@ -59,6 +59,10 @@ pub const ROUTES: [(&str, &str); 102] = [
     ("POST", "/v1/deliveries/{number}/failed"),
     ("POST", "/v1/deliveries/{number}/requeue"),
     ("POST", "/v1/payments"),
+    ("GET", "/v1/payments/{id}"),
+    ("POST", "/v1/payments/{id}/release"),
+    ("PUT", "/v1/payment-references/{reference}"),
+    ("DELETE", "/v1/payment-references/{reference}"),
     ("POST", "/v1/receivables"),
     ("GET", "/v1/accounts/{account}/charges"),
     ("GET", "/v1/accounts/{account}/holder"),
@@ -303,8 +307,9 @@ pub(crate) async fn payment(
                 account: payment.account.to_string(),
                 payment: payment.id.to_string(),
                 value_date: payment.date,
+                contract: payment.contract.as_ref().map(ToString::to_string),
             },
-            to(&[OPERATOR]),
+            crate::earmarks::audience(payment.contract.as_ref()),
         )?;
         state
             .commit(
@@ -528,7 +533,7 @@ pub(crate) async fn open_on(
     account: &AccountId,
     holder: bool,
 ) -> Result<(Value, konto_ledger::Statement), Problem> {
-    let (statement, due, returned) = {
+    let (statement, due, returned, standing) = {
         let tenant = state.tenant(creditor).await?;
         let tenant = tenant.lock().await;
         let due = tenant
@@ -539,18 +544,26 @@ pub(crate) async fn open_on(
             .map(|i| i.due)
             .min();
         let returned = tenant.books.has_returned(account)?;
-        (tenant.books.statement(account)?, due, returned)
+        (
+            tenant.books.statement(account)?,
+            due,
+            returned,
+            tenant.books.standing(account)?,
+        )
     };
-    let owed = statement.closing > rust_decimal::Decimal::ZERO;
+    // What a contract's own payment is kept for lowers nothing else the customer owes.
+    let balance = standing.owed;
+    let owed = balance > rust_decimal::Decimal::ZERO;
     let due = due.filter(|_| owed);
     let mut open = json!({
-        "amount": statement.closing.to_string(),
-        "text_de": statement.closing_de,
+        "amount": balance.to_string(),
+        "text_de": konto_ledger::balance_de(balance),
         "due": due.map(day::format),
         "hint_de": due.map_or_else(
             || "Sie müssen nichts zahlen.".to_owned(),
             |d| format!("fällig am {}", konto_core::format_date_de(d)),
         ),
+        "reserved": reserved(state, creditor, standing.kept).await?,
         "debit": null,
         "returned": null,
         "notice": null,
@@ -565,15 +578,7 @@ pub(crate) async fn open_on(
             .map_err(|e| db(&e))?
     {
         let seller = state.sellers.get(creditor).ok_or(Problem::Internal)?;
-        let (view, notice) = returned_view(
-            seller,
-            account,
-            statement.closing,
-            &debit,
-            &on,
-            &reason,
-            &fee,
-        );
+        let (view, notice) = returned_view(seller, account, balance, &debit, &on, &reason, &fee);
         open["returned"] = view;
         open["notice"] = notice;
     } else if let Some((collection, amount, iban)) = store
@@ -607,6 +612,45 @@ pub(crate) async fn open_on(
         open["notice"] = json!({ "status": "info", "text_de": text });
     }
     Ok((open, statement))
+}
+
+/// How a contract's section is titled, once its engine delivered one.
+async fn section_title(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    contract: &str,
+) -> Result<Option<String>, Problem> {
+    let sections = state
+        .store
+        .sections_of(creditor.as_str(), contract)
+        .await
+        .map_err(|e| db(&e))?;
+    Ok(sections
+        .first()
+        .and_then(|(_, body, _)| serde_json::from_str::<Section>(body).ok())
+        .map(|s| s.title))
+}
+
+/// The payments kept for single contracts, each named by its contract's section: „Mobilfunk“.
+async fn reserved(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    kept: Vec<konto_ledger::Kept>,
+) -> Result<Vec<Value>, Problem> {
+    let mut out = Vec::with_capacity(kept.len());
+    for k in kept {
+        let title = section_title(state, creditor, k.contract.as_str()).await?;
+        out.push(json!({
+            "payment": k.payment,
+            "contract": k.contract,
+            "title": title,
+            "amount": k.amount.to_string(),
+            "amount_de": konto_core::format_eur(k.amount),
+            "on": day::format(k.on),
+            "on_de": format_date_de(k.on),
+        }));
+    }
+    Ok(out)
 }
 
 /// A returned debit as the account shows it while it is open, and the critical notice
@@ -1068,7 +1112,8 @@ pub(crate) async fn sections(
 }
 
 /// `GET /v1/accounts/{account}/charges`: the inbox, charges not yet billed, and the same as
-/// lines to read: the earliest end first, each with its net and all of them summed.
+/// lines to read: the earliest end first, each with its net and all of them summed. Beside
+/// them the account's contracts, one of which a clerk may assign a payment to.
 pub(crate) async fn inbox(
     State(state): State<AppState>,
     Sealer(caller): Sealer,
@@ -1087,8 +1132,16 @@ pub(crate) async fn inbox(
         .collect::<Result<Vec<_>, _>>()?;
     lines.sort_by(|a, b| (a.end, &a.charge).cmp(&(b.end, &b.charge)));
     let net: rust_decimal::Decimal = lines.iter().map(|l| l.net).sum();
+    let mut contracts = crate::erasure::known_contracts(&state, &caller.creditor, &account).await?;
+    contracts.extend(charges.iter().map(|c| c.contract.to_string()));
+    let mut named = Vec::with_capacity(contracts.len());
+    for contract in contracts {
+        let title = section_title(&state, &caller.creditor, &contract).await?;
+        named.push(json!({ "contract": contract, "title": title }));
+    }
     Ok(Json(json!({
         "charges": charges,
+        "contracts": named,
         "lines": lines,
         "net": net.to_string(),
         "net_de": konto_core::format_eur(net),
@@ -1152,6 +1205,9 @@ pub(crate) struct Unbilled {
     #[serde(with = "rust_decimal::serde::str")]
     net: rust_decimal::Decimal,
     net_de: String,
+    /// The end price as people read it, where the charge states one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gross_de: Option<String>,
 }
 
 impl Unbilled {
@@ -1165,6 +1221,10 @@ impl Unbilled {
             end: charge.period.end(),
             net,
             net_de: konto_core::format_eur(net),
+            gross_de: charge
+                .tax_included
+                .then(|| charge.stated().map(konto_core::format_eur))
+                .transpose()?,
         })
     }
 }
@@ -1178,6 +1238,27 @@ struct Assembled {
     later: Vec<Unbilled>,
 }
 
+/// What the inbox makes for a period.
+enum Draft {
+    Bill(Box<Assembled>),
+    /// No charge to bill: why, and what waits instead.
+    Nothing {
+        refusal: Refusal,
+        waiting: Option<Waiting>,
+        later: Vec<Unbilled>,
+    },
+}
+
+impl Draft {
+    /// The bill, for a step that needs one.
+    fn bill(self) -> Result<Assembled, Refusal> {
+        match self {
+            Self::Bill(bill) => Ok(*bill),
+            Self::Nothing { refusal, .. } => Err(refusal),
+        }
+    }
+}
+
 /// The account's bill request for a period, from the inbox, the sections and the payments
 /// with an open amount in the books.
 async fn assembled(
@@ -1186,7 +1267,7 @@ async fn assembled(
     tenant: &Tenant,
     account: &AccountId,
     body: &BillPeriod,
-) -> Result<Assembled, Problem> {
+) -> Result<Draft, Problem> {
     let creditor = caller.creditor.as_str();
     let rows = state
         .store
@@ -1225,6 +1306,14 @@ async fn assembled(
         count: in_period(other).count(),
     })
     .filter(|w| w.count > 0);
+    if in_period(scope).next().is_none() {
+        let refusal = nothing_yet(nothing_to_bill(account, until), &later);
+        return Ok(Draft::Nothing {
+            refusal,
+            waiting,
+            later,
+        });
+    }
     let zones: BTreeSet<String> = in_period(scope).map(|(_, z)| z.clone()).collect();
     let charges: Vec<Charge> = all
         .iter()
@@ -1264,10 +1353,10 @@ async fn assembled(
         &sections,
         &payments,
         (scope, &preceding),
-    )
-    .map_err(|r| nothing_yet(r, &later))?;
+    )?;
     request.self_billing = self_billing;
-    Ok(Assembled {
+    cap_earmarked(&mut request)?;
+    Ok(Draft::Bill(Box::new(Assembled {
         request,
         channel,
         context: Context {
@@ -1276,15 +1365,42 @@ async fn assembled(
         },
         waiting,
         later,
-    })
+    })))
+}
+
+/// A payment made for one contract pays what that contract owes on this bill and no more; the
+/// rest stays kept for it. Left out where the contract owes nothing.
+fn cap_earmarked(request: &mut BillRequest) -> Result<(), Problem> {
+    if request.payments.iter().all(|p| p.contract.is_none()) {
+        return Ok(());
+    }
+    let payments = std::mem::take(&mut request.payments);
+    let mut owed: BTreeMap<konto_core::ContractRef, rust_decimal::Decimal> =
+        konto_ledger::bill_items(&preview(request)?)?
+            .into_iter()
+            .map(|item| (item.contract, item.gross))
+            .collect();
+    request.payments = payments
+        .into_iter()
+        .filter_map(|p| {
+            let Some(contract) = &p.contract else {
+                return Some(p);
+            };
+            let left = owed.get_mut(contract)?;
+            let part = p.amount.min(*left);
+            if part <= rust_decimal::Decimal::ZERO {
+                return None;
+            }
+            *left -= part;
+            Some(p.part(part))
+        })
+        .collect();
+    Ok(())
 }
 
 /// An empty bill's refusal, saying what waits and which `charges_end` takes it.
 fn nothing_yet(refusal: Refusal, later: &[Unbilled]) -> Refusal {
-    let Some(next) = later
-        .first()
-        .filter(|_| refusal.kind == RefusalKind::EmptySection)
-    else {
+    let Some(next) = later.first() else {
         return refusal;
     };
     let waiting = match later.len() {
@@ -1305,21 +1421,22 @@ fn nothing_yet(refusal: Refusal, later: &[Unbilled]) -> Refusal {
     .about(next.charge.as_str())
 }
 
-/// The account's payments with an open amount. What an earlier bill left of an instalment comes
-/// without its tax: that bill already deducted the whole tax [UStG § 14 Abs. 5 Satz 2].
+/// The account's payments with an open amount. What earlier bills left of an instalment comes
+/// with the tax they left of it, so no tax is deducted twice [UStG § 14 Abs. 5 Satz 2].
 async fn open_payments(
     state: &AppState,
     tenant: &Tenant,
     creditor: &str,
     account: &AccountId,
 ) -> Result<Vec<PaymentReceived>, Problem> {
-    let open: BTreeMap<String, rust_decimal::Decimal> = tenant
+    let open: BTreeMap<String, (rust_decimal::Decimal, Option<konto_core::ContractRef>)> = tenant
         .books
         .items(account)?
         .into_iter()
         .filter(|i| i.side == Side::Credit)
-        .filter_map(|i| Some((i.payment?.to_string(), i.open)))
+        .filter_map(|i| Some((i.payment?.to_string(), (i.open, i.earmark))))
         .collect();
+    let mut stated: BTreeMap<String, rust_decimal::Decimal> = BTreeMap::new();
     let mut payments: Vec<PaymentReceived> = parse::<PaymentReceived>(
         &state
             .store
@@ -1328,9 +1445,13 @@ async fn open_payments(
             .map_err(|e| db(&e))?,
     )?
     .into_iter()
-    .filter_map(|p| {
-        let open = *open.get(p.id.as_str())?;
-        Some(p.part(open))
+    .filter_map(|mut p| {
+        let (open, earmark) = open.get(p.id.as_str())?;
+        if let Some(tax) = p.tax {
+            stated.insert(p.id.to_string(), tax);
+        }
+        p.contract.clone_from(earmark);
+        Some(p.part(*open))
     })
     .collect();
     if payments.iter().all(|p| p.tax.is_none()) {
@@ -1341,14 +1462,20 @@ async fn open_payments(
         .bills_of(creditor, account.as_str())
         .await
         .map_err(|e| db(&e))?;
-    let deducted: BTreeSet<String> = parse::<Bill>(&bills)?
+    let mut deducted: BTreeMap<String, rust_decimal::Decimal> = BTreeMap::new();
+    for payment in parse::<Bill>(&bills)?
         .into_iter()
         .flat_map(|b| b.request.payments)
-        .map(|p| p.id.to_string())
-        .collect();
+    {
+        *deducted.entry(payment.id.to_string()).or_default() += payment.tax.unwrap_or_default();
+    }
     for payment in &mut payments {
-        if deducted.contains(payment.id.as_str()) {
-            payment.tax = None;
+        let id = payment.id.as_str();
+        if let (Some(part), Some(stated), Some(before)) =
+            (payment.tax, stated.get(id), deducted.get(id))
+        {
+            payment.tax =
+                Some(part.min(stated - before)).filter(|t| *t > rust_decimal::Decimal::ZERO);
         }
     }
     Ok(payments)
@@ -1530,7 +1657,8 @@ fn series(body: &BillPeriod) -> Result<&str, Problem> {
 }
 
 /// `POST /v1/accounts/{account}/bills/preview`: the next document for a period, from the
-/// inbox, and what waits for another.
+/// inbox, and what waits for another. With nothing to bill, `bill` is null and `message` says
+/// so.
 pub(crate) async fn account_preview(
     State(state): State<AppState>,
     Sealer(caller): Sealer,
@@ -1539,9 +1667,19 @@ pub(crate) async fn account_preview(
 ) -> Result<Json<Value>, Problem> {
     let tenant = state.tenant(&caller.creditor).await?;
     let tenant = tenant.lock().await;
-    let a = assembled(&state, &caller, &tenant, &account, &body).await?;
     Ok(Json(
-        json!({ "bill": preview(&a.request)?, "waiting": a.waiting, "later": a.later }),
+        match assembled(&state, &caller, &tenant, &account, &body).await? {
+            Draft::Bill(a) => {
+                json!({ "bill": preview(&a.request)?, "waiting": a.waiting, "later": a.later })
+            }
+            Draft::Nothing {
+                refusal,
+                waiting,
+                later,
+            } => {
+                json!({ "bill": null, "message": refusal.message, "waiting": waiting, "later": later })
+            }
+        },
     ))
 }
 
@@ -1560,7 +1698,9 @@ pub(crate) async fn account_review(
         waiting,
         later,
         ..
-    } = assembled(&state, &caller, &tenant, &account, &body).await?;
+    } = assembled(&state, &caller, &tenant, &account, &body)
+        .await?
+        .bill()?;
     let last = state
         .store
         .last_number(caller.creditor.as_str(), series)
@@ -1641,15 +1781,10 @@ pub(crate) async fn account_confirm(
         channel,
         context,
         ..
-    } = match assembled(&state, &caller, &tenant, &account, &body).await {
-        Ok(assembled) => assembled,
-        Err(Problem::Refused(r)) if r.kind == RefusalKind::EmptySection => {
-            return Err(refuse_stale(
-                "Die Positionen der Prüfung sind nicht mehr offen.".into(),
-            ));
-        }
-        Err(other) => return Err(other),
-    };
+    } = assembled(&state, &caller, &tenant, &account, &body)
+        .await?
+        .bill()
+        .map_err(|_| refuse_stale("Die Positionen der Prüfung sind nicht mehr offen.".into()))?;
     let bill = match confirm_seal(
         &state.key,
         &review,

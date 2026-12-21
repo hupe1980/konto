@@ -139,7 +139,7 @@ async fn a_fee_not_subject_to_vat_gets_its_own_document_on(url: &str) {
         &json!({ "charges": [request()["charges"][0], {
             "id": "m", "account": ACCOUNT, "creditor": A, "contract": "mako:vertrag/V-77",
             "currency": "EUR", "section": "strom", "period": { "start": "2027-01-01", "end": "2027-02-01" },
-            "product": "MAHNGEBUEHR", "description": "Mahngebühr", "amount": { "kind": "fixed", "net": "2.50" },
+            "product": "MAHNGEBUEHR", "description": "Mahngebühr", "amount": { "kind": "fixed", "amount": "2.50" },
             "vat": { "category": "out_of_scope", "exemption": { "text": "Nicht steuerbar" } },
             "source": "mako", "evidence": "1111111111111111111111111111111111111111111111111111111111111111"
         }], "payments": [], "sections": [request()["sections"][0]] }),

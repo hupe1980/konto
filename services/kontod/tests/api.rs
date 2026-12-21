@@ -62,7 +62,7 @@ async fn the_household_money_path_over_the_inbox() {
         (status, problem["type"].clone()),
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!("urn:konto:refusal:empty_section")
+            json!("urn:konto:refusal:nothing_to_bill")
         )
     );
 
@@ -301,6 +301,9 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
                 "/v1/orders/claims",
+                "/v1/payment-references/{reference}",
+                "/v1/payments/{id}",
+                "/v1/payments/{id}/release",
                 "GET /v1/sites",
                 "/v1/feed",
             ][..],
@@ -954,6 +957,9 @@ async fn a_producer_is_refused_before_the_body_is_read() {
                 "/v1/erasures/{id}/confirmations",
                 "/v1/orders",
                 "/v1/orders/claims",
+                "/v1/payment-references/{reference}",
+                "/v1/payments/{id}",
+                "/v1/payments/{id}/release",
                 "/v1/feed",
             ]
             .contains(p)

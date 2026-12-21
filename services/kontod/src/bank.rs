@@ -2,11 +2,12 @@
 //! reports (pain.002).
 //!
 //! Each line is matched by the first rule that names a candidate: konto's own end-to-end id
-//! (a debit or a payout), a run's message id, the mandate reference, a bill number or
-//! account in the Verwendungszweck, then the counterparty's IBAN. One candidate books, any
-//! other outcome leaves the line open for a clerk, who assigns or dismisses it. A line is
-//! known by the bank's reference, so a notification and the statement that repeats it book
-//! once, and the same file again books nothing.
+//! (a debit or a payout), a run's message id, a payment reference registered for a contract,
+//! the mandate reference, a bill number or account in the Verwendungszweck, then the
+//! counterparty's IBAN. One candidate books, any other outcome leaves the line open for a
+//! clerk, who assigns or dismisses it. A line is known by the bank's reference, so a
+//! notification and the statement that repeats it book once, and the same file again books
+//! nothing.
 
 use std::collections::BTreeSet;
 
@@ -14,8 +15,8 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use konto_bill::PaymentReceived;
 use konto_core::{
-    AccountId, Canon, Digest, PaymentId, Refusal, RefusalKind, day, format_date_de, format_eur,
-    format_eur_signed, reason_label,
+    AccountId, Canon, ContractRef, Digest, PaymentId, Refusal, RefusalKind, day, format_date_de,
+    format_eur, format_eur_signed, reason_label,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -24,7 +25,7 @@ use time::Date;
 
 use crate::auth::{Caller, Ledger};
 use crate::debits::{Outcome, block_id, book_return, reason_code};
-use crate::emit::{Fact, OPERATOR, to};
+use crate::emit::Fact;
 use crate::problem::Problem;
 use crate::routes::Body;
 use crate::state::{AppState, Command};
@@ -35,6 +36,9 @@ pub const MAX_LINES: usize = 10_000;
 
 /// How many lines `GET /v1/bank/lines` answers at most.
 const MAX_LISTED: i64 = 500;
+
+/// The shortest and the longest RF reference (ISO 11649).
+const RF_LENGTH: (usize, usize) = (5, 25);
 
 /// The most words of a Verwendungszweck looked up as a bill or account.
 const MAX_WORDS: usize = 30;
@@ -144,7 +148,7 @@ fn camt_lines(
                     &booked,
                     &amount.to_string(),
                     e2e.as_deref().unwrap_or_default(),
-                    detail.remittance.text().as_deref().unwrap_or_default(),
+                    remittance(detail).as_deref().unwrap_or_default(),
                     &n.to_string(),
                 ])
             } else {
@@ -168,6 +172,20 @@ fn camt_lines(
     Ok(pending)
 }
 
+/// What the payer wrote: the structured references, which a bank keeps apart, then the text.
+fn remittance(detail: &sepa::EntryDetail) -> Option<String> {
+    let text = detail.remittance.text();
+    let parts: Vec<&str> = detail
+        .remittance
+        .structured
+        .iter()
+        .map(|r| r.reference.trim())
+        .filter(|r| !r.is_empty() && !text.as_deref().is_some_and(|t| t.contains(r)))
+        .chain(text.as_deref())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 fn line(
     file: &str,
     id: String,
@@ -183,7 +201,7 @@ fn line(
         amount: cents(amount).to_string(),
         iban: detail.and_then(|d| d.counterparty_iban.as_ref().map(|i| iban_text(i.as_str()))),
         name: detail.and_then(|d| d.counterparty_name.as_deref().map(text)),
-        remittance: detail.and_then(|d| d.remittance.text().map(|t| text(&t))),
+        remittance: detail.and_then(remittance).map(|t| text(&t)),
         end_to_end: None,
         mandate: detail.and_then(|d| d.refs.mandate_id.clone()),
         reason: detail.and_then(|d| d.return_reason.as_ref().map(|r| r.as_code().to_owned())),
@@ -401,6 +419,7 @@ enum Decision {
     /// A payment received for an account.
     Payment {
         account: AccountId,
+        contract: Option<ContractRef>,
         rule: &'static str,
     },
     /// A debit the bank rejected or returned.
@@ -425,8 +444,52 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .take(MAX_WORDS)
 }
 
+/// Every RF reference `text` may hold, whatever a payer or bank put between its digits: the
+/// check digits decide where one ends.
+fn rf_references(text: &str) -> BTreeSet<String> {
+    let compact: Vec<char> = text
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    (0..compact.len())
+        .filter(|at| compact[*at..].starts_with(&['R', 'F']))
+        .flat_map(|at| {
+            let rest = &compact[at..];
+            (RF_LENGTH.0..=RF_LENGTH.1.min(rest.len()))
+                .map(|n| rest[..n].iter().collect::<String>())
+        })
+        .filter_map(|r| r.parse::<sepa::RfReference>().ok())
+        .map(|r| r.as_str().to_owned())
+        .collect()
+}
+
+/// The contracts whose registered reference the line carries.
+async fn referenced(
+    state: &AppState,
+    caller: &Caller,
+    line: &LineRow,
+) -> Result<BTreeSet<(String, String)>, Problem> {
+    let mut found = BTreeSet::new();
+    for reference in rf_references(line.remittance.as_deref().unwrap_or_default()) {
+        if let Some(row) = state
+            .store
+            .payment_reference(caller.creditor.as_str(), &reference)
+            .await
+            .map_err(|e| db(&e))?
+        {
+            found.insert((row.account, row.contract));
+        }
+    }
+    Ok(found)
+}
+
 /// Whether `account` is known: it has a holder, a bill or bookings.
-async fn known(state: &AppState, caller: &Caller, account: &str) -> Result<bool, Problem> {
+pub(crate) async fn known(
+    state: &AppState,
+    caller: &Caller,
+    account: &str,
+) -> Result<bool, Problem> {
     if state
         .store
         .account_known(caller.creditor.as_str(), account)
@@ -555,10 +618,30 @@ async fn decide(state: &AppState, caller: &Caller, read: &Read) -> Result<Decisi
             "Abbuchung ohne Bezug zu einer Lastschrift oder Auszahlung.".into(),
         ));
     }
+    let referenced = referenced(state, caller, line).await?;
+    match referenced.len() {
+        0 => {}
+        1 => {
+            let (account, contract) = referenced.into_iter().next().unwrap_or_default();
+            return Ok(Decision::Payment {
+                account: AccountId::new(account)?,
+                contract: Some(ContractRef::new(contract)?),
+                rule: "reference",
+            });
+        }
+        _ => {
+            let contracts: Vec<String> = referenced.into_iter().map(|(_, c)| c).collect();
+            return Ok(Decision::Open(format!(
+                "Die Zahlung nennt die Referenzen mehrerer Verträge: {}.",
+                contracts.join(", ")
+            )));
+        }
+    }
     Ok(match candidates(state, caller, line).await? {
         None => Decision::Open("Kein Vertragskonto erkannt.".into()),
         Some((rule, found)) if found.len() == 1 => Decision::Payment {
             account: AccountId::new(found.into_iter().next().unwrap_or_default())?,
+            contract: None,
             rule,
         },
         Some((rule, found)) => Decision::Open(format!(
@@ -573,6 +656,7 @@ fn rule_de(rule: &str) -> &'static str {
     match rule {
         "end_to_end" => "Ende-zu-Ende-Referenz",
         "batch" => "Sammelbuchung",
+        "reference" => "Zahlungsreferenz",
         "mandate" => "Mandatsreferenz",
         "remittance" => "Verwendungszweck",
         "iban" => "IBAN",
@@ -585,7 +669,7 @@ fn rule_de(rule: &str) -> &'static str {
 async fn book_payment(
     state: &AppState,
     caller: &Caller,
-    account: &AccountId,
+    (account, contract): (&AccountId, Option<ContractRef>),
     line: LineRow,
 ) -> Result<(), Problem> {
     let date = day::parse(&line.booked).ok_or(Problem::Internal)?;
@@ -597,6 +681,7 @@ async fn book_payment(
         description: "Überweisung".into(),
         amount: line.amount.parse().map_err(|_| Problem::Internal)?,
         tax: None,
+        contract,
     };
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
@@ -609,8 +694,9 @@ async fn book_payment(
             account: account.to_string(),
             payment: payment.id.to_string(),
             value_date: date,
+            contract: payment.contract.as_ref().map(ToString::to_string),
         },
-        to(&[OPERATOR]),
+        crate::earmarks::audience(payment.contract.as_ref()),
     )?;
     state
         .commit(
@@ -653,11 +739,15 @@ async fn take(state: &AppState, caller: &Caller, read: Read) -> Result<LineRow, 
             line.rule = Some(rule.into());
             keep(state, caller, &line).await?;
         }
-        Decision::Payment { account, rule } => {
+        Decision::Payment {
+            account,
+            contract,
+            rule,
+        } => {
             line.target = Some(format!("payment:bank-{}", line.id));
             line.account = Some(account.to_string());
             line.rule = Some(rule.into());
-            book_payment(state, caller, &account, line.clone()).await?;
+            book_payment(state, caller, (&account, contract), line.clone()).await?;
         }
         Decision::DebitReturn { debit, fee, code } => {
             let code = reason_code(&code).unwrap_or_else(|_| "NARR".into());
@@ -1030,6 +1120,9 @@ async fn open_line(state: &AppState, caller: &Caller, id: &str) -> Result<LineRo
 #[serde(deny_unknown_fields)]
 pub(crate) struct Assign {
     account: AccountId,
+    /// The contract the payment is for, when it is to settle that contract only.
+    #[serde(default)]
+    contract: Option<ContractRef>,
 }
 
 /// `POST /v1/bank/lines/{id}/assign`: book an open incoming line as a payment for the
@@ -1056,7 +1149,13 @@ pub(crate) async fn assign(
     line.account = Some(body.account.to_string());
     line.rule = Some("clerk".into());
     line.decided_by = Some(caller.actor.clone());
-    book_payment(&state, &caller, &body.account, line.clone()).await?;
+    book_payment(
+        &state,
+        &caller,
+        (&body.account, body.contract),
+        line.clone(),
+    )
+    .await?;
     Ok(Json(line_json(&line)))
 }
 

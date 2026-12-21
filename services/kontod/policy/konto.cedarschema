@@ -24,7 +24,7 @@ namespace Konto {
   entity Feed = { creditor: String, engine: String };
 
   action "charge.deliver", "bill.seal", "accounts.read", "document.read", "delivery.send",
-    "ledger.write", "collections.decide", "access.manage", "settings.use", "me.use", "desk.use",
+    "ledger.write", "payment.earmark", "collections.decide", "access.manage", "settings.use", "me.use", "desk.use",
     "site.bind", "payout.release", "subscription.read", "books.handover"
     appliesTo { principal: Caller, resource: Creditor };
   action "account.read", "account.manage"

@@ -80,7 +80,9 @@ impl Statement {
     }
 }
 
-fn closing_de(closing: Decimal) -> String {
+/// „Offen 27,71 €“, „Guthaben 10,00 €“ or „Ausgeglichen“.
+#[must_use]
+pub fn balance_de(closing: Decimal) -> String {
     match closing.cmp(&Decimal::ZERO) {
         Ordering::Greater => format!("Offen {}", format_eur(closing)),
         Ordering::Less => format!("Guthaben {}", format_eur(-closing)),
@@ -100,7 +102,7 @@ impl Books {
             return Ok(Statement {
                 lines: vec![],
                 closing: Decimal::ZERO,
-                closing_de: closing_de(Decimal::ZERO),
+                closing_de: balance_de(Decimal::ZERO),
             });
         }
         let statement = self
@@ -153,7 +155,7 @@ impl Books {
         Ok(Statement {
             lines,
             closing: balance,
-            closing_de: closing_de(balance),
+            closing_de: balance_de(balance),
         })
     }
 }

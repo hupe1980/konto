@@ -354,7 +354,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{bill, waiting?: {scope, count}, later: [{charge, contract, description, start, end, net, net_de}]}: later are the charges that wait for a later bill"
+            "description": "{bill, message?, waiting?: {scope, count}, later: [{charge, contract, description, start, end, net, net_de, gross_de?}]}: later are the charges that wait for a later bill. When nothing ends in the period, bill is null and message says why"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -486,7 +486,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{charges, lines, net, net_de}"
+            "description": "{charges, contracts: [{contract, title}], lines, net, net_de}: a line with an end price has gross_de"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -1065,7 +1065,7 @@
         "summary": "The account screen in one answer: open amount and due date, the last bill with what changed against the one before, the Verlauf newest first",
         "responses": {
           "200": {
-            "description": "{account, open: {amount, text_de, due?, hint_de, debit: {collection, collection_de, amount, amount_de, iban (masked; null for a delegate)} | null, returned: {debit, on, on_de, reason, reason_de, fee, fee_de, transfer: {iban, name, reference}} | null, notice: {status: info | critical, text_de} | null}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, text_de, amount, balance}]}"
+            "description": "{account, open: {amount, text_de, due?, hint_de, reserved: [{payment, contract, title, amount, amount_de, on, on_de}] (kept for one contract, not part of amount), debit: {collection, collection_de, amount, amount_de, iban (masked; null for a delegate)} | null, returned: {debit, on, on_de, reason, reason_de, fee, fee_de, transfer: {iban, name, reference}} | null, notice: {status: info | critical, text_de} | null}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, text_de, amount, balance}]}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1675,7 +1675,7 @@
         },
         "requestBody": {
           "required": true,
-          "description": "{account, charges: [rated-charge@1]}",
+          "description": "{account, charges: [rated-charge@1]}; each states net_amount or gross_amount (an end price, VAT included)",
           "content": {
             "application/json": {
               "schema": {
@@ -2647,7 +2647,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "PaymentReceived",
+          "description": "PaymentReceived: {id, account, creditor, date, description, amount, tax?, contract?}; with contract it settles that contract only",
           "content": {
             "application/json": {
               "schema": {
@@ -2669,6 +2669,228 @@
             }
           }
         ]
+      }
+    },
+    "/v1/payments/{id}": {
+      "get": {
+        "summary": "A payment made for one contract: received, still open, still kept",
+        "description": "Roles: producer (a payment for its own contract), clerk (any). Anything else answers 404.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{payment, account, contract, date, amount, amount_de, open, open_de, reserved}: reserved while what is open is kept for the contract"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden), or the contract is another engine's (foreign_contract)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payments/{id}/release": {
+      "post": {
+        "summary": "Let what is left of a payment settle the whole account",
+        "description": "Roles: producer (a payment for its own contract), clerk. Again it answers the payment with Idempotent-Replayed: true. Emits de.konto.payment.released.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment, as GET /v1/payments/{id} answers it"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden), or the contract is another engine's (foreign_contract)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/payment-references/{reference}": {
+      "put": {
+        "summary": "Register the reference a contract is paid under",
+        "description": "Roles: producer (its own contracts), clerk. reference is an RF creditor reference (ISO 11649) with valid check digits (else 422 invalid_id). The same again is a replay; a reference is never moved to another contract or account (422 duplicate_id).",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "{account, contract}"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{reference, reference_de, account, contract, replayed}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden), or the contract is another engine's (foreign_contract)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "End a payment reference",
+        "description": "Roles: producer (its own contracts), clerk. Payments already booked stay kept for their contract; later ones under the reference wait for a clerk.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden), or the contract is another engine's (foreign_contract)"
+          },
+          "404": {
+            "description": "No such reference (not_found)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/receivables": {
@@ -4921,7 +5143,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{account}"
+                "description": "{account, contract?}: with contract the payment settles that contract only"
               }
             }
           }

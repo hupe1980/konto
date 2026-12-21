@@ -45,6 +45,17 @@ const OVERVIEW: Overview = {
     text_de: "Offen 84,20 €",
     due: "2026-12-18",
     hint_de: "Wird am 18.12.2026 von DE02 … 2051 abgebucht: 84,20 €.",
+    reserved: [
+      {
+        payment: "P-0001",
+        contract: "telco:vertrag/M-1",
+        title: "Mobilfunk",
+        amount: "15.01",
+        amount_de: "15,01 €",
+        on: "2026-12-10",
+        on_de: "10.12.2026",
+      },
+    ],
     debit: {
       collection: "2026-12-18",
       collection_de: "18.12.2026",
@@ -90,6 +101,7 @@ const RETURNED: Overview = {
     text_de: "Offen 87,20 €",
     due: "2026-12-18",
     hint_de: "fällig am 18.12.2026",
+    reserved: [],
     debit: null,
     returned: {
       debit: "DD-0001",
@@ -120,6 +132,7 @@ const EMPTY: Overview = {
     text_de: "Ausgeglichen",
     due: null,
     hint_de: "Es ist nichts offen.",
+    reserved: [],
     debit: null,
     returned: null,
     notice: null,
@@ -133,6 +146,7 @@ const open = (amount: string) => ({
   text_de: "",
   due: null,
   hint_de: "",
+  reserved: [],
   debit: null,
   returned: null,
   notice: null,

@@ -1,17 +1,22 @@
 // The account screen: what is open, the last bill and what changed, then the Verlauf.
-import { useId } from "react";
+import { useId, useState } from "react";
+import { messageOf } from "./api.ts";
 import { formatDate, negate, prose } from "./format.ts";
 import type { Loaded } from "./load.ts";
-import type { Entry, Open, Overview } from "./types.ts";
+import type { Entry, Open, Overview, Reserved } from "./types.ts";
 import { Button, Card, Failure, Figure, Label, Loading, Money, Note } from "./ui.tsx";
+import { words } from "./words.ts";
 
 export function Account({
   overview,
   onOpen,
+  onRelease,
   heading,
 }: {
   overview: Loaded<Overview>;
   onOpen: (number: string) => void;
+  /** For a clerk: let a kept payment settle the whole account. */
+  onRelease?: (kept: Reserved) => Promise<void>;
   /** The heading, when it is not the customer's own „Ihr Konto …“. */
   heading?: string;
 }) {
@@ -59,6 +64,9 @@ export function Account({
             </Button>
           </Card>
         )}
+        {o.open.reserved.length > 0 && (
+          <Kept reserved={o.open.reserved} {...(onRelease ? { onRelease } : {})} />
+        )}
         {bill?.change_de && (
           <Card className="sm:col-span-2">
             <Label>Was hat sich geändert?</Label>
@@ -68,6 +76,75 @@ export function Account({
       </div>
       <Timeline entries={o.timeline} onOpen={onOpen} />
     </section>
+  );
+}
+
+/** Payments that pay one contract only: a prepaid balance, a deposit. */
+function Kept({
+  reserved,
+  onRelease,
+}: {
+  reserved: Reserved[];
+  onRelease?: (kept: Reserved) => Promise<void>;
+}) {
+  const [asked, setAsked] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  async function release(kept: Reserved) {
+    try {
+      await onRelease?.(kept);
+    } catch (error) {
+      setFailed(messageOf(error));
+    }
+  }
+
+  return (
+    <Card className="grid content-start gap-2 sm:col-span-2">
+      <Label>Für einzelne Verträge bezahlt</Label>
+      <ul className="grid gap-3">
+        {reserved.map((kept) => {
+          const what = kept.title ?? kept.contract;
+          return (
+            <li key={kept.payment} className="grid gap-1">
+              <p className="flex flex-wrap items-baseline justify-between gap-x-4">
+                <span>{what}</span>
+                <strong>
+                  <Money value={kept.amount} />
+                </strong>
+              </p>
+              <p className="text-sm text-text-2">aus der Zahlung vom {kept.on_de}</p>
+              {onRelease &&
+                (asked === kept.payment ? (
+                  <div className="grid gap-2">
+                    <p>Der Betrag gilt dann für das ganze Konto und kann ausgezahlt werden.</p>
+                    <p className="flex flex-wrap gap-x-4 gap-y-2">
+                      <Button variant="secondary" onClick={() => release(kept)}>
+                        Ja, freigeben
+                      </Button>
+                      <Button variant="link" onClick={() => setAsked(null)}>
+                        Abbrechen
+                      </Button>
+                    </p>
+                  </div>
+                ) : (
+                  <Button
+                    variant="link"
+                    className="justify-self-start text-sm"
+                    aria-label={words.release(kept.amount_de, what)}
+                    onClick={() => setAsked(kept.payment)}
+                  >
+                    Freigeben
+                  </Button>
+                ))}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-sm text-text-2">
+        Wird nur mit dem jeweiligen Vertrag verrechnet, nicht mit anderen Rechnungen.
+      </p>
+      {failed && <Failure>{failed}</Failure>}
+    </Card>
   );
 }
 

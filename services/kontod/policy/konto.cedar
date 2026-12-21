@@ -17,9 +17,15 @@ permit (principal, action == Konto::Action::"me.use", resource)
 when { principal.signed };
 
 // A producer delivers charges, sections and erasure confirmations, previews a bill
-// request, pulls its own engine's orders and reads its own engine's site bindings.
+// request, pulls its own engine's orders and reads its own engine's site bindings. It
+// registers the payment references of its own contracts and follows their payments: kontod
+// checks the contract, which names its engine.
 @id("producer")
-permit (principal, action == Konto::Action::"charge.deliver", resource)
+permit (
+  principal,
+  action in [Konto::Action::"charge.deliver", Konto::Action::"payment.earmark"],
+  resource
+)
 when { principal.role == "producer" };
 
 @id("producer-orders")

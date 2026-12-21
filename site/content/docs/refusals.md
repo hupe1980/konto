@@ -36,6 +36,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `cancellation_mismatch` | 422 | A cancellation is not the exact opposite of the invoice it names, comes second, or names a bill konto made. | Das Storno mit genau den umgekehrten Beträgen der stornierten Rechnung senden, je Rechnung einmal. |
 | `unknown_section` | 422 | A charge names a section that was not supplied. | Den fehlenden Abschnitt vom Erzeuger mitliefern lassen. |
 | `empty_section` | 422 | A section was supplied without a charge. | Den Abschnitt ohne Position weglassen. |
+| `nothing_to_bill` | 422 | No open charge ends in the period. | Nichts zu tun, oder mit einem späteren charges_end im Voraus abrechnen. |
 | `charge_outside_period` | 422 | A regular charge lies outside the bill period. | Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen. |
 | `due_before_issue` | 422 | The due date lies before the issue date. | Das Fälligkeitsdatum auf oder nach das Rechnungsdatum legen. |
 | `out_of_scope_mixed` | 422 | A charge not subject to VAT shares a document with taxed charges. | Nicht umsatzsteuerbare Positionen auf einer eigenen Aufstellung abrechnen. |

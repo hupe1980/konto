@@ -53,7 +53,7 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
             product: "p".into(),
             description: "d".into(),
             amount: ChargeAmount::Fixed {
-                net: Decimal::new(*net, 2),
+                amount: Decimal::new(*net, 2),
             },
             vat: VatTreatment::Standard {
                 rate: Decimal::from(if *reduced { 7 } else { 19 }),
@@ -63,6 +63,7 @@ fn bill(lines: &[(usize, i64, bool)], sequence: u64) -> Bill {
             corrects: None,
             position: None,
             reversal: false,
+            tax_included: false,
         })
         .collect();
     let sections = keys
@@ -157,7 +158,7 @@ proptest! {
 
         let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
         books.post_bill(&bill).unwrap();
-        let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: AccountId::new("VK-1").unwrap(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(1_000, 2), tax: None };
+        let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: AccountId::new("VK-1").unwrap(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(1_000, 2), tax: None, contract: None };
         books.receive(&pay).unwrap();
         let before = (books.items(&AccountId::new("VK-1").unwrap()).unwrap(), books.statement(&AccountId::new("VK-1").unwrap()).unwrap());
         prop_assert!(books.post_bill(&bill).unwrap().unwrap().replayed);
@@ -178,7 +179,7 @@ proptest! {
         let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
         books.post_bill(&bill).unwrap();
         if paid > 0 {
-            let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: account.clone(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(paid, 2), tax: None };
+            let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: account.clone(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(paid, 2), tax: None, contract: None };
             books.receive(&pay).unwrap();
         }
         let key = ReviewKey::from_bytes([7; 32]);
@@ -236,6 +237,7 @@ fn a_thousand_charges_and_a_hundred_payments_are_fast() {
                 description: "x".into(),
                 amount: Decimal::new(500, 2),
                 tax: None,
+                contract: None,
             })
             .unwrap();
         let (review, _) = books

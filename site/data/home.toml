@@ -102,7 +102,13 @@ q = "What if a meter reading is revised several times?"
 a = "Each correction names the original line and moves it by what changed since the last one. konto keeps the order, never lets a line go past zero, and explains each step down to the quarter hour."
 [[en.faq]]
 q = "Does konto collect by SEPA direct debit and read bank statements?"
-a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, mandate, reference and IBAN. A pain.002 rejection reopens only what it names. What no rule places waits for a clerk. A return reopens the bill with the bank's reason and fee."
+a = "Yes. A reviewed run writes one pain.008 file, and camt.053 and camt.054 statements are matched by end-to-end id, payment reference, mandate, bill number and IBAN. A pain.002 rejection reopens only what it names. What no rule places waits for a clerk. A return reopens the bill with the bank's reason and fee."
+[[en.faq]]
+q = "Can konto bill a consumer price that includes VAT?"
+a = "Yes. A charge states either its net amount or its end price. An end price of 39,99 € is billed as exactly 39,99 €, with the VAT taken out of it on the bill and in the e-invoice."
+[[en.faq]]
+q = "Can a payment be for one contract only, such as a prepaid top-up?"
+a = "Yes. A transfer with the contract's payment reference pays that contract only and never another one's bill. The contract's engine reads the payment, and what is left is released when the contract ends."
 [[en.faq]]
 q = "How do clerks work with konto?"
 a = "At the Arbeitsplatz, a screen in the browser. Each clerk signs in with a passkey or the operator's login and acts in their own name. They find an account by name, number, bill or mandate, and work a list of what waits for a person."
@@ -220,7 +226,13 @@ q = "Was passiert, wenn ein Zählerstand mehrmals korrigiert wird?"
 a = "Jede Korrektur nennt die ursprüngliche Position und ändert sie um das, was sich seit der letzten geändert hat. konto wahrt die Reihenfolge, führt keine Position über null hinaus und erklärt jeden Schritt bis zur Viertelstunde."
 [[de.faq]]
 q = "Zieht konto per SEPA-Lastschrift ein und liest es Kontoauszüge?"
-a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Mandat, Verwendungszweck und IBAN zugeordnet. Eine Ablehnung (pain.002) öffnet nur, was sie nennt. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder."
+a = "Ja. Ein geprüfter Lauf schreibt eine pain.008-Datei, und Kontoauszüge (camt.053, camt.054) werden über Ende-zu-Ende-Referenz, Zahlungsreferenz, Mandat, Verwendungszweck und IBAN zugeordnet. Eine Ablehnung (pain.002) öffnet nur, was sie nennt. Was keine Regel zuordnet, wartet auf einen Sachbearbeiter. Eine Rücklastschrift öffnet die Rechnung mit Grund und Gebühr der Bank wieder."
+[[de.faq]]
+q = "Kann konto einen Verbraucherpreis einschließlich Umsatzsteuer abrechnen?"
+a = "Ja. Eine Position nennt entweder ihren Nettobetrag oder ihren Endpreis. Ein Endpreis von 39,99 € wird mit genau 39,99 € abgerechnet; die Umsatzsteuer darin weisen Rechnung und E-Rechnung aus."
+[[de.faq]]
+q = "Kann eine Zahlung nur für einen Vertrag gelten, etwa eine Prepaid-Aufladung?"
+a = "Ja. Eine Überweisung mit der Zahlungsreferenz des Vertrags bezahlt nur diesen Vertrag und nie die Rechnung eines anderen. Die Engine des Vertrags liest die Zahlung, und ein Rest wird freigegeben, wenn der Vertrag endet."
 [[de.faq]]
 q = "Wie arbeiten Sachbearbeiter mit konto?"
 a = "Am Arbeitsplatz im Browser. Alle melden sich mit Passkey oder dem Login des Betreibers an und handeln im eigenen Namen. Sie finden ein Konto nach Name, Nummer, Rechnung oder Mandat und erledigen eine Liste dessen, was auf einen Menschen wartet."

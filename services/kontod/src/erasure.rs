@@ -38,6 +38,32 @@ pub(crate) struct EraseBody {
     client_reference: Option<String>,
 }
 
+/// The contracts the engines named for `account`: in a holder statement or by a payment
+/// reference.
+pub(crate) async fn known_contracts(
+    state: &AppState,
+    creditor: &konto_core::CreditorId,
+    account: &AccountId,
+) -> Result<BTreeSet<String>, Problem> {
+    let (creditor, account) = (creditor.as_str(), account.as_str());
+    let stated = state
+        .store
+        .stated_contracts(creditor, account)
+        .await
+        .map_err(|e| db(&e))?;
+    let mut contracts: BTreeSet<String> = state
+        .store
+        .referenced_contracts(creditor, account)
+        .await
+        .map_err(|e| db(&e))?
+        .into_iter()
+        .collect();
+    for list in &stated {
+        contracts.extend(serde_json::from_str::<Vec<String>>(list).map_err(|_| Problem::Internal)?);
+    }
+    Ok(contracts)
+}
+
 /// `POST /v1/accounts/{account}/erasure`: erase, and answer the `erasure@1` to emit.
 pub(crate) async fn erase(
     State(state): State<AppState>,
@@ -64,14 +90,7 @@ pub(crate) async fn erase(
         let charge: Charge = serde_json::from_str(text).map_err(|_| Problem::Internal)?;
         contracts.insert(charge.contract.to_string());
     }
-    let stated = state
-        .store
-        .stated_contracts(creditor, account.as_str())
-        .await
-        .map_err(|e| db(&e))?;
-    for list in &stated {
-        contracts.extend(serde_json::from_str::<Vec<String>>(list).map_err(|_| Problem::Internal)?);
-    }
+    contracts.extend(known_contracts(&state, &caller.creditor, &account).await?);
     let last_bill_year = state
         .store
         .bills_of(creditor, account.as_str())

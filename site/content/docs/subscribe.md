@@ -16,7 +16,8 @@ no fact without its event. Your systems read them by cursor, or kontod pushes th
 
 | `type` | For | When |
 |---|---|---|
-| `de.konto.payment.booked` | operator | a payment was booked to an account |
+| `de.konto.payment.booked` | operator, engine | a payment was booked to an account; the engine hears of one made for its contract |
+| `de.konto.payment.released` | operator, engine | what is left of a payment for one contract now counts for the whole account |
 | `de.konto.bill.sealed` | operator | a bill was sealed; `data` is its `bill@1` document |
 | `de.konto.bill.delivered` | operator | a sealed bill went out by e-mail or post |
 | `de.konto.mandate.changed` | operator | a SEPA mandate was granted or ended |

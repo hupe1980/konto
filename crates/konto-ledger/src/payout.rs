@@ -21,6 +21,7 @@ use serde::Serialize;
 use time::Date;
 
 use crate::books::{BANK, Books, Item, Posted, amount, ledger, receivable};
+use crate::pair::{Pairing, pair};
 
 /// The review action name for a payout run.
 pub const PAYOUT: &str = "payout";
@@ -55,24 +56,23 @@ struct Plan {
     payout: Payout,
     credits: Vec<Item>,
     debits: Vec<Item>,
+    paired: Pairing,
 }
 
 impl Books {
-    /// What `account` would be paid now: its open credit less its open debits, when that is
-    /// at least one cent.
+    /// What `account` would be paid now: its open credit, without what is kept for a contract,
+    /// less its open debits, when that is at least one cent.
     ///
     /// # Errors
     ///
     /// A mapped ledger refusal.
     pub fn payable(&self, account: &AccountId) -> Result<Option<Decimal>, Refusal> {
-        let (credit, debit) =
-            self.items(account)?
-                .iter()
-                .fold((Decimal::ZERO, Decimal::ZERO), |(c, d), i| match i.side {
-                    Side::Credit => (c + i.open, d),
-                    Side::Debit => (c, d + i.open),
-                });
-        let net = credit - debit;
+        let (credits, debits): (Vec<Item>, Vec<Item>) = self
+            .items(account)?
+            .into_iter()
+            .partition(|i| i.side == Side::Credit);
+        let paired = pair(&debits, &credits);
+        let net = paired.free(&credits) - paired.owed();
         Ok((net >= Decimal::new(1, 2)).then_some(net))
     }
 
@@ -99,8 +99,8 @@ impl Books {
                 )
                 .about(payee.account.as_str()));
             }
-            let net = credits.iter().map(|i| i.open).sum::<Decimal>()
-                - debits.iter().map(|i| i.open).sum::<Decimal>();
+            let paired = pair(&debits, &credits);
+            let net = paired.free(&credits) - paired.owed();
             if net < Decimal::new(1, 2) {
                 return Err(Refusal::new(
                     RefusalKind::NotBooked,
@@ -119,6 +119,7 @@ impl Books {
                 },
                 credits,
                 debits,
+                paired,
             });
         }
         Ok(plans)
@@ -140,11 +141,9 @@ impl Books {
         let mut reads = Vec::new();
         for plan in plans {
             for item in plan.credits.iter().chain(&plan.debits) {
-                let mut c = Canon::new("konto/item/v1");
-                c.text(&item.key).decimal(item.open).decimal(item.original);
                 reads.push(Read {
                     id: format!("item:{}:{}", plan.payout.account, item.key),
-                    revision: c.digest(),
+                    revision: item.revision(),
                 });
             }
         }
@@ -245,32 +244,11 @@ impl Books {
         let path = receivable(&plan.payout.account);
         let key = format!("payout/{id}");
         let mut items: Vec<BatchItem> = Vec::new();
-        let mut credits: Vec<(PostingRef, &str, Decimal)> = plan
-            .credits
-            .iter()
-            .map(|i| (i.posting, i.key.as_str(), i.open))
-            .collect();
-        let mut at = 0;
-        for debit in &plan.debits {
-            let mut open = debit.open;
-            while open > Decimal::ZERO && at < credits.len() {
-                let take = open.min(credits[at].2);
-                items.push(
-                    Clearing::new(
-                        format!("clear/{key}/{}/{}", debit.key, credits[at].1),
-                        debit.posting,
-                        credits[at].0,
-                        amount(take)?,
-                        on,
-                    )
-                    .into(),
-                );
-                open -= take;
-                credits[at].2 -= take;
-                if credits[at].2.is_zero() {
-                    at += 1;
-                }
-            }
+        for clearing in plan
+            .paired
+            .clearings(&key, &plan.debits, &plan.credits, on)?
+        {
+            items.push(clearing.into());
         }
         let value = amount(plan.payout.amount)?;
         let entry = Entry::new(key.as_str(), on)
@@ -279,16 +257,17 @@ impl Books {
             .posting(Posting::credit(BANK, value, EUR));
         let entry_id = self.journal.entry_id(&key).map_err(|e| ledger(&e))?;
         items.push(entry.into());
-        for (posting, item, rest) in credits.into_iter().skip(at) {
-            if rest.is_zero() {
+        // What is kept for a contract is not paid out.
+        for (credit, rest) in plan.credits.iter().zip(&plan.paired.credits) {
+            if rest.is_zero() || credit.earmark.is_some() {
                 continue;
             }
             items.push(
                 Clearing::new(
-                    format!("clear/{key}/{item}"),
+                    format!("clear/{key}/{}", credit.key),
                     PostingRef::at(entry_id, 0),
-                    posting,
-                    amount(rest)?,
+                    credit.posting,
+                    amount(*rest)?,
                     on,
                 )
                 .into(),

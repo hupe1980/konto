@@ -3,6 +3,44 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.18.0
+
+A consumer price is billed to the cent, and a prepaid top-up pays its own contract only.
+
+**Breaking**
+
+- `konto-bill`: `Charge` has `tax_included`; a fixed amount is `ChargeAmount::Fixed { amount }`
+  (`net` before, in JSON too); `ComputedLine` and `VatGroupTotal` have `gross`;
+  `PaymentReceived` has `contract`. A bill without end prices keeps its digest.
+- `konto-ledger`: `Item` has `earmark`; `konto-events`: `payment::Booked` has `contract`.
+- `POST /v1/accounts/{account}/bills/preview` answers `200` with `"bill": null` and a
+  `message` when no charge ends in the period; review refuses with `422 nothing_to_bill`.
+  Both used to answer `422 empty_section`.
+- `rated-charge@1`: quantity times unit price is compared exactly. A product that a decimal can
+  only round used to pass.
+- The database schema is new; recreate the database.
+
+**Added**
+
+- `rated-charge@1` may state `gross_amount`, an end price including VAT, instead of
+  `net_amount`. The customer pays exactly that; the VAT is taken out of the sum per rate and
+  shown on screen, in the PDF and in the e-invoice.
+- Payments for one contract: `PUT` and `DELETE /v1/payment-references/{reference}` register an
+  RF reference (ISO 11649); a transfer that carries it settles that contract only, in bills,
+  allocations, debit runs and payouts. The engine reads it at `GET /v1/payments/{id}`, and
+  `POST /v1/payments/{id}/release` lets the rest settle the whole account.
+- `contract` on `POST /v1/payments` and `POST /v1/bank/lines/{id}/assign`; the inbox names the
+  account's `contracts` to choose from.
+- `de.konto.payment.booked` also goes to the engine of the payment's contract, and
+  `de.konto.payment.released` is new.
+- Kundenportal and Desk: „Für einzelne Verträge bezahlt“, with „Freigeben“ for a clerk, and
+  the end price beside its line.
+
+**Fixed**
+
+- A structured creditor reference in a bank statement was dropped; it is now matched and kept
+  with the line.
+
 ## 0.17.0
 
 A status report from the bank reopens only what it names, and what it leaves unclear waits for a

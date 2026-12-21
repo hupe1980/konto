@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use crate::books::{BANK, Books, Item, Posted, amount, ledger, receivable};
+use crate::pair::{Pairing, pair};
 
 /// The most items the ledger takes in one batch.
 const MAX_BATCH: usize = Journal::<2>::MAX_BATCH;
@@ -81,6 +82,7 @@ struct Plan {
     debit: Debit,
     debits: Vec<Item>,
     credits: Vec<Item>,
+    paired: Pairing,
 }
 
 impl Books {
@@ -105,7 +107,8 @@ impl Books {
     }
 
     /// What a run on `collection` would collect from `account`: its announced items due by
-    /// then less its open credits, when that is at least one cent.
+    /// then less the open credits that may settle them, when that is at least
+    /// one cent.
     ///
     /// # Errors
     ///
@@ -117,8 +120,8 @@ impl Books {
         collection: Date,
     ) -> Result<Option<Decimal>, Refusal> {
         let (debits, credits) = self.collectable_items(account, bills, collection)?;
-        let net = debits.iter().map(|i| i.open).sum::<Decimal>()
-            - credits.iter().map(|i| i.open).sum::<Decimal>();
+        let paired = pair(&debits, &credits);
+        let net = paired.owed() - paired.free(&credits);
         Ok((net >= Decimal::new(1, 2)).then_some(net))
     }
 
@@ -158,8 +161,8 @@ impl Books {
                 )
                 .about(debtor.account.as_str()));
             }
-            let net = debits.iter().map(|i| i.open).sum::<Decimal>()
-                - credits.iter().map(|i| i.open).sum::<Decimal>();
+            let paired = pair(&debits, &credits);
+            let net = paired.owed() - paired.free(&credits);
             if net < Decimal::new(1, 2) {
                 return Err(Refusal::new(
                     RefusalKind::NotBooked,
@@ -169,15 +172,16 @@ impl Books {
             }
             let mut bills: Vec<String> = debits.iter().filter_map(|i| i.bill.clone()).collect();
             bills.dedup();
-            let cleared = Self::split(&debits, &credits)
-                .into_iter()
+            let cleared = debits
+                .iter()
+                .zip(&paired.debits)
                 .filter(|(_, rest)| !rest.is_zero())
                 .map(|(item, rest)| Cleared {
                     key: item.key.clone(),
                     bill: item.bill.clone(),
                     contract: item.contract.clone(),
                     due: item.due,
-                    amount: rest,
+                    amount: *rest,
                 })
                 .collect();
             plans.push(Plan {
@@ -190,22 +194,10 @@ impl Books {
                 },
                 debits,
                 credits,
+                paired,
             });
         }
         Ok(plans)
-    }
-
-    /// Each debit item with what is left of it once the credits are applied, oldest first.
-    fn split<'a>(debits: &'a [Item], credits: &[Item]) -> Vec<(&'a Item, Decimal)> {
-        let mut credit: Decimal = credits.iter().map(|i| i.open).sum();
-        debits
-            .iter()
-            .map(|item| {
-                let take = credit.min(item.open);
-                credit -= take;
-                (item, item.open - take)
-            })
-            .collect()
     }
 
     fn collect_binding(
@@ -233,11 +225,9 @@ impl Books {
         let mut reads = Vec::new();
         for plan in plans {
             for item in plan.debits.iter().chain(&plan.credits) {
-                let mut c = Canon::new("konto/item/v1");
-                c.text(&item.key).decimal(item.open).decimal(item.original);
                 reads.push(Read {
                     id: format!("item:{}:{}", plan.debit.account, item.key),
-                    revision: c.digest(),
+                    revision: item.revision(),
                 });
             }
         }
@@ -337,34 +327,11 @@ impl Books {
         let path = receivable(&plan.debit.account);
         let key = format!("debit/{id}");
         let mut items: Vec<BatchItem> = Vec::new();
-        let mut credits: Vec<(PostingRef, &str, Decimal)> = plan
-            .credits
-            .iter()
-            .map(|i| (i.posting, i.key.as_str(), i.open))
-            .collect();
-        let mut at = 0;
-        let mut rests = Vec::with_capacity(plan.debits.len());
-        for debit in &plan.debits {
-            let mut open = debit.open;
-            while open > Decimal::ZERO && at < credits.len() {
-                let take = open.min(credits[at].2);
-                items.push(
-                    Clearing::new(
-                        format!("clear/{key}/{}/{}", debit.key, credits[at].1),
-                        debit.posting,
-                        credits[at].0,
-                        amount(take)?,
-                        on,
-                    )
-                    .into(),
-                );
-                open -= take;
-                credits[at].2 -= take;
-                if credits[at].2.is_zero() {
-                    at += 1;
-                }
-            }
-            rests.push((debit, open));
+        for clearing in plan
+            .paired
+            .clearings(&key, &plan.debits, &plan.credits, on)?
+        {
+            items.push(clearing.into());
         }
         let value = amount(plan.debit.amount)?;
         let entry = Entry::new(key.as_str(), on)
@@ -373,7 +340,7 @@ impl Books {
             .posting(Posting::credit(path.as_str(), value, EUR).dimension("debit", id.as_str()));
         let entry_id = self.journal.entry_id(&key).map_err(|e| ledger(&e))?;
         items.push(entry.into());
-        for (debit, rest) in rests {
+        for (debit, rest) in plan.debits.iter().zip(&plan.paired.debits) {
             if rest.is_zero() {
                 continue;
             }
@@ -382,7 +349,7 @@ impl Books {
                     format!("clear/{key}/{}", debit.key),
                     debit.posting,
                     PostingRef::at(entry_id, 1),
-                    amount(rest)?,
+                    amount(*rest)?,
                     on,
                 )
                 .into(),

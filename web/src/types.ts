@@ -1,11 +1,24 @@
 // What kontod answers, as far as the portal reads it. Money is a decimal string throughout.
 
+/** What is left of a payment made for one contract; `title` names its section on the bill. */
+export type Reserved = {
+  payment: string;
+  contract: string;
+  title: string | null;
+  amount: string;
+  amount_de: string;
+  on: string;
+  on_de: string;
+};
+
 /** What is open on an account. */
 export type Open = {
   amount: string;
   text_de: string;
   due: string | null;
   hint_de: string;
+  /** Payments kept for one contract, as a prepaid balance; not part of `amount`. */
+  reserved: Reserved[];
   /** A confirmed debit still to be collected; `iban` is masked, and null for a delegate. */
   debit: {
     collection: string;
@@ -114,8 +127,12 @@ export type Inbox = {
     /** The day after the last one. */
     end: string;
     net: string;
+    /** The end price, VAT included, where the charge states one. */
+    gross_de?: string;
   }[];
   net: string;
+  /** Every contract of the account, for assigning a payment to one of them. */
+  contracts: { contract: string; title: string | null }[];
 };
 
 /** A colleague at the Desk, from `GET /v1/staff`. */
@@ -188,9 +205,10 @@ export type Bill = {
     sections: {
       key: string;
       net: string;
-      lines: { charge: string; net: string; correction: boolean }[];
+      /** `gross` is the end price, where the charge states one. */
+      lines: { charge: string; net: string; gross?: string; correction: boolean }[];
     }[];
-    vat_groups: { category: string; rate: string; base: string; tax: string }[];
+    vat_groups: { category: string; rate: string; base: string; tax: string; gross?: string }[];
     net_total: string;
     vat_total: string;
     gross_total: string;

@@ -322,7 +322,7 @@ try {
             kind: "delegate",
             ends: null,
             ends_de: evil,
-            open: { amount: "1.00", text_de: evil, due: null, hint_de: evil },
+            open: { amount: "1.00", text_de: evil, due: null, hint_de: evil, reserved: [] },
             payment_de: evil,
           },
         ],
@@ -458,6 +458,12 @@ try {
   assert.match(await page.locator("[data-code]").innerText(), /^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
   await page.getByRole("button", { name: "Drucken" }).waitFor();
   await accessible(page, "an account at the Desk");
+  // A top-up is kept for its contract until the clerk lets it go.
+  await page.getByText("Für einzelne Verträge bezahlt").waitFor();
+  await page.getByRole("button", { name: "25,00 € für Mobilfunk Prepaid freigeben" }).click();
+  await accessible(page, "releasing a kept payment");
+  await page.getByRole("button", { name: "Ja, freigeben" }).click();
+  await page.getByText("Für einzelne Verträge bezahlt").waitFor({ state: "detached" });
   // The browser's Back returns to the worklist.
   await page.goBack();
   await page.getByRole("heading", { level: 2, name: "Arbeitsliste" }).waitFor();
@@ -476,6 +482,10 @@ try {
     .getByRole("button", { name: /für diese Zahlung wählen/ })
     .first()
     .click();
+  await page
+    .getByRole("combobox", { name: "Zahlung gilt für" })
+    .selectOption({ label: "nur Mobilfunk Prepaid (telco:vertrag/M-9)" });
+  await accessible(page, "choosing a payment's contract");
   await page.getByRole("button", { name: "Zuordnen bestätigen" }).click();
   await page.getByText(/^Zahlung dem Konto .* zugeordnet\.$/).waitFor();
   await page.getByText("Alles erledigt").waitFor();

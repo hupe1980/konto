@@ -74,7 +74,7 @@ proptest! {
         let i = pick % bill.request.charges.len();
         match which {
             0 => match &mut bill.request.charges[i].amount {
-                konto_bill::ChargeAmount::Fixed { net } => *net += Decimal::new(1, 2),
+                konto_bill::ChargeAmount::Fixed { amount } => *amount += Decimal::new(1, 2),
                 konto_bill::ChargeAmount::Metered { unit_price, .. } => *unit_price += Decimal::new(1, 2),
             },
             1 => bill.request.charges[i].vat = VatTreatment::Standard { rate: Decimal::from(16) },

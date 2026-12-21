@@ -105,7 +105,7 @@ fn nothing_in_the_period_or_a_missing_section_is_refused() {
         (Scope::Taxed, &[]),
     )
     .unwrap_err();
-    assert_eq!(empty.kind, RefusalKind::EmptySection);
+    assert_eq!(empty.kind, RefusalKind::NothingToBill);
     assert!(empty.message.contains("keine Positionen"));
     let mut charges = r.charges.clone();
     charges.retain(|c| !c.is_correction());

@@ -12,6 +12,7 @@ use sqlx::{AnyPool, Row};
 
 mod bank;
 mod desk;
+mod earmarks;
 mod handovers;
 mod holders;
 mod payouts;
@@ -24,6 +25,7 @@ use konto_service::outbox::{self, Outbox, Outgoing};
 pub use bank::{
     BankFile, DebitOutcome, DebitRow, DebitRunRow, ImportRow, Imported, LineRow, MandateEnd,
 };
+pub use earmarks::ReferenceRow;
 pub use handovers::{HandoverRow, Report};
 pub use holders::{Kept, StatementRow, Use};
 pub use payouts::{PayoutAccount, PayoutRow, RunRow};
@@ -37,7 +39,7 @@ pub use receivables::ReceivableRow;
 /// digest (a test keeps it so), so an older database is refused by name instead of failing on
 /// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod baseline 3edaa3fb1114",
+    name: "kontod baseline a26f76cb49e2",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -58,6 +60,8 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE evidence (creditor TEXT NOT NULL, charge TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, charge))",
         "CREATE TABLE sections (creditor TEXT NOT NULL, contract TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (creditor, contract, key))",
         "CREATE TABLE payments (creditor TEXT NOT NULL, id TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (creditor, id))",
+        // The ISO 11649 reference a contract is paid under: payments that carry it are for it.
+        "CREATE TABLE payment_references (creditor TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, contract TEXT NOT NULL, created BIGINT NOT NULL, PRIMARY KEY (creditor, reference))",
         "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, folded TEXT NOT NULL, lead TEXT, since TEXT, stated BIGINT, PRIMARY KEY (creditor, account))",
         // What engines stated about an account's holder, in the order received. `holders`
         // names the holder id that leads (`lead`) and the statement in use (`since`, `stated`).
@@ -122,7 +126,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 44] = [
+pub const TABLES: [&str; 45] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -134,6 +138,7 @@ pub const TABLES: [&str; 44] = [
     "evidence",
     "sections",
     "payments",
+    "payment_references",
     "holders",
     "holder_statements",
     "deliveries",
@@ -2343,6 +2348,7 @@ impl Store {
             "DELETE FROM holders WHERE creditor = $1 AND account = $2",
             "DELETE FROM holder_statements WHERE creditor = $1 AND account = $2",
             "DELETE FROM mandates WHERE creditor = $1 AND account = $2",
+            "DELETE FROM payment_references WHERE creditor = $1 AND account = $2",
             "DELETE FROM account_changes WHERE creditor = $1 AND account = $2",
             "DELETE FROM charges WHERE creditor = $1 AND account = $2 AND bill IS NULL",
             "DELETE FROM evidence WHERE creditor = $1 AND account = $2",

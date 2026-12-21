@@ -20,6 +20,13 @@
     "value_date": {
       "description": "Its value date.",
       "$ref": "#/$defs/Date"
+    },
+    "contract": {
+      "description": "The contract it was made for, when it was.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "additionalProperties": false,

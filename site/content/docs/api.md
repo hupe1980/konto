@@ -42,7 +42,11 @@ kontod at `GET /openapi.json`; a test keeps it, and this page, equal to the rout
 | `POST /v1/deliveries/{number}/sent` | clerk, courier | report a delivery sent, with the courier's reference |
 | `POST /v1/deliveries/{number}/failed` | clerk, courier | report a delivery failed, with a reason |
 | `POST /v1/deliveries/{number}/requeue` | clerk | send a failed delivery again, by post if asked |
-| `POST /v1/payments` | clerk | book a received payment |
+| `POST /v1/payments` | clerk | book a received payment; with `contract` it pays that contract only |
+| `GET /v1/payments/{id}` | producer (its contracts), clerk | a [payment made for one contract](@/docs/bank.md#payments-for-one-contract): received, still open, still kept |
+| `POST /v1/payments/{id}/release` | producer (its contracts), clerk | what is left of it settles the whole account |
+| `PUT /v1/payment-references/{reference}` | producer (its contracts), clerk | register the RF reference a contract is paid under |
+| `DELETE /v1/payment-references/{reference}` | producer (its contracts), clerk | end it for later payments |
 | `POST /v1/receivables` | producer, clerk | book an [invoice another system sealed](@/docs/receivables.md), or its cancellation, by number and digest |
 | `GET /v1/accounts/{account}/charges` | clerk | the account's open charges (the inbox): each line, then its corrections in the order of its history; and as `lines` to read, the earliest end first, with their net |
 | `GET /v1/accounts/{account}/holder` | clerk | the buyer, its delivery, who stated it, a change ahead and the self-billing agreement, with its `ETag` |

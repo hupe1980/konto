@@ -1,5 +1,5 @@
-//! A sealed bill as receivables: one item per contract, net plus its share of each VAT
-//! group, summing exactly to the bill's gross.
+//! A sealed bill as receivables: one item per contract, summing exactly to the bill's gross.
+//! An end price is owed as stated; a net price with its share of the VAT added to its group.
 
 use konto_bill::{Bill, Charge, VatTreatment};
 use konto_core::{ContractRef, Refusal, RefusalKind};
@@ -12,7 +12,7 @@ pub struct ItemDraft {
     pub contract: ContractRef,
     /// The sum of its line nets.
     pub net: Decimal,
-    /// Its share of the bill's VAT.
+    /// The VAT in its end prices and its share of the VAT added to net prices.
     pub vat: Decimal,
     /// Net plus VAT; negative is a credit on that contract.
     pub gross: Decimal,
@@ -85,6 +85,9 @@ pub fn bill_items(bill: &Bill) -> Result<Vec<ItemDraft>, Refusal> {
     let mut nets: Vec<Decimal> = Vec::new();
     // per VAT group: the base contributed by each contract
     let mut bases: Vec<Vec<Decimal>> = vec![Vec::new(); bill.computed.vat_groups.len()];
+    // what is left of each group's tax once every end price keeps the tax in it
+    let mut added: Vec<Decimal> = bill.computed.vat_groups.iter().map(|g| g.tax).collect();
+    let mut vat: Vec<Decimal> = Vec::new();
     for section in &bill.computed.sections {
         for line in &section.lines {
             let charge = charges.get(&line.charge).ok_or_else(|| {
@@ -98,6 +101,7 @@ pub fn bill_items(bill: &Bill) -> Result<Vec<ItemDraft>, Refusal> {
             } else {
                 contracts.push(charge.contract.clone());
                 nets.push(Decimal::ZERO);
+                vat.push(Decimal::ZERO);
                 for b in &mut bases {
                     b.push(Decimal::ZERO);
                 }
@@ -119,12 +123,17 @@ pub fn bill_items(bill: &Bill) -> Result<Vec<ItemDraft>, Refusal> {
                         ),
                     )
                 })?;
-            bases[g][i] = bases[g][i].checked_add(line.net).ok_or_else(overflow)?;
+            if let Some(gross) = line.gross {
+                let tax = gross.checked_sub(line.net).ok_or_else(overflow)?;
+                vat[i] = vat[i].checked_add(tax).ok_or_else(overflow)?;
+                added[g] = added[g].checked_sub(tax).ok_or_else(overflow)?;
+            } else {
+                bases[g][i] = bases[g][i].checked_add(line.net).ok_or_else(overflow)?;
+            }
         }
     }
-    let mut vat = vec![Decimal::ZERO; contracts.len()];
-    for (g, group) in bill.computed.vat_groups.iter().enumerate() {
-        for (i, share) in split_cents(group.tax, &bases[g])?.into_iter().enumerate() {
+    for (bases, tax) in bases.iter().zip(added) {
+        for (i, share) in split_cents(tax, bases)?.into_iter().enumerate() {
             vat[i] += share;
         }
     }

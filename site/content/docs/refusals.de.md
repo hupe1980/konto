@@ -38,6 +38,7 @@ gleich mit dem Code.
 | `cancellation_mismatch` | 422 | Ein Storno ist nicht genau das Gegenteil der genannten Rechnung, ist das zweite oder nennt eine von konto erstellte Rechnung. | Das Storno mit genau den umgekehrten Beträgen der stornierten Rechnung senden, je Rechnung einmal. |
 | `unknown_section` | 422 | Eine Position nennt einen Abschnitt, der nicht geliefert wurde. | Den fehlenden Abschnitt vom Erzeuger mitliefern lassen. |
 | `empty_section` | 422 | Ein Abschnitt wurde ohne Position geliefert. | Den Abschnitt ohne Position weglassen. |
+| `nothing_to_bill` | 422 | Keine offene Position endet im Zeitraum. | Nichts zu tun, oder mit einem späteren charges_end im Voraus abrechnen. |
 | `charge_outside_period` | 422 | Eine reguläre Position liegt außerhalb des Rechnungszeitraums. | Die Position einer passenden Rechnung zuordnen oder als Korrektur kennzeichnen. |
 | `due_before_issue` | 422 | Das Fälligkeitsdatum liegt vor dem Rechnungsdatum. | Das Fälligkeitsdatum auf oder nach das Rechnungsdatum legen. |
 | `out_of_scope_mixed` | 422 | Eine nicht umsatzsteuerbare Position teilt einen Beleg mit besteuerten Positionen. | Nicht umsatzsteuerbare Positionen auf einer eigenen Aufstellung abrechnen. |

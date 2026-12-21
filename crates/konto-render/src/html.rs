@@ -59,6 +59,7 @@ main, td, th, address { overflow-wrap: anywhere; }
 .note { display: block; font-size: .85rem; color: var(--muted); }
 footer { margin-top: 2.5rem; color: var(--muted); font-size: .85rem; }
 code { word-break: break-all; }
+.gross { display: block; color: var(--muted); font-size: .85rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 36rem) {
   .lines, .lines tbody, .lines tfoot { display: block; width: 100%; }
@@ -146,9 +147,14 @@ fn sections_html(v: &View) -> String {
                 Some(note) => format!(r#"{tag}<span class="note">{}</span>"#, escape(note)),
                 None => tag,
             };
+            let gross = line
+                .gross
+                .as_deref()
+                .map(|g| format!(r#"<span class="gross">{}</span>"#, escape(g)))
+                .unwrap_or_default();
             let _ = write!(
                 out,
-                r#"<tr><td class="desc">{}{tag}</td><td class="period">{}</td><td class="num qty">{}</td><td class="num price">{}</td><td class="num net">{}</td></tr>"#,
+                r#"<tr><td class="desc">{}{tag}</td><td class="period">{}</td><td class="num qty">{}</td><td class="num price">{}</td><td class="num net">{}{gross}</td></tr>"#,
                 escape(&line.description),
                 escape(&line.period),
                 escape(&line.quantity),
