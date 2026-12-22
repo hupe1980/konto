@@ -94,9 +94,11 @@ PUT /v1/accounts/VK-1000123/delivery
 
 Sending an invoice electronically needs the recipient's consent
 [UStG § 14 Abs. 1 Satz 5]; konto records today as the consent date. `{ "channel": "post" }`
-goes back to paper. The address is not verified by a message: a bill that cannot be
-delivered is reported `failed` by the courier and sent again by post
-([Deliver bills](@/docs/delivery.md)).
+goes back to paper. A business in Germany needs no consent and cannot go back to paper
+(`422 einvoice_route_missing`): it receives an e-invoice [UStG § 14 Abs. 2 Satz 2 Nr. 1]. The
+address is not verified by a message: a bill that cannot be delivered is reported `failed`
+by the courier and sent again, to a household by post ([Deliver bills](@/docs/delivery.md)).
+The engine whose statement leads the account learns of the change.
 
 ## The bill
 

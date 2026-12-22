@@ -10,7 +10,7 @@ use konto_core::{
     AccountId, ChargeId, ContractRef, CreditorId, Digest, PaymentId, Period, RefusalKind, ReviewId,
     ReviewKey, SectionKey, day,
 };
-use konto_ledger::{Books, Debtor, Payee, Purpose, Side, bill_items};
+use konto_ledger::{Books, Debtor, Payee, Purpose, SetOff, Side, bill_items};
 use rust_decimal::Decimal;
 use serde_json::Value;
 use time::Date;
@@ -451,4 +451,124 @@ fn only_a_booked_payment_comes_back() {
         )
         .unwrap_err();
     assert_eq!(refused.kind, RefusalKind::NotBooked);
+}
+
+const EEG: &str = "mako:feed-in/A-7";
+
+/// Strom 119,00 € owed beside a feed-in credit of 95,20 € (80,00 € net) on another contract,
+/// or on the same one.
+fn feed_in(books: &mut Books, credit_contract: &str) -> String {
+    let mut r = request(("2027-01-01", "2027-02-01"), None, vec![]);
+    let mut credit = r.charges[0].clone();
+    credit.id = ChargeId::new("einspeisung").unwrap();
+    credit.contract = contract(credit_contract);
+    credit.section = SectionKey::new("einspeisung").unwrap();
+    credit.amount = ChargeAmount::Fixed {
+        amount: d("-80.00"),
+    };
+    let mut section = r.sections[0].clone();
+    section.key = SectionKey::new("einspeisung").unwrap();
+    section.ordinal = 2;
+    r.sections.push(section);
+    r.charges.push(credit);
+    let bill = seal(&r, number(1), None).unwrap();
+    books.post_bill(&bill).unwrap();
+    bill.number().unwrap().to_string()
+}
+
+fn paid_out(books: &mut Books) -> Decimal {
+    let payees = [Payee {
+        account: account(),
+        revision: Digest::of(b"iban"),
+    }];
+    let on = date("2027-03-01");
+    let (review, planned) = books
+        .review_payouts(&key(), run("p-1"), "clerk", on, &payees)
+        .unwrap();
+    books
+        .confirm_payouts(&key(), &review, "clerk", on, &payees, false)
+        .unwrap();
+    planned[0].amount
+}
+
+#[test]
+fn a_credit_under_none_is_paid_in_full_beside_an_open_debit() {
+    let mut books = books();
+    books.set_off(&contract(EEG), SetOff::None);
+    let bill = feed_in(&mut books, EEG);
+    let standing = books.standing(&account()).unwrap();
+    assert_eq!((standing.owed, standing.credit), (d("119.00"), d("95.20")));
+    assert_eq!(
+        books
+            .collectable(&account(), &[bill], date("2027-03-01"))
+            .unwrap(),
+        Some(d("119.00"))
+    );
+    assert_eq!(paid_out(&mut books), d("95.20"));
+    assert_eq!(open(&books, STROM), d("119.00"));
+    assert_eq!(books.set_off_shares("payout/p-1-0001").1.len(), 0);
+    let paid = books.payout_shares("p-1-0001");
+    assert_eq!(paid.len(), 1);
+    assert_eq!(
+        (paid[0].charge.as_str(), paid[0].amount),
+        ("einspeisung", d("95.20"))
+    );
+    books.audit().unwrap();
+}
+
+#[test]
+fn without_a_rule_a_credit_settles_its_own_contract_only() {
+    let mut ledger = books();
+    feed_in(&mut ledger, EEG);
+    assert_eq!(paid_out(&mut ledger), d("95.20"));
+    assert_eq!(open(&ledger, STROM), d("119.00"));
+
+    let mut same = books();
+    feed_in(&mut same, STROM);
+    assert!(same.payable(&account()).unwrap().is_none());
+    assert_eq!(same.standing(&account()).unwrap().owed, d("23.80"));
+}
+
+#[test]
+fn under_any_a_credit_settles_every_debit_and_the_run_names_both_sides() {
+    let mut books = books();
+    books.set_off(&contract(EEG), SetOff::Any);
+    books.set_off(&contract(STROM), SetOff::Any);
+    let bill = feed_in(&mut books, EEG);
+    let standing = books.standing(&account()).unwrap();
+    assert_eq!(
+        (standing.owed, standing.credit, standing.balance()),
+        (d("23.80"), d("0.00"), d("23.80"))
+    );
+    assert!(books.payable(&account()).unwrap().is_none());
+    assert_eq!(
+        books
+            .collectable(&account(), &[bill], date("2027-03-01"))
+            .unwrap(),
+        Some(d("23.80"))
+    );
+}
+
+#[test]
+fn a_changed_rule_makes_a_reviewed_run_stale() {
+    let mut books = books();
+    books.set_off(&contract(EEG), SetOff::None);
+    feed_in(&mut books, EEG);
+    let payees = [Payee {
+        account: account(),
+        revision: Digest::of(b"iban"),
+    }];
+    let on = date("2027-03-01");
+    let (review, _) = books
+        .review_payouts(&key(), run("p-1"), "clerk", on, &payees)
+        .unwrap();
+    assert!(books.set_off(&contract(EEG), SetOff::Any));
+    assert!(
+        !books.set_off(&contract(EEG), SetOff::Any),
+        "the same rule again changes nothing"
+    );
+    let refused = books
+        .confirm_payouts(&key(), &review, "clerk", on, &payees, false)
+        .unwrap_err();
+    assert_eq!(refused.kind, RefusalKind::StaleEvidence);
 }

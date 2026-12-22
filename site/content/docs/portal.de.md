@@ -111,7 +111,7 @@ Farben, Flächen, Status, Fokus, Symbole und Bewegung sind das Design des Stack
 `light-dark()`-Paar, sodass das Portal dem Erscheinungsbild des Systems folgt; erhöhter
 Kontrast und reduzierte Bewegung werden beachtet. Ein Status ist immer Wort, Symbol und
 Tönung, nie Farbe allein, und jeder zugängliche Name kommt aus einem Katalog
-(`web/src/words.ts`). konto ergänzt in `web/src/design/tokens.css` eine Lesegröße für
+(`web/src/words.ts`). konto ergänzt in `web/src/design/konto.css` eine Lesegröße für
 Kunden und die Größen für Beträge. Ihre Marke ist der eine Akzent:
 
 ```css

@@ -27,6 +27,7 @@ exakt aus.
 | Ratenplan | die Ratenspannen, die das Gesetz erlaubt |
 | Textbausteine | die Texte, die jedes Schreiben enthalten muss |
 | Rechtsgrundlage | die Normen, die die Regeln umsetzen, so wie das Gesetz sie zitiert |
+| Aufrechnung | welche Forderungen ein Guthaben des Vertrags ausgleicht: `none`, `own_contract` (Vorgabe) oder `any`; gegen eine Einspeisevergütung etwa nur, was unbestritten oder rechtskräftig ist [EEG 2023 § 27 Abs. 1 Satz 1] |
 
 Feiertage unterscheiden sich je Land und sind eine Eingabe; konto führt keinen
 Rechtskalender.

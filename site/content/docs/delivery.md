@@ -50,17 +50,27 @@ always finds a recipient. The same document again is a replay; other content und
 reference is `422 duplicate_id`. Bills go to `billing_address` where there is one, else to
 `postal_address`. konto keeps neither the phone number nor the language.
 
-konto delivers by e-mail or post, so it takes the four channels of a statement like this:
+konto delivers by e-mail, over PEPPOL or by post, and takes the four channels of a statement
+like this:
 
 | `channel` | konto |
 |---|---|
 | `email` | by e-mail; the day the statement arrived is recorded as the consent |
 | `post` | by post |
 | `portal` | by e-mail to `contact.email`, by post without one; the bill is in the portal either way |
-| `peppol` | by post; a participant id `0204:…` becomes the Leitweg-ID on the bill |
+| `peppol` | over PEPPOL to `peppol_id`, as XRechnung in UBL; the scheme must be a live EAS code, and a participant `0204:…` is also the Leitweg-ID on the bill |
+
+An organization is a business: in Germany it receives an e-invoice, never paper alone
+[UStG § 14 Abs. 2 Satz 2 Nr. 1], and needs no consent to it [UStG § 14 Abs. 1 Satz 5].
+Stated with `post`, its bills go by e-mail to `contact.email`; without an address or PEPPOL
+participant the statement is refused `422 einvoice_route_missing`, and so is a switch to post
+or a failed delivery requeued to paper.
 
 Once the holder or a clerk has chosen the delivery in konto, that choice stands and later
-statements no longer change it.
+statements no longer change it. The engine whose statement leads the account learns of the
+choice in the same transaction: `de.konto.holder.changed` carries its own `account-holder@1`
+back, with `producer` `konto`, the new `delivery` and `contact.email`, and the day of the
+change as `valid_from`.
 
 Without an engine that states holders, a clerk records the buyer, and may correct one:
 
@@ -88,9 +98,9 @@ paper at least once a year [EnWG § 40b Abs. 1 Satz 2 Nr. 2, 3].
 | Field | Value |
 |---|---|
 | `number`, `account` | the bill |
-| `channel` | `email` or `post` |
-| `address` | the e-mail address, or the postal address as lines |
-| `document` | `pdf`, or `xrechnung` for a public buyer (with Leitweg-ID) on the e-mail channel |
+| `channel` | `email`, `peppol` or `post` |
+| `address` | the e-mail address, the PEPPOL participant, or the postal address as lines |
+| `document` | `pdf`; `xrechnung` for a public buyer (with Leitweg-ID) by e-mail; `xrechnung-ubl` over PEPPOL |
 | `subject`, `text` | the German message: „Ihre Rechnung R-2027-000001“, amount, due date and how it is paid |
 | `status` | `pending`, `sent` or `failed`, with the courier's `reference` or `reason` |
 

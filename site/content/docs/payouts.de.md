@@ -84,16 +84,24 @@ curl -s "${C[@]}" localhost:8080/v1/payouts -d '{"on":"2027-02-20","execution":"
 curl -s "${C[@]}" -o run.xml localhost:8080/v1/payout-runs/PO20270220…/pain.001
 ```
 
-Die Prüfung zahlt jedes Konto aus, dessen offenes Guthaben die offenen Forderungen um
-mindestens einen Cent übersteigt und dessen Auszahlungskonto verifiziert ist, höchstens
-1.000 je Lauf (darüber hinaus `more: true`); die übrigen werden mit `no_account` oder
-`unverified` übersprungen. Das Bestätigen bucht eine Überweisung je Konto, verrechnet die
-Forderungen mit den Guthaben und den Rest mit der Überweisung, sodass kein Guthaben doppelt
-ausgezahlt wird, und bewahrt die pain.001.001.09-Datei des Laufs auf: bei jedem Lesen
-dieselben Bytes, für den Bankkanal des Betreibers. Ein seit der Prüfung geändertes
-Auszahlungskonto wird mit `409 payout_account_unverified` abgelehnt; ein geändertes
-Guthaben oder eine geänderte Menge von Konten mit `409 stale_evidence`; eine zweite
-Bestätigung mit `409 review_already_used`.
+Die Prüfung zahlt jedes Konto aus, dem nach Ausgleich der Forderungen, die seine Verträge
+erlauben, mindestens ein Cent Guthaben bleibt und dessen Auszahlungskonto verifiziert ist,
+höchstens 1.000 je Lauf (darüber hinaus `more: true`); die übrigen werden mit `no_account`
+oder `unverified` übersprungen. Was ein Guthaben ausgleicht, sagt `set_off` seines Vertrags in
+[`collection-terms@1`](@/docs/collections.de.md): `own_contract` (Vorgabe) nur Forderungen
+desselben Vertrags, `none` nichts, `any` jede Forderung des Kontos. Eine Gutschrift über
+95,20 € neben einer offenen Rechnung über 40,00 € eines anderen Vertrags wird ganz
+ausgezahlt, es sei denn, ihre Regeln sagen `any`; dann gehen 55,20 € hinaus.
+
+Das Bestätigen bucht eine Überweisung je Konto, verrechnet die Forderungen mit den Guthaben
+und den Rest mit der Überweisung, sodass kein Guthaben doppelt ausgezahlt wird, und bewahrt
+die pain.001.001.09-Datei des Laufs auf: bei jedem Lesen dieselben Bytes, für den Bankkanal
+des Betreibers. Ein seit der Prüfung geändertes Auszahlungskonto wird mit `409
+payout_account_unverified` abgelehnt; ein geändertes Guthaben, eine geänderte
+Aufrechnungsregel oder eine geänderte Menge von Konten mit `409 stale_evidence`; eine zweite
+Bestätigung mit `409 review_already_used`. Die Engines lesen Verrechnung und Auszahlung je
+Position als
+[`payment-outcome@1`](@/docs/subscribe.de.md#what-an-engine-learns-about-money).
 
 ## Was die Bank getan hat {#what-the-bank-did}
 

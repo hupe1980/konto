@@ -105,7 +105,7 @@ drift` reports when the stack's change). Every colour is a `light-dark()` pair, 
 portal follows the system's appearance, and more contrast and reduced motion are honoured.
 A status is always a word, an icon and a tint, never colour alone, and every accessible
 name comes from one catalogue (`web/src/words.ts`). konto adds a customer's reading size
-and the money sizes in `web/src/design/tokens.css`. Your brand is the one accent:
+and the money sizes in `web/src/design/konto.css`. Your brand is the one accent:
 
 ```css
 :root { --accent: light-dark(#c4161c, #ff8a82); }

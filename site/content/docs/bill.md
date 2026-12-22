@@ -22,7 +22,7 @@ then:
   never edits them;
 - derives VAT once per VAT group (category and rate) and rounds every amount once; for a
   charge that states an [end price](@/docs/charge-inbox.md#prices-that-include-vat), it takes
-  the VAT out instead of adding it;
+  the VAT out of each line instead of adding it, so the price holds to the cent;
 - subtracts payments received (Abschläge); a negative amount payable is a Guthaben;
 - refuses what it cannot bill: an unknown section, a charge whose service ends after it, an
   exempt charge without a reason, a fee that is not subject to VAT on an invoice.

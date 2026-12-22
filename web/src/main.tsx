@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { Portal } from "./Portal.tsx";
-import "./design/tokens.css";
+import "./design/konto.css";
 
 // Its own chunk: a customer never downloads the gallery.
 const Gallery = lazy(() => import("./Gallery.tsx"));

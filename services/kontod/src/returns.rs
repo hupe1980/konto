@@ -12,6 +12,7 @@ use time::Date;
 use crate::auth::{Caller, Ledger};
 use crate::emit::Fact;
 use crate::problem::Problem;
+use crate::profiles::outcome::{self, Direction, Movement};
 use crate::routes::{Body, db};
 use crate::state::{AppState, Command};
 use crate::store::LineRow;
@@ -41,7 +42,8 @@ pub(crate) async fn book(
         }
         return Err(refusal.into());
     }
-    let returned = Fact::by(caller, id.as_str()).own(
+    let fact = Fact::by(caller, id.as_str());
+    let mut events = vec![fact.own(
         state,
         &konto_events::payment::Returned {
             creditor: caller.creditor.to_string(),
@@ -51,8 +53,24 @@ pub(crate) async fn book(
             reason: code.to_owned(),
             on,
         },
-        crate::earmarks::audience(payment.contract.as_ref()),
-    )?;
+        crate::emit::to(&[crate::emit::OPERATOR]),
+    )?];
+    let owed_again = tenant.books.returned_shares(id);
+    events.extend(
+        Movement {
+            account: payment.account.as_str(),
+            payment: id.as_str(),
+            state: outcome::State::Returned,
+            direction: Some(Direction::In),
+            on,
+            amount: payment.amount,
+            contract: payment.contract.as_ref(),
+            rf_reference: None,
+            reason: Some(code),
+            shares: &owed_again,
+        }
+        .emit(state, &fact)?,
+    );
     state
         .commit(
             &caller.creditor,
@@ -66,7 +84,7 @@ pub(crate) async fn book(
             },
             |w| {
                 w.bank_line = line;
-                w.events = vec![returned];
+                w.events = events;
             },
         )
         .await?;

@@ -77,9 +77,16 @@ pub struct Buyer {
     /// Where electronic invoices go (an e-mail address).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electronic_address: Option<String>,
-    /// The Leitweg-ID of a public buyer.
+    /// The Leitweg-ID of a public buyer (BT-10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leitweg_id: Option<String>,
+    /// The PEPPOL participant the e-invoice is sent to, `<EAS scheme>:<id>` (BT-49).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peppol_id: Option<String>,
+    /// A business in the sense of VAT law: established in Germany, it receives an e-invoice,
+    /// never paper alone [UStG § 14 Abs. 2 Satz 2 Nr. 1].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub business: bool,
     /// The SEPA mandate reference, when the buyer pays by direct debit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mandate: Option<String>,
@@ -274,10 +281,25 @@ impl Buyer {
                 self.electronic_address.as_ref(),
             ),
             ("Die Leitweg-ID", self.leitweg_id.as_ref()),
+            ("Die PEPPOL-Teilnehmerkennung", self.peppol_id.as_ref()),
             ("Die Mandatsreferenz", self.mandate.as_ref()),
             ("Die IBAN des Empfängers", self.iban.as_ref()),
         ] {
             optional(what, value)?;
+        }
+        if let Some(id) = &self.peppol_id {
+            let well_formed = id.split_once(':').is_some_and(|(scheme, value)| {
+                scheme.len() == 4
+                    && scheme.bytes().all(|b| b.is_ascii_digit())
+                    && (1..=128).contains(&value.chars().count())
+                    && !value.chars().any(char::is_whitespace)
+            });
+            if !well_formed {
+                return Err(Refusal::new(
+                    RefusalKind::InvalidText,
+                    "Die PEPPOL-Teilnehmerkennung hat die Form <Schema>:<Kennung>, etwa 0088:4012345000009.",
+                ));
+            }
         }
         if self.mandate.is_some() && self.iban.is_none() {
             // A direct debit names the debited account (EN 16931 BT-91, XRechnung BR-DE-31).
@@ -300,6 +322,12 @@ impl Buyer {
             &self.iban,
         ] {
             encode_option(c, value.as_ref());
+        }
+        // Only when set, under their own name: a bill without them keeps its digest.
+        if self.peppol_id.is_some() || self.business {
+            c.text("e-invoice");
+            encode_option(c, self.peppol_id.as_ref());
+            c.tag(u8::from(self.business));
         }
     }
 }

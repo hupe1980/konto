@@ -50,6 +50,38 @@ async fn line(app: &Router, status: &str) -> Value {
     page["lines"][0].clone()
 }
 
+/// The bill document states each end price beside its net, taken apart line by line.
+async fn end_prices_in_the_document(app: &Router) {
+    let doc = ok(app, "GET", "/v1/bills/R-2027-000001/document", None).await;
+    let value = |money: &Value| money["value"].as_str().unwrap().to_owned();
+    let lines: Vec<_> = doc["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .map(|l| (value(&l["net"]), value(&l["gross"])))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("8.39".into(), "9.99".into()),
+            ("33.61".into(), "39.99".into())
+        ],
+        "{doc}"
+    );
+    let group = &doc["vat_groups"][0];
+    assert_eq!(
+        (
+            value(&group["base"]),
+            value(&group["tax"]),
+            value(&group["gross"])
+        ),
+        ("42.00".into(), "7.98".into(), "49.98".into())
+    );
+    assert!(doc.get("extensions").is_none(), "{doc}");
+    umbrella_check("bill@1", &doc);
+}
+
 /// A monthly price as the customer signed it, VAT included.
 fn end_price(id: &str, contract: &str, section: &str, amount: &str) -> Value {
     json!({
@@ -215,12 +247,7 @@ async fn a_top_up_pays_its_contract_only_on(url: &str) {
     assert_eq!(open["amount"], "39.99");
     assert_eq!(open["reserved"][0]["amount"], "15.01");
 
-    // The bill document says which lines state an end price.
-    let doc = ok(&app, "GET", "/v1/bills/R-2027-000001/document", None).await;
-    let lines = doc["extensions"]["de.konto.end-prices"]["lines"]
-        .as_array()
-        .unwrap();
-    assert_eq!(lines.len(), 2, "{doc}");
+    end_prices_in_the_document(&app).await;
 
     // The contract ends: its engine lets the rest go, once.
     let rest = as_(&app, TOKEN_TELCO, "POST", &release, None).await;
@@ -236,23 +263,30 @@ async fn a_top_up_pays_its_contract_only_on(url: &str) {
         (&json!("24.98"), &json!([]))
     );
 
-    // The engine heard of both, and of nothing else.
+    // The engine heard of both as outcomes, and of nothing else of the payment.
     let feed = as_(&app, TOKEN_TELCO, "GET", "/v1/feed", None).await;
-    let payments: Vec<(&str, &Value)> = feed["events"]
+    let kinds: Vec<&str> = feed["events"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|e| Some((e["type"].as_str()?, &e["data"]["contract"])))
-        .filter(|(kind, _)| kind.starts_with("de.konto.payment"))
+        .filter_map(|e| e["type"].as_str())
+        .filter(|kind| kind.starts_with("de.konto.payment"))
         .collect();
-    let contract = json!(MOBILE);
-    assert_eq!(
-        payments,
-        [
-            ("de.konto.payment.booked", &contract),
-            ("de.konto.payment.released", &contract)
-        ]
-    );
+    assert_eq!(kinds, ["de.konto.payment.outcome"; 2]);
+    let told = outcomes(&app, TOKEN_TELCO).await;
+    let seen: Vec<(&str, &str)> = told
+        .iter()
+        .map(|o| {
+            (
+                o["state"].as_str().unwrap(),
+                o["contract"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(seen, [("booked", MOBILE), ("released", MOBILE)]);
+    for outcome in &told {
+        umbrella_check("payment-outcome@1", outcome);
+    }
     let operator = ok(&app, "GET", "/v1/feed", None).await.to_string();
     assert!(operator.contains("de.konto.payment.released"));
 }
@@ -311,6 +345,13 @@ async fn what_is_kept_survives_a_restart() {
         (&open["amount"], &open["reserved"]),
         (&json!("-25.00"), &json!([]))
     );
+    // Rebuilding the books after each restart tells the engine nothing twice.
+    let told: Vec<Value> = outcomes(&app, TOKEN_TELCO)
+        .await
+        .into_iter()
+        .map(|o| o["state"].clone())
+        .collect();
+    assert_eq!(told, [json!("booked"), json!("released")]);
 }
 
 #[tokio::test]

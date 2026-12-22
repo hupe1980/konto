@@ -95,9 +95,10 @@ the price the customer signed as `gross_amount` instead of `net_amount`:
 "tax_category": "S", "tax_rate": "0.19"
 ```
 
-- The customer pays exactly 39,99 €. konto takes the VAT out of the sum of all end prices at
-  one rate [UStG § 10 Abs. 1 Satz 2], here 33,61 € and 6,38 €, and shows the end price beside
-  the net on screen, in the PDF and in the e-invoice's line note.
+- The customer pays exactly 39,99 €. konto takes the VAT out of each end price, rounded once
+  per line [UStG § 10 Abs. 1 Satz 2], here 33,61 € and 6,38 €, so the engine computes the
+  same net. It shows the end price beside the net on screen, in the PDF and in the
+  e-invoice's line note; `bill@1` states it as `gross` on the line and its VAT group.
 - A line has one of the two amounts. With `gross_amount`, a `unit_price` includes VAT too.
 - End prices and net prices may share a bill, a section and a rate.
 - A correction states its amount the way its line does.

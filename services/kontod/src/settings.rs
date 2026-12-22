@@ -202,7 +202,7 @@ pub(crate) async fn view(
     } else {
         json!({ "method": "transfer", "ended": ended(state, creditor, account).await? })
     };
-    let delivery = match channel {
+    let mut delivery = match channel {
         Channel::Email { consent } => json!({
             "channel": "email",
             "address": buyer.electronic_address,
@@ -210,7 +210,10 @@ pub(crate) async fn view(
             "consent_de": format_date_de(consent),
         }),
         Channel::Post => json!({ "channel": "post", "address": postal(&buyer) }),
+        Channel::Peppol => json!({ "channel": "peppol", "address": buyer.peppol_id }),
     };
+    // A business in Germany receives an e-invoice: no post, and no consent to ask for.
+    delivery["electronic_only"] = json!(buyer.business && buyer.address.country == "DE");
     let issued = state
         .store
         .mandates_issued(creditor, account.as_str())
@@ -526,10 +529,19 @@ pub(crate) async fn delivery(
     let _unchanged = unchanged(&state, &caller, &account, &headers).await?;
     let (mut buyer, _) = holder(&state, &caller, &account).await?;
     let now = state.now();
+    // A business in Germany receives an e-invoice, never paper alone, and needs no consent to
+    // it [UStG § 14 Abs. 2 Satz 2 Nr. 1, Abs. 1 Satz 5].
+    let business = buyer.business && buyer.address.country == "DE";
     let channel = match choice {
+        DeliveryChoice::Post if business => {
+            return Err(refused(
+                RefusalKind::EinvoiceRouteMissing,
+                "Als Unternehmen erhalten Sie Rechnungen elektronisch: bitte eine E-Mail-Adresse angeben.",
+            ));
+        }
         DeliveryChoice::Post => Channel::Post,
         DeliveryChoice::Email { address, consent } => {
-            if !consent {
+            if !consent && !business {
                 return Err(refused(
                     RefusalKind::ConsentMissing,
                     "Bitte zustimmen, Rechnungen per E-Mail zu erhalten.",
@@ -542,6 +554,28 @@ pub(crate) async fn delivery(
             }
         }
     };
+    // The engine whose statement leads the account learns of the change, in its transaction.
+    let reference = format!("{account}:delivery:{}", now.unix_timestamp());
+    let mut events = Vec::new();
+    if let Some((engine, stated)) = state
+        .store
+        .leading_statement(caller.creditor.as_str(), account.as_str())
+        .await
+        .map_err(|e| db(&e))?
+    {
+        let email = match channel {
+            Channel::Email { .. } => buyer.electronic_address.as_deref(),
+            _ => None,
+        };
+        let document = crate::profiles::holder::changed(&stated, email, now.date(), &reference)?;
+        events.push(Fact::by(&caller, &reference).role(
+            &state,
+            &crate::profiles::holder::HOLDER_CHANGED,
+            &document,
+            (account.as_str(), Some(account.as_str())),
+            vec![crate::emit::engine(&engine)],
+        )?);
+    }
     let body = serde_json::to_string(&buyer).map_err(|_| Problem::Internal)?;
     let channel = serde_json::to_string(&channel).map_err(|_| Problem::Internal)?;
     state
@@ -551,6 +585,7 @@ pub(crate) async fn delivery(
             account.as_str(),
             (&body, &channel),
             (&caller.actor, now.unix_timestamp()),
+            &events,
         )
         .await
         .map_err(|e| db(&e))?;

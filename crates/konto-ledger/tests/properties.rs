@@ -8,7 +8,7 @@ use konto_core::{
     AccountId, ChargeId, ContractRef, CreditorId, Decimal, Digest, PaymentId, Period, ReviewId,
     ReviewKey, SectionKey, day,
 };
-use konto_ledger::{Books, Payee, Purpose, Target, allocate, bill_items};
+use konto_ledger::{Books, Payee, Purpose, SetOff, Target, allocate, bill_items};
 use proptest::prelude::*;
 use time::Date;
 
@@ -177,6 +177,10 @@ proptest! {
         let account = AccountId::new("VK-1").unwrap();
         let bill = bill(&lines, 1);
         let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
+        // Every credit may settle every debit, so the account nets to one figure.
+        for k in ["strom", "glasfaser", "wasser"] {
+            books.set_off(&ContractRef::new(format!("vertrag/{k}")).unwrap(), SetOff::Any);
+        }
         books.post_bill(&bill).unwrap();
         if paid > 0 {
             let pay = PaymentReceived { id: PaymentId::new("p").unwrap(), account: account.clone(), creditor: CreditorId::new("sw").unwrap(), date: date(40), description: "x".into(), amount: Decimal::new(paid, 2), tax: None, contract: None };
@@ -266,4 +270,46 @@ fn a_thousand_charges_and_a_hundred_payments_are_fast() {
     }
     let elapsed = start.elapsed();
     assert!(elapsed.as_millis() < 200, "{elapsed:?}");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1_000))]
+
+    #[test]
+    fn parts_per_charge_are_exact_and_a_return_names_what_its_payment_took(
+        lines in lines(), first in 1i64..80_000, second in 1i64..80_000,
+    ) {
+        let account = AccountId::new("VK-1").unwrap();
+        let bill = bill(&lines, 1);
+        for item in bill_items(&bill).unwrap() {
+            prop_assert_eq!(item.charges.iter().map(|(_, v)| *v).sum::<Decimal>(), item.gross.abs());
+            prop_assert!(item.charges.iter().all(|(_, v)| *v > Decimal::ZERO));
+        }
+        let mut books = Books::new(&CreditorId::new("sw").unwrap(), 2027..=2027).unwrap();
+        books.post_bill(&bill).unwrap();
+        let key = ReviewKey::from_bytes([7; 32]);
+        let pay = |books: &mut Books, id: &str, cents: i64, day: i32| {
+            let id = PaymentId::new(id).unwrap();
+            let p = PaymentReceived { id: id.clone(), account: account.clone(), creditor: CreditorId::new("sw").unwrap(), date: date(day), description: "x".into(), amount: Decimal::new(cents, 2), tax: None, contract: None };
+            books.receive(&p).unwrap();
+            let review = ReviewId::new(format!("a-{id}")).unwrap();
+            if let Ok((r, _)) = books.review_allocation(&key, review, "clerk:a", &account, &id, &Purpose::None, date(day)) {
+                books.confirm_allocation(&key, &r, "clerk:a", &account, &id, &Purpose::None, date(day), false).unwrap();
+            }
+            id
+        };
+        let settled = |books: &Books, id: &PaymentId| {
+            let p = books.payment(id).unwrap().unwrap();
+            p.amount - p.open
+        };
+        let a = pay(&mut books, "a", first, 40);
+        let taken = books.payment_shares(&a);
+        prop_assert_eq!(taken.iter().map(|s| s.amount).sum::<Decimal>(), settled(&books, &a));
+        books.return_payment(&a, ("FRAD", None), date(45)).unwrap();
+        prop_assert_eq!(books.returned_shares(&a), taken);
+        prop_assert!(books.payment_shares(&a).is_empty());
+        let b = pay(&mut books, "b", second, 50);
+        prop_assert_eq!(books.payment_shares(&b).iter().map(|s| s.amount).sum::<Decimal>(), settled(&books, &b));
+        books.audit().unwrap();
+    }
 }

@@ -796,6 +796,11 @@ function Recipient({ creditor, account }: { creditor: string; account: string })
                   Rechnungen per E-Mail an{" "}
                   <span className="break-all">{holder.buyer.electronic_address}</span>
                 </>
+              ) : holder.delivery === "peppol" ? (
+                <>
+                  E-Rechnungen über PEPPOL an{" "}
+                  <span className="break-all">{holder.buyer.peppol_id}</span>
+                </>
               ) : (
                 "Rechnungen per Post"
               )}

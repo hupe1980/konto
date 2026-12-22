@@ -14,6 +14,46 @@ use super::common::{client_reference, id, owned};
 /// The profile name.
 pub const ACCOUNT_HOLDER: &str = "account-holder@1";
 
+/// A holder changed how bills reach them in konto's portal: the engine's `account-holder@1`
+/// as it stated it, with konto as producer and only the delivery and e-mail address changed.
+/// For the engine whose statement leads the account only.
+pub const HOLDER_CHANGED: konto_events::EventType = konto_events::EventType {
+    name: "de.konto.holder.changed",
+    dataschema: "urn:open-utility-stack:account-holder:1",
+    classification: konto_events::PERSONAL,
+    summary: "A holder changed in konto's portal how bills reach them.",
+};
+
+/// The engine's `stated` document with konto's change: `email` to `address`, or `post`, from
+/// `on`, under konto's `reference`.
+///
+/// # Errors
+///
+/// [`Problem::Internal`] when the stored document is not JSON.
+pub(crate) fn changed(
+    stated: &str,
+    email: Option<&str>,
+    on: Date,
+    reference: &str,
+) -> Result<Value, crate::problem::Problem> {
+    let mut doc: Value =
+        serde_json::from_str(stated).map_err(|_| crate::problem::Problem::Internal)?;
+    doc["producer"] = "konto".into();
+    doc["client_reference"] = reference.into();
+    doc["valid_from"] = day::format(on).into();
+    match email {
+        Some(address) => {
+            doc["delivery"] = serde_json::json!({ "channel": "email" });
+            if !doc["contact"].is_object() {
+                doc["contact"] = serde_json::json!({});
+            }
+            doc["contact"]["email"] = address.into();
+        }
+        None => doc["delivery"] = serde_json::json!({ "channel": "post" }),
+    }
+    Ok(doc)
+}
+
 /// The most contracts one statement names.
 const MAX_CONTRACTS: usize = 100;
 
@@ -201,7 +241,7 @@ fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    let (name, vat_id, attention) = match &doc.party {
+    let (name, vat_id, attention, business) = match &doc.party {
         Party::Individual {
             title,
             given_name,
@@ -212,13 +252,19 @@ fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
                 words(&[title.as_ref(), given_name.as_ref(), Some(family_name)]),
                 None,
                 None,
+                false,
             )
         }
         Party::Organization {
             name,
             vat_id,
             attention,
-        } => (name.trim().to_owned(), vat_id.clone(), attention.as_ref()),
+        } => (
+            name.trim().to_owned(),
+            vat_id.clone(),
+            attention.as_ref(),
+            true,
+        ),
     };
     let to = doc.billing_address.as_ref().unwrap_or(&doc.postal_address);
     id("Die Straße", &to.street, 100)?;
@@ -226,16 +272,27 @@ fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
     lines.extend(to.addition.clone());
     lines.extend(attention.map(|a| format!("z. Hd. {a}")));
     let email = doc.contact.email.as_deref();
+    // A business in Germany receives an e-invoice, never paper alone [UStG § 14 Abs. 2 Satz 2
+    // Nr. 1]: asked for post, it gets it by e-mail, which needs no consent [UStG § 14 Abs. 1
+    // Satz 5].
+    let domestic_business = business && to.country == "DE";
     let electronic_address = match doc.delivery.channel {
         Channel::Email => Some(email.ok_or_else(|| {
             invalid("Für Rechnungen per E-Mail fehlt die E-Mail-Adresse (contact.email).")
         })?),
         Channel::Portal => email,
+        Channel::Post if domestic_business => Some(email.ok_or_else(|| {
+            Refusal::new(
+                RefusalKind::EinvoiceRouteMissing,
+                "Ein Unternehmen erhält eine E-Rechnung, nicht nur Papier: es fehlt die E-Mail-Adresse (contact.email) oder die Zustellung über PEPPOL.",
+            )
+        })?),
         Channel::Post | Channel::Peppol => None,
     };
-    let leitweg_id = match (doc.delivery.channel, doc.delivery.peppol_id.as_deref()) {
+    let peppol_id = match (doc.delivery.channel, doc.delivery.peppol_id.as_deref()) {
         (Channel::Peppol, Some(participant)) => {
-            participant.strip_prefix(LEITWEG).map(str::to_owned)
+            konto_render::peppol(participant)?;
+            Some(participant.to_owned())
         }
         (Channel::Peppol, None) => {
             return Err(invalid(
@@ -249,6 +306,10 @@ fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
         }
         (_, None) => None,
     };
+    let leitweg_id = peppol_id
+        .as_deref()
+        .and_then(|p| p.strip_prefix(LEITWEG))
+        .map(str::to_owned);
     let buyer = Buyer {
         name,
         address: Address {
@@ -260,6 +321,8 @@ fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
         vat_id,
         electronic_address: electronic_address.map(crate::settings::email).transpose()?,
         leitweg_id,
+        peppol_id,
+        business,
         mandate: None,
         iban: None,
     };

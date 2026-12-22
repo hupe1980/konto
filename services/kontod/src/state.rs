@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use konto_bill::{Bill, PaymentReceived};
 use konto_core::{
-    AccountId, CreditorId, Digest, PaymentId, Refusal, RefusalKind, Review, ReviewKey, day,
+    AccountId, ContractRef, CreditorId, Digest, PaymentId, Refusal, RefusalKind, Review, ReviewKey,
+    day,
 };
-use konto_ledger::{Books, Purpose, Receivable};
+use konto_ledger::{Books, Purpose, Receivable, SetOff};
 use serde::{Deserialize, Serialize};
 use time::Date;
 use tokio::sync::Mutex;
@@ -45,6 +46,13 @@ pub enum Command {
         /// The day of the release.
         #[serde(with = "day")]
         on: Date,
+    },
+    /// Which debits a contract's credits may settle, as its engine's terms state it.
+    SetOff {
+        /// The contract.
+        contract: ContractRef,
+        /// The rule.
+        rule: SetOff,
     },
     /// A payment taken back: by the bank's reason code, or `NARR` with a clerk's words.
     PaymentReturn {
@@ -159,6 +167,7 @@ impl Command {
             Self::Receivable { .. } => "receivable",
             Self::Receive { .. } => "receive",
             Self::Release { .. } => "release",
+            Self::SetOff { .. } => "set_off",
             Self::PaymentReturn { .. } => "payment_return",
             Self::Allocate { .. } => "allocate",
             Self::Payout { .. } => "payout",
@@ -175,6 +184,10 @@ impl Command {
             Self::Receivable { receivable } => books.post_receivable(receivable).map(|_| ()),
             Self::Receive { payment } => books.receive(payment).map(|_| ()),
             Self::Release { payment, .. } => books.release(payment).map(|_| ()),
+            Self::SetOff { contract, rule } => {
+                books.set_off(contract, *rule);
+                Ok(())
+            }
             Self::PaymentReturn {
                 payment,
                 code,

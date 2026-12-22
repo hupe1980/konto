@@ -556,16 +556,18 @@ pub(crate) async fn confirm(
         review: review.clone(),
     };
     let answer = run_json(&run, &rows);
-    let confirmed = Fact::by(&caller, &run.id).own(
+    let confirmed = confirmed(&state, &caller, &run, body.collection)?;
+    let mut events = crate::profiles::outcome::set_offs(
         &state,
-        &konto_events::debit::Confirmed {
-            creditor: caller.creditor.to_string(),
-            run: run.id.clone(),
-            count: u32::try_from(run.count).unwrap_or(u32::MAX),
-            collection: body.collection,
-        },
-        to(&[OPERATOR]),
+        &Fact::by(&caller, &run.id),
+        &tenant.books,
+        (
+            "debit",
+            booked.iter().map(|d| (d.account.as_str(), d.id.as_str())),
+        ),
+        body.collection,
     )?;
+    events.insert(0, confirmed);
     let kept = crate::idempotency::used(&review, &caller.actor, "collect", answer.to_string());
     state
         .commit(
@@ -576,11 +578,30 @@ pub(crate) async fn confirm(
             |w| {
                 w.review = Some(kept);
                 w.debit_run = Some((run, rows));
-                w.events = vec![confirmed];
+                w.events = events;
             },
         )
         .await?;
     Ok(Json(answer).into_response())
+}
+
+/// A confirmed run, for the operator: its id, size and collection day, never an amount.
+fn confirmed(
+    state: &AppState,
+    caller: &Caller,
+    run: &DebitRunRow,
+    collection: Date,
+) -> Result<konto_service::outbox::Outgoing, Problem> {
+    Fact::by(caller, &run.id).own(
+        state,
+        &konto_events::debit::Confirmed {
+            creditor: caller.creditor.to_string(),
+            run: run.id.clone(),
+            count: u32::try_from(run.count).unwrap_or(u32::MAX),
+            collection,
+        },
+        to(&[OPERATOR]),
+    )
 }
 
 fn cleared_items(debit: &DebitRow) -> Result<Vec<Cleared>, Problem> {

@@ -280,8 +280,7 @@ impl Charge {
         self.corrects.is_some()
     }
 
-    /// Its net on its own, to the cent. On a bill the VAT comes out of the sum of the end
-    /// prices of its rate, so an end-priced line's net there can be a cent off.
+    /// Its net, to the cent: an end price ÷ (1 + rate), rounded once, as its bill line has it.
     ///
     /// # Errors
     ///

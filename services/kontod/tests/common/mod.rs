@@ -725,6 +725,17 @@ pub async fn paper_mandate(app: &Router) {
 
 /// `holder` of `contracts` as the engine that signed them states it: `account-holder@1`, bills
 /// by e-mail when the buyer has an address for them. The street is the first address line.
+/// A buyer with a VAT ID as an organization, anyone else as a person.
+fn party(buyer: &Value) -> Value {
+    let name = buyer["name"].as_str().unwrap();
+    if let Some(vat_id) = buyer.get("vat_id") {
+        json!({ "kind": "organization", "name": name, "vat_id": vat_id })
+    } else {
+        let (given, family) = name.rsplit_once(' ').unwrap_or(("", name));
+        json!({ "kind": "individual", "given_name": given, "family_name": family })
+    }
+}
+
 pub fn stated(holder: &str, contracts: &[&str], buyer: &Value, valid_from: &str) -> Value {
     let (producer, id) = holder.split_once(":holder/").unwrap();
     let address = &buyer["address"];
@@ -733,7 +744,7 @@ pub fn stated(holder: &str, contracts: &[&str], buyer: &Value, valid_from: &str)
         "client_reference": format!("holder-{id}-{valid_from}"),
         "producer": producer,
         "holder": holder,
-        "party": { "kind": "organization", "name": buyer["name"] },
+        "party": party(buyer),
         "contracts": contracts,
         "postal_address": {
             "street": address["lines"][0],
@@ -745,9 +756,6 @@ pub fn stated(holder: &str, contracts: &[&str], buyer: &Value, valid_from: &str)
         "language": "de",
         "valid_from": valid_from,
     });
-    if let Some(vat_id) = buyer.get("vat_id") {
-        doc["party"]["vat_id"] = vat_id.clone();
-    }
     if let Some(email) = buyer.get("electronic_address") {
         doc["contact"] = json!({ "email": email });
         doc["delivery"] = json!({ "channel": "email" });
@@ -883,4 +891,61 @@ async fn allocate_transfer(app: &Router) {
         Some(&body),
     )
     .await;
+}
+
+/// Run the umbrella's `check.py` on `doc` as `profile`, when its checkout and `uv` exist;
+/// silent otherwise.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the umbrella's checker is a program"
+)]
+pub fn umbrella_check(profile: &str, doc: &Value) {
+    use std::process::Command;
+    let umbrella =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../open-utility-stack");
+    let has_uv = Command::new("uv")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !umbrella.join("contracts/check.py").is_file() || !has_uv {
+        return;
+    }
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), doc.to_string()).unwrap();
+    let out = Command::new("uv")
+        .args(["run", "--quiet", "contracts/check.py", profile])
+        .arg(file.path())
+        .current_dir(&umbrella)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The payment outcomes in the feed the token reads.
+pub async fn outcomes(app: &Router, token: &str) -> Vec<Value> {
+    let filter = r#"[{"exact":{"dataschema":"urn:open-utility-stack:payment-outcome:1"}}]"#;
+    let path = format!("/v1/feed?filter={}", urlencode(filter));
+    let feed = as_(app, token, "GET", &path, None).await;
+    feed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["data"].clone())
+        .collect()
+}
+
+pub fn urlencode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }

@@ -199,6 +199,21 @@ describe("the Arbeitsplatz", () => {
     expect(calls.find((c) => c.path.endsWith("/holder"))?.search).toBe("?creditor=sw");
     cleanup();
 
+    // A business over PEPPOL.
+    kontod({
+      ...desk,
+      [at]: {
+        buyer: { ...buyer, peppol_id: "0088:4012345000009" },
+        delivery: "peppol",
+        stated_by: null,
+        next: null,
+      },
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    card = await screen.findByRole("region", { name: "Rechnungsempfänger" });
+    expect(within(card).getByText("0088:4012345000009")).toBeTruthy();
+    cleanup();
+
     // A clerk entered it: by post, and nobody else to ask.
     kontod({ ...desk, [at]: { buyer, delivery: "post", stated_by: null, next: null } });
     render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);

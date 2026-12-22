@@ -126,8 +126,9 @@ curl -s -X PUT -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/
 - **It pays that contract only.** It settles nothing else, on a bill, in an allocation or in a
   debit run, and what is left is not paid out. The account screen shows it apart from what is
   open, as „Für einzelne Verträge bezahlt“.
-- **The engine is told** with `de.konto.payment.booked`, and reads the payment at
-  `GET /v1/payments/{id}`: `amount`, `open` and `reserved`. Another engine gets `404`.
+- **The engine is told** with a `payment-outcome@1` (`booked`: contract, RF reference,
+  amount), and reads the payment at `GET /v1/payments/{id}`: `amount`, `open` and
+  `reserved`. Another engine gets `404`. See [what an engine learns](@/docs/subscribe.md#what-an-engine-learns-about-money).
 - **Release the rest** when the contract ends: `POST /v1/payments/{id}/release`, by the engine
   or by a clerk at the Desk. The rest then settles anything open or is paid out as credit.
 - **A reference is never moved** to another contract (`422 duplicate_id`), because customers
@@ -197,8 +198,9 @@ CUST [EPC135-18 v6.0]. konto books it back in one step:
 - **What it settled is owed again,** each item with its contract and its due day.
   Money kept for a contract is gone; a credit it paid out is owed again.
 - **The Verlauf says so:** „Zahlung bank-… zurückgebucht: Betrugsverdacht (FRAD)“.
-- **The engine is told** with `de.konto.payment.returned` (payment, account, contract,
-  reason, day), and `GET /v1/payments/{id}` shows `returned`.
+- **The engine is told** with a `payment-outcome@1` (`returned`: the charges owed again,
+  the reason code, the day), and `GET /v1/payments/{id}` shows `returned`. A clerk's return
+  carries `NARR`, „Grund im Text angegeben“.
 
 A return matches by its end-to-end id, reason and amount. A recurring amount from the same
 IBAN names no single transfer, so such a line waits; the [Desk](@/docs/desk.md) offers the

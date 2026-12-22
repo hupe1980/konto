@@ -409,7 +409,7 @@ describe("payment and delivery", () => {
   const settings: SettingsData = {
     holder: "Erika Muster",
     payment: { method: "transfer", ended: null },
-    delivery: { channel: "post", address: "Musterweg 1" },
+    delivery: { channel: "post", address: "Musterweg 1", electronic_only: false },
     direct_debit_offered: true,
     mandate_text: "Mandat",
   };
@@ -458,10 +458,28 @@ describe("payment and delivery", () => {
     expect(container.querySelector("details")?.open).toBe(true);
   });
 
+  it("offers a business no paper and asks it for no consent", async () => {
+    kontod({
+      "/v1/accounts/VK-1/settings": {
+        ...settings,
+        delivery: { channel: "peppol", address: "0088:4012345000009", electronic_only: true },
+      },
+    });
+    render(<Settings creditor="sw" account="VK-1" />);
+    expect(await screen.findByText("0088:4012345000009")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Wieder per Post" })).toBeNull();
+    expect(screen.queryByLabelText("Ich möchte meine Rechnungen per E-Mail erhalten.")).toBeNull();
+  });
+
   it("sends back the tag it read and, when someone changed it since, shows the new state", async () => {
     const email = {
       ...settings,
-      delivery: { channel: "email", address: "erika@example.org", consent_de: "02.11.2026" },
+      delivery: {
+        channel: "email",
+        address: "erika@example.org",
+        consent_de: "02.11.2026",
+        electronic_only: false,
+      },
     };
     const sent: (string | null)[] = [];
     let reads = 0;

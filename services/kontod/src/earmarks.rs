@@ -14,6 +14,7 @@ use konto_core::{
     reason_label,
 };
 use konto_ledger::BookedPayment;
+use konto_service::outbox::Outgoing;
 use sepa::RfReference;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,16 +23,34 @@ use crate::auth::{Caller, Earmarker};
 use crate::config::Role;
 use crate::emit::{self, Fact, OPERATOR};
 use crate::problem::Problem;
+use crate::profiles::outcome::{self, Direction, Movement};
 use crate::routes::{Body, db};
 use crate::state::{AppState, Command};
 use crate::store::ReferenceRow;
 
-/// Who hears of a payment: the operator, and the engine whose contract it was made for.
-pub(crate) fn audience(contract: Option<&ContractRef>) -> Vec<String> {
-    let engine = contract
-        .and_then(|c| crate::profiles::contract_owner(c.as_str()))
-        .map(emit::engine);
-    std::iter::once(OPERATOR.to_owned()).chain(engine).collect()
+/// The `booked` outcome of a payment made for a contract, for that contract's engine.
+pub(crate) fn booked(
+    state: &AppState,
+    fact: &Fact<'_>,
+    payment: &konto_bill::PaymentReceived,
+    rf_reference: Option<&str>,
+) -> Result<Vec<Outgoing>, Problem> {
+    let Some(contract) = &payment.contract else {
+        return Ok(Vec::new());
+    };
+    Movement {
+        account: payment.account.as_str(),
+        payment: payment.id.as_str(),
+        state: outcome::State::Booked,
+        direction: Some(Direction::In),
+        on: payment.date,
+        amount: payment.amount,
+        contract: Some(contract),
+        rf_reference,
+        reason: None,
+        shares: &[],
+    }
+    .emit(state, fact)
 }
 
 /// Refuse a contract another engine owns; a clerk acts for every engine.
@@ -207,20 +226,38 @@ pub(crate) async fn release(
     let released = tenant.books.release(&id)?;
     if released {
         let on = state.today();
-        let event = Fact::by(&caller, id.as_str()).own(
-            &state,
-            &konto_events::payment::Released {
-                creditor: caller.creditor.to_string(),
-                account: payment.account.to_string(),
-                payment: id.to_string(),
-                contract: contract
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .unwrap_or_default(),
+        let fact = Fact::by(&caller, id.as_str());
+        let mut events = vec![
+            fact.own(
+                &state,
+                &konto_events::payment::Released {
+                    creditor: caller.creditor.to_string(),
+                    account: payment.account.to_string(),
+                    payment: id.to_string(),
+                    contract: contract
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default(),
+                    on,
+                },
+                emit::to(&[OPERATOR]),
+            )?,
+        ];
+        events.extend(
+            Movement {
+                account: payment.account.as_str(),
+                payment: id.as_str(),
+                state: outcome::State::Released,
+                direction: Some(Direction::In),
                 on,
-            },
-            audience(contract.as_ref()),
-        )?;
+                amount: payment.amount,
+                contract: contract.as_ref(),
+                rf_reference: None,
+                reason: None,
+                shares: &[],
+            }
+            .emit(&state, &fact)?,
+        );
         state
             .commit(
                 &caller.creditor,
@@ -230,7 +267,7 @@ pub(crate) async fn release(
                     payment: id.clone(),
                     on,
                 },
-                |w| w.events = vec![event],
+                |w| w.events = events,
             )
             .await?;
     }

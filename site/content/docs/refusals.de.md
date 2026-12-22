@@ -76,6 +76,7 @@ gleich mit dem Code.
 | `foreign_origin` | 403 | Ein Aufruf mit der Sitzung eines Kunden von einer Seite eines anderen Ursprungs. | Die Aktion auf der Seite des Kundenkontos ausführen. |
 | `reauth_required` | 403 | Eine Änderung, die eine Anmeldung innerhalb der letzten 15 Minuten braucht, aus einer älteren Sitzung. | Zur Sicherheit erneut anmelden und die Änderung dann bestätigen. |
 | `consent_missing` | 422 | Eine Zustimmung, die die Änderung braucht, zum Mandatstext oder zu Rechnungen per E-Mail, wurde nicht erteilt. | Die Zustimmung erteilen, um fortzufahren. |
+| `einvoice_route_missing` | 422 | Ein Unternehmen im Inland erhielte Rechnungen nur auf Papier: ohne PEPPOL-Teilnehmerkennung und ohne E-Mail-Adresse für die E-Rechnung [UStG § 14 Abs. 2 Satz 2 Nr. 1]. | Eine E-Mail-Adresse oder PEPPOL-Teilnehmerkennung für die E-Rechnung angeben. |
 | `direct_debit_unavailable` | 422 | Die Lastschrift braucht die Gläubiger-ID des Gläubigers, die nicht konfiguriert ist. | Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens. |
 | `creditor_required` | 422 | Eine Sitzung mit Konten bei mehreren Gläubigern nennt auf einer Konto- oder Rechnungsroute keinen. | Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie. |
 | `correction_unknown` | 422 | Eine Korrektur nennt eine Position, die konto für dieses Konto nie erhalten hat, oder eine Korrektur statt der ursprünglichen Position. | Die Korrektur muss die ursprüngliche, gelieferte Position desselben Vertragskontos nennen. |

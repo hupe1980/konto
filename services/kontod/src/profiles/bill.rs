@@ -1,8 +1,8 @@
 //! `bill@1`: a sealed bill as the umbrella reads it, and its digest.
 //!
-//! Every amount is konto's own: a line's net rounded once, the VAT groups, the totals. The
-//! half-open billing period becomes inclusive dates with the zone the charges were rated
-//! in; a percentage rate becomes a fraction (`19` → `"0.19"`).
+//! Every amount is konto's own: a line's net rounded once, an end price as `gross` beside
+//! it, the VAT groups, the totals. The half-open billing period becomes inclusive dates with
+//! the zone the charges were rated in; a percentage rate becomes a fraction (`19` → `"0.19"`).
 
 use std::collections::BTreeMap;
 
@@ -130,42 +130,7 @@ pub fn document(bill: &Bill, context: &Context) -> Result<Value, Refusal> {
             "payable": money2(cur, c.payable),
         }),
     );
-    let end_prices = end_prices(bill);
-    if !end_prices.is_empty() {
-        doc.insert(
-            "extensions".into(),
-            json!({ END_PRICES: { "lines": end_prices } }),
-        );
-    }
     Ok(Value::Object(doc))
-}
-
-/// The extension that names the end prices of a bill: the document's own lines are net.
-const END_PRICES: &str = "de.konto.end-prices";
-
-/// What the customer pays for each end-priced line, VAT included. The VAT of its rate is taken
-/// out of the sum of these, which a reader needs to recompute the group's tax.
-fn end_prices(bill: &Bill) -> Vec<Value> {
-    let r = &bill.request;
-    let cur = r.currency.as_str();
-    let mut out = Vec::new();
-    for section in &bill.computed.sections {
-        let producer = r
-            .sections
-            .iter()
-            .find(|s| s.key == section.key)
-            .map_or("", |s| s.producer.as_str());
-        for line in &section.lines {
-            if let Some(gross) = line.gross {
-                out.push(json!({
-                    "section": section.key.as_str(),
-                    "charge": super::own_reference(producer, line.charge.as_str()),
-                    "gross": money2(cur, gross),
-                }));
-            }
-        }
-    }
-    out
 }
 
 /// The sections in bill order, each line in section order.
@@ -199,6 +164,9 @@ fn sections(bill: &Bill, context: &Context) -> Result<Vec<Value>, Refusal> {
             l.insert("charge".into(), json!(own(&charge.id)));
             l.insert("description".into(), json!(charge.description));
             l.insert("net".into(), money2(cur, line.net));
+            if let Some(gross) = line.gross {
+                l.insert("gross".into(), money2(cur, gross));
+            }
             l.insert("tax_category".into(), json!(category));
             if let Some(rate) = rate {
                 l.insert("tax_rate".into(), json!(rate));
@@ -213,13 +181,11 @@ fn sections(bill: &Bill, context: &Context) -> Result<Vec<Value>, Refusal> {
                     "quantity".into(),
                     json!({ "value": quantity.to_string(), "unit": unit }),
                 );
-                // The document's unit price is net; an end price is stated in the extension.
-                if !charge.tax_included {
-                    l.insert(
-                        "unit_price".into(),
-                        json!({ "currency": cur, "value": unit_price.to_string(), "scale": unit_price.scale() }),
-                    );
-                }
+                // Of an end price, the unit price includes VAT: quantity × it gives `gross`.
+                l.insert(
+                    "unit_price".into(),
+                    json!({ "currency": cur, "value": unit_price.to_string(), "scale": unit_price.scale() }),
+                );
             }
             if let Some(corrects) = &charge.corrects {
                 l.insert("corrects".into(), json!(own(corrects)));
@@ -279,6 +245,9 @@ fn vat_groups(bill: &Bill) -> Vec<Value> {
             }
             v.insert("base".into(), money2(cur, g.base));
             v.insert("tax".into(), money2(cur, g.tax));
+            if let Some(gross) = g.gross {
+                v.insert("gross".into(), money2(cur, gross));
+            }
             if let Some(exemption) = exemption(bill, &g.category) {
                 v.insert("exemption".into(), exemption);
             }
@@ -325,18 +294,4 @@ fn exemption(bill: &Bill, category: &str) -> Option<Value> {
             }
             _ => None,
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::{Map, json};
-
-    use super::END_PRICES;
-    use crate::profiles::common;
-
-    #[test]
-    fn the_extension_has_a_namespace_the_profiles_allow() {
-        let doc = Map::from_iter([(END_PRICES.to_owned(), json!({}))]);
-        common::extensions(Some(&doc)).unwrap();
-    }
 }

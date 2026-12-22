@@ -27,11 +27,12 @@ build your own service on the crates.
   follows a measured quantity to its quarter hours. „Was hat sich geändert?“ explains every
   change in euros.
 - **Legal documents.** XRechnung 3.0 and EN 16931 in CII or UBL, validated before they are
-  written, and one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD. Feed-in is billed as a
-  Gutschrift.
+  written, and one PDF that is PDF/A-3b, PDF/UA-1 and ZUGFeRD. A business gets its e-invoice
+  by e-mail or PEPPOL, never paper alone. Feed-in is billed as a Gutschrift.
 - **Exact money.** Decimals, never floats: a consumer price of 39,99 € is billed as 39,99 €.
-  Payments are allocated by § 366 BGB, and a prepaid top-up pays its own contract only. Every
-  booking is reviewed, then confirmed; payouts go to an account a second person verified.
+  Payments are allocated by § 366 BGB, a prepaid top-up pays its own contract only, and a
+  credit settles only what its contract's terms allow. Every booking is reviewed, then
+  confirmed; payouts go to an account a second person verified.
 - **The bank side.** SEPA direct debit (pain.008), statements (camt.053, camt.054) matched to
   accounts, returned debits and transfers and rejections (pain.002) with their reason, and
   invoices other systems sealed collected on the same account.
@@ -40,8 +41,9 @@ build your own service on the crates.
 - **A Kundenportal and a Desk.** Customers sign in with a passkey or your own login,
   recompute bills, grant a mandate and share the account; clerks find an account and work
   through what waits for a person. WCAG 2.2 AA.
-- **Open at every edge.** Signed CloudEvents in and out, an OpenAPI contract, an
-  `Idempotency-Key` on every write, and one Cedar policy that decides who may do what.
+- **Open at every edge.** Signed CloudEvents in and out, each engine told per charge what
+  became of its money, an OpenAPI contract, an `Idempotency-Key` on every write, and one
+  Cedar policy that decides who may do what.
 
 ## Try it
 

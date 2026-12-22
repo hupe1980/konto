@@ -16,7 +16,8 @@ hands open claims to collections.
 
 A sealed bill is booked once. It becomes one open item per contract on the bill: the
 contract's end prices, its net amounts and their share of each VAT group, split by largest
-remainder so the items add up to the bill's gross exactly.
+remainder so the items add up to the bill's gross exactly. Each item knows its charges'
+parts, so what a payment, a set-off or a payout settles is named per charge.
 The bill's prepaid Abschläge are cleared against
 it in the same booking.
 

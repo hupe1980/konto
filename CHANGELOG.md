@@ -3,6 +3,50 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.20.0
+
+Each engine learns what became of its money, per charge; a credit settles only what its terms
+allow; a business is never sent paper alone.
+
+**Breaking**
+
+- Engines no longer receive `de.konto.payment.booked`, `.released` or `.returned`; those go to
+  the operator only. An engine reads `de.konto.payment.outcome` (`payment-outcome@1`).
+- A credit settles the debits of its own contract only, unless `collection-terms@1` says
+  `set_off: "any"`; `"none"` settles nothing. A payout pays what is left after that, not the
+  account's net balance. A changed rule makes a reviewed payout run stale.
+- `konto-ledger`: `Standing` has `credit` beside `owed`, which is no longer negative;
+  `Standing::balance` gives the one figure. `ItemDraft` has `charges`, `Item` has
+  `set_off`.
+- `konto-bill`: `Buyer` has `peppol_id` and `business`. An end price's net is taken out per
+  line, rounded once, so an engine computes the same net.
+- `konto-core`: `RefusalKind::EinvoiceRouteMissing`; `ALL` has 90 kinds. `NARR` reads
+  „Grund im Text angegeben“.
+- `konto-events`: `Channel::Peppol`.
+- `bill@1`: end prices are `gross` on the line and its VAT group; the
+  `de.konto.end-prices` extension is gone.
+- `GET /v1/accounts/{account}/settings`: `delivery` has `electronic_only` and may be
+  `peppol`.
+- An organization in Germany stated by post without `contact.email` or a PEPPOL participant
+  is refused `422 einvoice_route_missing`, as is its switch to post or a failed delivery
+  requeued to paper.
+- The design tokens file is `konto.css`; the stack design is at `0701943357d9`.
+- The database schema is new; recreate the database.
+
+**Added**
+
+- `payment-outcome@1` to each engine for its own contracts and charges: `booked`,
+  `released` and `returned` with the contract, `set_off` and `paid_out` with the parts of
+  its charges they settled.
+- `konto-ledger`: `Share`; `Books::payment_shares`, `returned_shares`, `payout_shares` and
+  `set_off_shares` name the charges a movement settled, from the journal alone;
+  `SetOff` and `Books::set_off`.
+- The PEPPOL channel: `account-holder@1` with `peppol` delivers XRechnung in UBL to the
+  participant, whose EAS scheme is checked; `konto_render::peppol`.
+- A delivery changed in the portal goes back to the engine whose statement leads the
+  account, as its `account-holder@1` with `producer` `konto` (`de.konto.holder.changed`).
+- The account screen shows a credit paid out beside what is open (`payout`).
+
 ## 0.19.0
 
 A payment can be taken back: by the bank, or by a clerk who booked it to the wrong account.

@@ -73,8 +73,8 @@ es die Rechnung zusammengesetzt hat, über das Crate `en16931`, und prüft sie v
 Schreiben gegen jede Regel ihres Profils:
 
 - **XRechnung 3.0**, die deutsche CIUS, wenn der Käufer eine elektronische Adresse hat:
-  die E-Mail-Adresse, an die Rechnungen gehen, oder die Leitweg-ID eines öffentlichen
-  Auftraggebers (Schema `0204`).
+  eine PEPPOL-Teilnehmerkennung, die E-Mail-Adresse, an die Rechnungen gehen, oder die
+  Leitweg-ID eines öffentlichen Auftraggebers (Schema `0204`).
 - **EN 16931** selbst für einen Haushalt, der seine Rechnungen per Post erhält. XRechnung
   verlangt die elektronische Adresse des Käufers (`PEPPOL-EN16931-R010`), die ein solcher
   Haushalt nicht angegeben hat.
@@ -88,7 +88,7 @@ des Käufers. Der Download heißt `R-2027-000001-xrechnung.xml` oder
 |---|---|
 | Spezifikation (BT-24) | `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0` oder `urn:cen.eu:en16931:2017` |
 | Geschäftsprozess (BT-23) | der Peppol-Abrechnungsprozess (XRechnung) |
-| Elektronische Adresse des Käufers (BT-49) | die E-Mail-Adresse oder die Leitweg-ID |
+| Elektronische Adresse des Käufers (BT-49) | die PEPPOL-Teilnehmerkennung mit ihrem EAS-Schema, sonst die E-Mail-Adresse, sonst die Leitweg-ID |
 | Befreiung (BT-120, BT-121) | bei einer steuerbefreiten oder Reverse-Charge-Position: ihr Grund, ihr VATEX-Code oder beides |
 | Käuferreferenz (BT-10) | die Leitweg-ID eines öffentlichen Auftraggebers, sonst das Vertragskonto |
 | Zahlungsart | 59 SEPA-Lastschrift mit Mandat und Gläubiger-ID oder 58 Überweisung |

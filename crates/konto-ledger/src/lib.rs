@@ -41,6 +41,7 @@ mod items;
 mod pair;
 mod payout;
 mod receivable;
+mod shares;
 mod statement;
 
 pub use allocate::{Allocation, MAX_TARGETS, Purpose, Target, allocate};
@@ -53,8 +54,10 @@ pub use import::{
     Difference, MAX_IMPORT_ACCOUNTS, MAX_IMPORT_ITEMS, Opening, OpeningAccount, Proof, prove,
 };
 pub use items::{ItemDraft, bill_items};
+pub use pair::SetOff;
 pub use payout::{MAX_PAYOUTS, PAYOUT, Payee, Payout};
 pub use receivable::{MAX_RECEIVABLE_ITEMS, Receivable, ReceivableItem};
+pub use shares::Share;
 pub use statement::{EntryKind, Statement, StatementLine, balance_de};
 
 /// The side of an open item (debit: owed by the customer).

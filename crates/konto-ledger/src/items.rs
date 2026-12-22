@@ -1,8 +1,10 @@
 //! A sealed bill as receivables: one item per contract, summing exactly to the bill's gross.
 //! An end price is owed as stated; a net price with its share of the VAT added to its group.
+//! Each item knows the part of every charge in it, so what a payment settles can be told per
+//! charge.
 
 use konto_bill::{Bill, Charge, VatTreatment};
-use konto_core::{ContractRef, Refusal, RefusalKind};
+use konto_core::{ChargeId, ContractRef, Refusal, RefusalKind};
 use rust_decimal::Decimal;
 
 /// One contract's receivable on one bill.
@@ -16,6 +18,11 @@ pub struct ItemDraft {
     pub vat: Decimal,
     /// Net plus VAT; negative is a credit on that contract.
     pub gross: Decimal,
+    /// Its charges in line order with their part of `gross`, each positive in the item's
+    /// direction, summing to its absolute value. A line against the item's direction (a
+    /// discount on a debit) lowers the parts of the charges before it, the latest first, so it
+    /// is never reported as paid.
+    pub charges: Vec<(ChargeId, Decimal)>,
 }
 
 fn group_key(vat: &VatTreatment) -> (&'static str, Decimal) {
@@ -88,6 +95,8 @@ pub fn bill_items(bill: &Bill) -> Result<Vec<ItemDraft>, Refusal> {
     // what is left of each group's tax once every end price keeps the tax in it
     let mut added: Vec<Decimal> = bill.computed.vat_groups.iter().map(|g| g.tax).collect();
     let mut vat: Vec<Decimal> = Vec::new();
+    // every line: its charge, contract, group, net, and its end price when it has one
+    let mut lines: Vec<(&ChargeId, usize, usize, Decimal, Option<Decimal>)> = Vec::new();
     for section in &bill.computed.sections {
         for line in &section.lines {
             let charge = charges.get(&line.charge).ok_or_else(|| {
@@ -123,6 +132,7 @@ pub fn bill_items(bill: &Bill) -> Result<Vec<ItemDraft>, Refusal> {
                         ),
                     )
                 })?;
+            lines.push((&line.charge, i, g, line.net, line.gross));
             if let Some(gross) = line.gross {
                 let tax = gross.checked_sub(line.net).ok_or_else(overflow)?;
                 vat[i] = vat[i].checked_add(tax).ok_or_else(overflow)?;
@@ -132,22 +142,76 @@ pub fn bill_items(bill: &Bill) -> Result<Vec<ItemDraft>, Refusal> {
             }
         }
     }
-    for (bases, tax) in bases.iter().zip(added) {
+    // each contract's share of each group's added tax, then that share over its lines by net
+    let mut line_gross: Vec<Decimal> = lines
+        .iter()
+        .map(|(_, _, _, net, gross)| gross.unwrap_or(*net))
+        .collect();
+    for (g, (bases, tax)) in bases.iter().zip(added).enumerate() {
         for (i, share) in split_cents(tax, bases)?.into_iter().enumerate() {
             vat[i] += share;
+            let at: Vec<usize> = (0..lines.len())
+                .filter(|n| lines[*n].1 == i && lines[*n].2 == g && lines[*n].4.is_none())
+                .collect();
+            let weights: Vec<Decimal> = at.iter().map(|n| lines[*n].3).collect();
+            if at.is_empty() {
+                continue;
+            }
+            for (n, part) in at.into_iter().zip(split_cents(share, &weights)?) {
+                line_gross[n] = line_gross[n].checked_add(part).ok_or_else(overflow)?;
+            }
         }
     }
     Ok(contracts
         .into_iter()
         .zip(nets)
         .zip(vat)
-        .map(|((contract, net), vat)| ItemDraft {
-            contract,
-            net,
-            vat,
-            gross: net + vat,
+        .enumerate()
+        .map(|(i, ((contract, net), vat))| {
+            let gross = net + vat;
+            let parts = lines
+                .iter()
+                .zip(&line_gross)
+                .filter(|((_, c, ..), _)| *c == i)
+                .map(|((charge, ..), g)| ((*charge).clone(), *g))
+                .collect();
+            ItemDraft {
+                contract,
+                net,
+                vat,
+                gross,
+                charges: oriented(parts, gross),
+            }
         })
         .collect())
+}
+
+/// The parts of `parts` as the item `gross` owes them: turned positive in its direction, a
+/// part against it taken from the parts before it, the latest first, then after it.
+fn oriented(parts: Vec<(ChargeId, Decimal)>, gross: Decimal) -> Vec<(ChargeId, Decimal)> {
+    let turn = gross.is_sign_negative();
+    let mut parts: Vec<(ChargeId, Decimal)> = parts
+        .into_iter()
+        .map(|(c, v)| (c, if turn { -v } else { v }))
+        .collect();
+    for at in 0..parts.len() {
+        let mut against = -parts[at].1;
+        if against <= Decimal::ZERO {
+            continue;
+        }
+        parts[at].1 = Decimal::ZERO;
+        let order = (0..at).rev().chain(at + 1..parts.len());
+        for n in order.collect::<Vec<_>>() {
+            let take = parts[n].1.min(against).max(Decimal::ZERO);
+            parts[n].1 -= take;
+            against -= take;
+            if against.is_zero() {
+                break;
+            }
+        }
+    }
+    parts.retain(|(_, v)| *v > Decimal::ZERO);
+    parts
 }
 
 #[cfg(test)]
@@ -169,5 +233,28 @@ mod tests {
         assert!(shares[2] < Decimal::ZERO);
         assert_eq!(split_cents(d("0"), &[d("0")]).unwrap(), [d("0")]);
         assert!(split_cents(d("1"), &[d("1"), d("-1")]).is_err());
+    }
+
+    fn id(text: &str) -> ChargeId {
+        ChargeId::new(text).unwrap()
+    }
+
+    #[test]
+    fn a_discount_lowers_the_charges_before_it() {
+        let parts = vec![
+            (id("a"), d("10.00")),
+            (id("b"), d("5.00")),
+            (id("rabatt"), d("-6.00")),
+            (id("c"), d("2.00")),
+        ];
+        assert_eq!(
+            oriented(parts, d("11.00")),
+            [(id("a"), d("9.00")), (id("c"), d("2.00"))]
+        );
+        let credit = vec![(id("x"), d("-7.50")), (id("y"), d("-2.50"))];
+        assert_eq!(
+            oriented(credit, d("-10.00")),
+            [(id("x"), d("7.50")), (id("y"), d("2.50"))]
+        );
     }
 }

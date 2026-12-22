@@ -75,6 +75,87 @@ fn a_consumer_price_no_net_reaches() {
 }
 
 #[test]
+fn each_end_price_is_split_on_its_own() {
+    let mut net = charge(
+        "n",
+        "mobil",
+        "n",
+        period("2027-01-01", "2027-02-01"),
+        fixed(d("39.99")),
+        d("19"),
+    );
+    net.product = "anschluss".into();
+    let b = preview(&bill_of(vec![
+        net,
+        end_price("a", "mobil", fixed(d("9.99")), d("19")),
+    ]))
+    .unwrap();
+    let c = &b.computed;
+    let line = c.sections[0]
+        .lines
+        .iter()
+        .find(|l| l.charge.as_str() == "a")
+        .unwrap();
+    assert_eq!((line.net, line.gross), (d("8.39"), Some(d("9.99"))));
+    let [group] = &c.vat_groups[..] else {
+        panic!("one group")
+    };
+    // 9,99 − 8,39 = 1,60 kept, plus 39,99 × 19 % = 7,60.
+    assert_eq!(
+        (group.base, group.tax, group.gross),
+        (d("48.38"), d("9.20"), Some(d("9.99")))
+    );
+    assert_eq!(
+        (c.net_total, c.vat_total, c.gross_total),
+        (d("48.38"), d("9.20"), d("57.58"))
+    );
+}
+
+#[test]
+fn lines_round_alone_not_their_sum() {
+    // 0,05 ÷ 1,19 = 0,042 → 0,04 each, 0,12 together; the sum's 0,15 ÷ 1,19 would be 0,13.
+    let b = preview(&bill_of(
+        ["a", "b", "c"]
+            .map(|id| end_price(id, "mobil", fixed(d("0.05")), d("19")))
+            .to_vec(),
+    ))
+    .unwrap();
+    let c = &b.computed;
+    assert!(c.sections[0].lines.iter().all(|l| l.net == d("0.04")));
+    let group = &c.vat_groups[0];
+    assert_eq!(
+        (group.base, group.tax, group.gross),
+        (d("0.12"), d("0.03"), Some(d("0.15")))
+    );
+    assert_eq!(c.gross_total, d("0.15"));
+}
+
+#[test]
+fn a_credit_is_its_debit_turned() {
+    let debit = preview(&bill_of(vec![end_price(
+        "a",
+        "mobil",
+        fixed(d("9.99")),
+        d("19"),
+    )]))
+    .unwrap();
+    let credit = preview(&bill_of(vec![end_price(
+        "a",
+        "mobil",
+        fixed(d("-9.99")),
+        d("19"),
+    )]))
+    .unwrap();
+    let (l, k) = (
+        &debit.computed.sections[0].lines[0],
+        &credit.computed.sections[0].lines[0],
+    );
+    assert_eq!((k.net, k.gross), (-l.net, l.gross.map(|g| -g)));
+    assert_eq!(credit.computed.vat_groups[0].tax, d("-1.60"));
+    assert_eq!(credit.computed.gross_total, d("-9.99"));
+}
+
+#[test]
 fn net_and_end_prices_share_a_rate() {
     let mut net = charge(
         "n",
@@ -194,7 +275,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
     // Any mix of end prices sums to what was stated, a credit is its turned bill, and the
-    // group's tax stays within a cent of base times rate per basis (EN 16931 BR-CO-17).
+    // group's tax strays from base times rate by at most each end price's rounding, half a
+    // cent times (1 + rate), plus the rest's half cent (EN 16931 BR-CO-17 allows it).
     #[test]
     fn end_prices_sum(
         prices in prop::collection::vec((-9_999i64..20_000, any::<bool>()), 1..12),
@@ -215,7 +297,9 @@ proptest! {
         let added = (net * d("0.19")).round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero);
         prop_assert_eq!(gross(&b), stated + net + added);
         for g in &b.computed.vat_groups {
-            prop_assert!((g.base * g.rate / d("100") - g.tax).abs() <= d("0.02"));
+            let priced = prices.iter().filter(|(_, reduced)| Decimal::from(if *reduced { 7 } else { 19 }) == g.rate).count();
+            let bound = d("0.005") * (Decimal::ONE + g.rate / d("100")) * Decimal::from(priced) + d("0.005");
+            prop_assert!((g.base * g.rate / d("100") - g.tax).abs() <= bound);
         }
 
         for c in &mut charges {

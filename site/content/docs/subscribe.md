@@ -16,9 +16,11 @@ no fact without its event. Your systems read them by cursor, or kontod pushes th
 
 | `type` | For | When |
 |---|---|---|
-| `de.konto.payment.booked` | operator, engine | a payment was booked to an account; the engine hears of one made for its contract |
-| `de.konto.payment.released` | operator, engine | what is left of a payment for one contract now counts for the whole account |
-| `de.konto.payment.returned` | operator, engine | a payment was taken back: what it settled is open again |
+| `de.konto.payment.booked` | operator | a payment was booked to an account |
+| `de.konto.payment.released` | operator | what is left of a payment for one contract now counts for the whole account |
+| `de.konto.payment.returned` | operator | a payment was taken back: what it settled is open again |
+| `de.konto.payment.outcome` | engine | what became of money for the engine's contract or charges; `data` is its `payment-outcome@1` document |
+| `de.konto.holder.changed` | engine | the holder changed in the portal how bills reach them; `data` is the engine's `account-holder@1` with konto as producer |
 | `de.konto.bill.sealed` | operator | a bill was sealed; `data` is its `bill@1` document |
 | `de.konto.bill.delivered` | operator | a sealed bill went out by e-mail or post |
 | `de.konto.mandate.changed` | operator | a SEPA mandate was granted or ended |
@@ -42,6 +44,27 @@ Every event carries `id` (a UUIDv7), `source` (`{KONTO_PUBLIC_URL}/tenants/{cred
 `GDPR`, `correlationid`, and who acted as `authtype` and `authid`. Events of one account
 share its `partitionkey`.
 
+## What an engine learns about money
+
+An engine reads what became of money for its contracts from one profile, `payment-outcome@1`,
+one document per engine and movement, never a name or an IBAN:
+
+| `state` | When | Names |
+|---|---|---|
+| `booked` | a payment with the contract's RF reference is on the account | `contract`, `rf_reference`, `direction` `in` |
+| `released` | what is left of it counts for the whole account | `contract` |
+| `returned` | the bank or a clerk took a payment back, or a payout came back | `reason` (ISO 20022, `NARR` for a clerk's words), the charges owed again |
+| `set_off` | a payout or debit run settled a debit with a credit | `settled`: the engine's charges on either side, with the part |
+| `paid_out` | the bank executed a payout | `settled`: the engine's credit charges it paid, `direction` `out` |
+
+`settled[].charge` is the engine's own `client_reference`; the parts of one movement add up to
+what it moved. A credit from payments alone names no charge and tells no engine. An invoice
+handed in from elsewhere names no charge either: settling it tells nobody.
+
+Which debits a credit settles is the contract's `set_off` in
+[`collection-terms@1`](@/docs/collections.md): `none`, `own_contract` (the default) or
+`any`. A credit that may settle nothing open is paid out in full beside it.
+
 ## Read the feed
 
 ```sh
@@ -54,8 +77,9 @@ curl -H "Authorization: Bearer $TOKEN" "https://konto.example/v1/feed?after=0&li
 
 Read again with `after=41`. Events come in the order konto wrote them, and a page never
 skips one. `filter` takes a [Subscriptions API](https://github.com/cloudevents/spec/blob/main/subscriptions/spec.md)
-filter list, such as `[{"prefix":{"type":"de.konto.payout."}}]`; `next` then still moves
-past what did not match.
+filter list, such as `[{"prefix":{"type":"de.konto.payout."}}]` or, for an engine,
+`[{"exact":{"dataschema":"urn:open-utility-stack:payment-outcome:1"}}]`; `next` then still
+moves past what did not match.
 
 A `subscriber` token reads the operator's events, a `producer` token its engine's:
 

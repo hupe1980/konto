@@ -1,18 +1,18 @@
 /*
  * konto's additions to the stack's tokens, which it never redefines. A desk reads at 13 px;
- * a customer reads their bill at 16 px, so the portal sets its own body size and two money
- * sizes. An operator's brand is the one accent: set `--accent` (a light-dark() pair) after
- * this file.
+ * a customer reads their bill at the size their browser is set to, so the portal sets its
+ * own body size and two money sizes, all in rem. An operator's brand is the one accent: set
+ * `--accent` (a light-dark() pair) after this file.
  */
 @import "tailwindcss";
 @import "./stack.css";
 
 @theme inline {
-  --text-amount: 32px;
-  --text-amount--line-height: 38px;
+  --text-amount: 2rem;
+  --text-amount--line-height: 1.1875;
   --text-amount--font-weight: 600;
-  --text-figure: 22px;
-  --text-figure--line-height: 28px;
+  --text-figure: 1.375rem;
+  --text-figure--line-height: 1.2727;
   --text-figure--font-weight: 600;
   /* A hover fades on the stack's fade, so reduced motion stills every transition at once. */
   --default-transition-duration: var(--dur-fade);
@@ -26,8 +26,8 @@
     height: 100%;
   }
   body {
-    font-size: 16px;
-    line-height: 24px;
+    font-size: 1rem;
+    line-height: 1.5;
     font-variant-numeric: tabular-nums;
   }
 }

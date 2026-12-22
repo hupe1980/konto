@@ -74,6 +74,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `foreign_origin` | 403 | A call with a customer's session from a page of another origin. | Die Aktion auf der Seite des Kundenkontos ausführen. |
 | `reauth_required` | 403 | A change that needs a sign-in within the last 15 minutes, from an older session. | Zur Sicherheit erneut anmelden und die Änderung dann bestätigen. |
 | `consent_missing` | 422 | An agreement the change needs, to the mandate text or to bills by e-mail, was not given. | Die Zustimmung erteilen, um fortzufahren. |
+| `einvoice_route_missing` | 422 | A business in Germany would receive bills on paper alone: no PEPPOL participant and no e-mail address for its e-invoice [UStG § 14 Abs. 2 Satz 2 Nr. 1]. | Eine E-Mail-Adresse oder PEPPOL-Teilnehmerkennung für die E-Rechnung angeben. |
 | `direct_debit_unavailable` | 422 | Direct debit needs the creditor's Gläubiger-ID, which is not configured. | Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens. |
 | `creditor_required` | 422 | A session with accounts at several creditors names none on an account or bill route. | Das Unternehmen mit ?creditor= nennen; GET /v1/me listet sie. |
 | `correction_unknown` | 422 | A correction names a charge konto never received for this account, or a correction instead of the original line. | Die Korrektur muss die ursprüngliche, gelieferte Position desselben Vertragskontos nennen. |

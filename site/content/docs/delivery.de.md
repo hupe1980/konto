@@ -51,17 +51,27 @@ Rechnung immer einen Empfänger hat. Dasselbe Dokument erneut ist ein Replay; an
 unter seiner Referenz ist `422 duplicate_id`. Rechnungen gehen an die `billing_address`, wo es
 eine gibt, sonst an die `postal_address`. Telefonnummer und Sprache bewahrt konto nicht auf.
 
-konto stellt per E-Mail oder Post zu und übernimmt die vier Kanäle einer Meldung deshalb so:
+konto stellt per E-Mail, über PEPPOL oder per Post zu und übernimmt die vier Kanäle einer
+Meldung so:
 
 | `channel` | konto |
 |---|---|
 | `email` | per E-Mail; der Tag, an dem die Meldung eintraf, wird als Zustimmung festgehalten |
 | `post` | per Post |
 | `portal` | per E-Mail an `contact.email`, ohne Adresse per Post; im Portal steht die Rechnung in jedem Fall |
-| `peppol` | per Post; eine Teilnehmerkennung `0204:…` wird zur Leitweg-ID auf der Rechnung |
+| `peppol` | über PEPPOL an `peppol_id`, als XRechnung in UBL; das Schema muss ein gültiger EAS-Code sein, und eine Teilnehmerkennung `0204:…` ist zugleich die Leitweg-ID auf der Rechnung |
+
+Eine Organisation ist ein Unternehmen: im Inland erhält sie eine E-Rechnung, nie nur Papier
+[UStG § 14 Abs. 2 Satz 2 Nr. 1], und braucht dafür keine Zustimmung [UStG § 14 Abs. 1 Satz 5].
+Mit `post` gemeldet, gehen ihre Rechnungen per E-Mail an `contact.email`; ohne Adresse und
+ohne PEPPOL-Teilnehmerkennung wird die Meldung mit `422 einvoice_route_missing` abgelehnt,
+ebenso ein Wechsel zur Post oder eine gescheiterte Zustellung, die auf Papier gehen soll.
 
 Hat der Inhaber oder ein Sachbearbeiter die Zustellung in konto gewählt, gilt diese Wahl;
-spätere Meldungen ändern sie nicht mehr.
+spätere Meldungen ändern sie nicht mehr. Die Engine, deren Meldung das Konto führt, erfährt
+die Wahl in derselben Transaktion: `de.konto.holder.changed` trägt ihr eigenes
+`account-holder@1` zurück, mit `producer` `konto`, der neuen `delivery` und `contact.email`
+und dem Tag der Änderung als `valid_from`.
 
 Ohne eine Engine, die Inhaber meldet, erfasst ein Sachbearbeiter den Käufer; er kann ihn auch
 berichtigen:
@@ -93,9 +103,9 @@ unentgeltlich anbieten und mindestens einmal jährlich Papier [EnWG § 40b Abs. 
 | Feld | Wert |
 |---|---|
 | `number`, `account` | die Rechnung |
-| `channel` | `email` oder `post` |
-| `address` | die E-Mail-Adresse oder die Postanschrift als Zeilen |
-| `document` | `pdf`, oder `xrechnung` für einen öffentlichen Auftraggeber (mit Leitweg-ID) auf dem E-Mail-Kanal |
+| `channel` | `email`, `peppol` oder `post` |
+| `address` | die E-Mail-Adresse, die PEPPOL-Teilnehmerkennung oder die Postanschrift als Zeilen |
+| `document` | `pdf`; `xrechnung` für einen öffentlichen Auftraggeber (mit Leitweg-ID) per E-Mail; `xrechnung-ubl` über PEPPOL |
 | `subject`, `text` | die deutsche Nachricht: „Ihre Rechnung R-2027-000001“, Betrag, Fälligkeit und Zahlungsweg |
 | `status` | `pending`, `sent` oder `failed`, mit der `reference` oder dem `reason` des Kuriers |
 

@@ -68,7 +68,7 @@ title = "konto bills"
 html = "Assemble, review, confirm: one sealed bill per account and period, booked in the same transaction."
 [[en.flow]]
 title = "The bill goes out"
-html = "PDF with the e-invoice inside, queued for your mail or print courier; HTML and the account screen for the portal."
+html = "PDF with the e-invoice inside, queued for your mail or print courier, or XRechnung over PEPPOL; HTML and the account screen for the portal."
 [[en.flow]]
 title = "Money moves"
 html = "Payments are allocated and overdue claims follow the engine's collection terms; credit and feed-in remuneration go out as one SEPA file per run. Every fact is a signed CloudEvent for the systems it concerns."
@@ -95,6 +95,9 @@ a = "Yes. The browser recomputes every line, VAT group and total with the Rust c
 q = "Which e-invoice formats does konto write?"
 a = "XRechnung 3.0 and EN 16931 in CII and UBL, validated before they are written, and a ZUGFeRD PDF that is PDF/A-3b and PDF/UA-1. Feed-in is billed as a Gutschrift (self-billing)."
 [[en.faq]]
+q = "Does a business customer get an e-invoice from konto?"
+a = "Yes. A business in Germany receives an e-invoice, never paper alone, as § 14 UStG requires: XRechnung in UBL over PEPPOL to its participant id, or the ZUGFeRD PDF by e-mail. Without either route konto refuses to send it by post."
+[[en.faq]]
 q = "How does konto correct a bill when a price changes afterwards?"
 a = "The engine sends the Storno of the old line and the line rated anew, in one delivery. The bill shows both, with the price before and now, and names the bill they correct. konto refuses a new price while the old line still stands, so nothing is billed twice."
 [[en.faq]]
@@ -109,6 +112,9 @@ a = "Yes. A charge states either its net amount or its end price. An end price o
 [[en.faq]]
 q = "Can a payment be for one contract only, such as a prepaid top-up?"
 a = "Yes. A transfer with the contract's payment reference pays that contract only and never another one's bill. The contract's engine reads the payment, and what is left is released when the contract ends."
+[[en.faq]]
+q = "Is a credit set off against another contract's bill?"
+a = "Only if the contract's collection terms allow it. By default a credit settles its own contract's bills and the rest is paid out; the terms can allow every bill on the account or none. Each engine is told, per charge, what was set off and what was paid out."
 [[en.faq]]
 q = "How do clerks work with konto?"
 a = "At the Arbeitsplatz, a screen in the browser. Each clerk signs in with a passkey or the operator's login and acts in their own name. They find an account by name, number, bill or mandate, and work a list of what waits for a person."
@@ -192,7 +198,7 @@ title = "konto rechnet ab"
 html = "Zusammenstellen, prüfen, bestätigen: eine versiegelte Rechnung je Konto und Zeitraum, in derselben Transaktion gebucht."
 [[de.flow]]
 title = "Die Rechnung geht raus"
-html = "PDF mit eingebetteter E-Rechnung, bereit für Ihren Mail- oder Druckdienstleister; HTML und das Kundenkonto für das Portal."
+html = "PDF mit eingebetteter E-Rechnung, bereit für Ihren Mail- oder Druckdienstleister, oder XRechnung über PEPPOL; HTML und das Kundenkonto für das Portal."
 [[de.flow]]
 title = "Geld fließt"
 html = "Zahlungen werden verrechnet, überfällige Forderungen folgen den Bedingungen der Engine; Guthaben und Einspeisevergütung gehen als eine SEPA-Datei je Lauf hinaus. Jeder Vorgang ist ein signiertes CloudEvent für die Systeme, die er betrifft."
@@ -219,6 +225,9 @@ a = "Ja. Der Browser rechnet jede Position, jede Steuergruppe und jede Summe mit
 q = "Welche E-Rechnungsformate schreibt konto?"
 a = "XRechnung 3.0 und EN 16931 in CII und UBL, vor dem Schreiben validiert, und ein ZUGFeRD-PDF nach PDF/A-3b und PDF/UA-1. Einspeisung wird als Gutschrift abgerechnet."
 [[de.faq]]
+q = "Erhalten Geschäftskunden eine E-Rechnung von konto?"
+a = "Ja. Ein Unternehmen im Inland erhält eine E-Rechnung, nie nur Papier, wie § 14 UStG es verlangt: XRechnung in UBL über PEPPOL an seine Teilnehmerkennung oder das ZUGFeRD-PDF per E-Mail. Ohne einen dieser Wege versendet konto sie nicht per Post."
+[[de.faq]]
 q = "Wie korrigiert konto eine Rechnung, wenn sich ein Preis nachträglich ändert?"
 a = "Die Engine sendet in einer Lieferung den Storno der alten Position und die neu berechnete. Die Rechnung zeigt beide mit altem und neuem Preis und nennt die korrigierte Rechnung. Solange die alte Position steht, lehnt konto einen neuen Preis ab. So wird nichts doppelt berechnet."
 [[de.faq]]
@@ -233,6 +242,9 @@ a = "Ja. Eine Position nennt entweder ihren Nettobetrag oder ihren Endpreis. Ein
 [[de.faq]]
 q = "Kann eine Zahlung nur für einen Vertrag gelten, etwa eine Prepaid-Aufladung?"
 a = "Ja. Eine Überweisung mit der Zahlungsreferenz des Vertrags bezahlt nur diesen Vertrag und nie die Rechnung eines anderen. Die Engine des Vertrags liest die Zahlung, und ein Rest wird freigegeben, wenn der Vertrag endet."
+[[de.faq]]
+q = "Wird ein Guthaben mit der Rechnung eines anderen Vertrags verrechnet?"
+a = "Nur, wenn die Mahnregeln des Vertrags es erlauben. Ohne Angabe gleicht ein Guthaben die Rechnungen seines eigenen Vertrags aus, der Rest wird ausgezahlt; die Regeln können jede Rechnung des Kontos oder keine erlauben. Jede Engine erfährt je Position, was verrechnet und was ausgezahlt wurde."
 [[de.faq]]
 q = "Wie arbeiten Sachbearbeiter mit konto?"
 a = "Am Arbeitsplatz im Browser. Alle melden sich mit Passkey oder dem Login des Betreibers an und handeln im eigenen Namen. Sie finden ein Konto nach Name, Nummer, Rechnung oder Mandat und erledigen eine Liste dessen, was auf einen Menschen wartet."

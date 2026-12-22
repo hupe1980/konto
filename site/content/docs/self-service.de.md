@@ -100,9 +100,12 @@ PUT /v1/accounts/VK-1000123/delivery
 
 Der elektronische Versand einer Rechnung braucht die Zustimmung des Empfängers
 [UStG § 14 Abs. 1 Satz 5]; konto erfasst den heutigen Tag als Zustimmungsdatum.
-`{ "channel": "post" }` kehrt zum Papier zurück. Die Adresse wird nicht per Nachricht
-bestätigt: Eine Rechnung, die nicht zugestellt werden kann, meldet der Kurier als `failed`,
-und sie geht erneut per Post hinaus ([Rechnungen versenden](@/docs/delivery.de.md)).
+`{ "channel": "post" }` kehrt zum Papier zurück. Ein Unternehmen im Inland braucht keine
+Zustimmung und kann nicht zum Papier zurück (`422 einvoice_route_missing`): es erhält eine
+E-Rechnung [UStG § 14 Abs. 2 Satz 2 Nr. 1]. Die Adresse wird nicht per Nachricht bestätigt:
+Eine Rechnung, die nicht zugestellt werden kann, meldet der Kurier als `failed`, und sie geht
+erneut hinaus, an einen Haushalt per Post ([Rechnungen versenden](@/docs/delivery.de.md)). Die
+Engine, deren Meldung das Konto führt, erfährt von der Änderung.
 
 ## Die Rechnung {#the-bill}
 

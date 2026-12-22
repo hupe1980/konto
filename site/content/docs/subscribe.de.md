@@ -17,9 +17,11 @@ pusht sie.
 
 | `type` | Für | Wann |
 |---|---|---|
-| `de.konto.payment.booked` | Betreiber, Engine | eine Zahlung wurde auf ein Konto gebucht; die Engine erfährt von einer für ihren Vertrag |
-| `de.konto.payment.released` | Betreiber, Engine | was von einer Zahlung für einen Vertrag übrig ist, gilt nun für das ganze Konto |
-| `de.konto.payment.returned` | Betreiber, Engine | eine Zahlung wurde zurückgebucht: was sie beglichen hat, ist wieder offen |
+| `de.konto.payment.booked` | Betreiber | eine Zahlung wurde auf ein Konto gebucht |
+| `de.konto.payment.released` | Betreiber | was von einer Zahlung für einen Vertrag übrig ist, gilt nun für das ganze Konto |
+| `de.konto.payment.returned` | Betreiber | eine Zahlung wurde zurückgebucht: was sie beglichen hat, ist wieder offen |
+| `de.konto.payment.outcome` | Engine | was aus Geld für Verträge oder Positionen der Engine wurde; `data` ist ihr `payment-outcome@1`-Dokument |
+| `de.konto.holder.changed` | Engine | der Inhaber hat im Portal geändert, wie Rechnungen ihn erreichen; `data` ist das `account-holder@1` der Engine mit konto als Absender |
 | `de.konto.bill.sealed` | Betreiber | eine Rechnung wurde versiegelt; `data` ist ihr `bill@1`-Dokument |
 | `de.konto.bill.delivered` | Betreiber | eine versiegelte Rechnung ging per E-Mail oder Post hinaus |
 | `de.konto.mandate.changed` | Betreiber | ein SEPA-Lastschriftmandat wurde erteilt oder beendet |
@@ -44,6 +46,28 @@ Jedes Event trägt `id` (eine UUIDv7), `source`
 `dataclassification` `confidential` mit `dataregulation` `GDPR`, `correlationid` und als
 `authtype` und `authid`, wer gehandelt hat. Events eines Kontos teilen dessen `partitionkey`.
 
+## Was eine Engine über Geld erfährt {#what-an-engine-learns-about-money}
+
+Was aus Geld für ihre Verträge wurde, liest eine Engine aus einem Profil, `payment-outcome@1`,
+ein Dokument je Engine und Bewegung, nie mit Namen oder IBAN:
+
+| `state` | Wann | Nennt |
+|---|---|---|
+| `booked` | eine Zahlung mit der RF-Referenz des Vertrags ist auf dem Konto | `contract`, `rf_reference`, `direction` `in` |
+| `released` | ihr Rest gilt für das ganze Konto | `contract` |
+| `returned` | die Bank oder ein Sachbearbeiter hat eine Zahlung zurückgebucht, oder eine Auszahlung kam zurück | `reason` (ISO 20022, `NARR` für eigene Worte), die wieder offenen Positionen |
+| `set_off` | ein Auszahlungs- oder Lastschriftlauf hat eine Forderung mit einem Guthaben verrechnet | `settled`: die Positionen der Engine auf beiden Seiten, mit ihrem Anteil |
+| `paid_out` | die Bank hat eine Auszahlung ausgeführt | `settled`: die Gutschriftpositionen der Engine, `direction` `out` |
+
+`settled[].charge` ist die eigene `client_reference` der Engine; die Anteile einer Bewegung
+ergeben, was sie bewegt hat. Ein Guthaben nur aus Zahlungen nennt keine Position und erreicht
+keine Engine. Eine von anderswo übergebene Rechnung nennt auch keine: ihr Ausgleich erreicht
+niemanden.
+
+Welche Forderungen ein Guthaben ausgleicht, sagt `set_off` des Vertrags in
+[`collection-terms@1`](@/docs/collections.de.md): `none`, `own_contract` (Vorgabe) oder `any`.
+Ein Guthaben, das nichts Offenes ausgleichen darf, wird daneben ganz ausgezahlt.
+
 ## Den Feed lesen {#read-the-feed}
 
 ```sh
@@ -57,7 +81,8 @@ curl -H "Authorization: Bearer $TOKEN" "https://konto.example/v1/feed?after=0&li
 Lesen Sie erneut mit `after=41`. Events kommen in der Reihenfolge, in der konto sie geschrieben
 hat, und eine Seite überspringt nie eines. `filter` nimmt eine Filterliste nach der
 [Subscriptions API](https://github.com/cloudevents/spec/blob/main/subscriptions/spec.md), etwa
-`[{"prefix":{"type":"de.konto.payout."}}]`; `next` rückt dann trotzdem über das hinaus vor, was
+`[{"prefix":{"type":"de.konto.payout."}}]` oder, für eine Engine,
+`[{"exact":{"dataschema":"urn:open-utility-stack:payment-outcome:1"}}]`; `next` rückt dann trotzdem über das hinaus vor, was
 nicht passte.
 
 Ein `subscriber`-Token liest die Events des Betreibers, ein `producer`-Token die seiner Engine:

@@ -11,8 +11,8 @@ use doubleentry::record::{ClearingAction, Record};
 use doubleentry::{DimensionValue, Posting};
 use konto_bill::{Bill, BillStatus, PaymentReceived};
 use konto_core::{
-    AccountId, Canon, Confirmation, ContractRef, CreditorId, Current, Digest, PaymentId, Read,
-    Refusal, RefusalKind, Review, ReviewId, ReviewKey, confirm, day, format_date_de,
+    AccountId, Canon, ChargeId, Confirmation, ContractRef, CreditorId, Current, Digest, PaymentId,
+    Read, Refusal, RefusalKind, Review, ReviewId, ReviewKey, confirm, day, format_date_de,
 };
 use rust_decimal::Decimal;
 use time::{Date, Month};
@@ -20,7 +20,7 @@ use time::{Date, Month};
 use crate::allocate::{Allocation, Purpose, Target, allocate};
 use crate::claims;
 use crate::items::bill_items;
-use crate::pair::pair;
+use crate::pair::{SetOff, pair};
 
 pub(crate) const RECEIVABLES: &str = "Assets:Receivables";
 pub(crate) const BANK: &str = "Assets:Bank";
@@ -72,6 +72,9 @@ pub struct Item {
     /// The contract a payment credit is kept for: it settles only that contract's items until
     /// it is released. Not set on what a contract itself is owed.
     pub earmark: Option<ContractRef>,
+    /// Which debits a contract's own credit may settle; `None` for a debit and for a credit
+    /// of no contract, which settles any.
+    pub set_off: Option<SetOff>,
     pub(crate) posting: PostingRef,
 }
 
@@ -82,6 +85,9 @@ impl Item {
         c.text(&self.key).decimal(self.open).decimal(self.original);
         if let Some(contract) = &self.earmark {
             c.text(contract.as_str());
+        }
+        if let Some(rule) = self.set_off {
+            c.text(rule.as_str());
         }
         c.digest()
     }
@@ -117,14 +123,30 @@ pub struct PaymentReturn {
     pub on: Date,
 }
 
-/// What an account owes, and what is kept for single contracts beside it.
+/// What an account owes and what it is owed once credits settled what they may, and what is
+/// kept for single contracts beside it. Owed and credit both stand when a credit may not be
+/// set off against a debit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Standing {
-    /// What the customer owes, without the credits kept for a contract; negative is a
-    /// Guthaben.
+    /// What the customer owes after every credit settled what it may.
     pub owed: Decimal,
+    /// The credit left to pay out.
+    pub credit: Decimal,
     /// The payments kept for a contract that has nothing open left for them to settle.
     pub kept: Vec<Kept>,
+}
+
+impl Standing {
+    /// One figure: what is owed, or, when nothing is, the credit as a negative amount (a
+    /// Guthaben).
+    #[must_use]
+    pub fn balance(&self) -> Decimal {
+        if self.owed > Decimal::ZERO || self.credit.is_zero() {
+            self.owed
+        } else {
+            -self.credit
+        }
+    }
 }
 
 /// A payment, or what is left of it, kept for one contract.
@@ -163,6 +185,10 @@ pub struct Books {
     received: BTreeMap<PaymentId, AccountId>,
     /// Payments made for one contract that are free for any item again.
     released: BTreeSet<PaymentId>,
+    /// Each contract's set-off rule, where its engine stated one.
+    set_off: BTreeMap<ContractRef, SetOff>,
+    /// Each bill item's contract and its charges' parts, by its posting.
+    pub(crate) charges: BTreeMap<PostingRef, (ContractRef, Vec<(ChargeId, Decimal)>)>,
 }
 
 pub(crate) fn ledger(error: &doubleentry::Error) -> Refusal {
@@ -255,6 +281,8 @@ impl Books {
             elsewhere: BTreeMap::new(),
             received: BTreeMap::new(),
             released: BTreeSet::new(),
+            set_off: BTreeMap::new(),
+            charges: BTreeMap::new(),
         })
     }
 
@@ -354,6 +382,14 @@ impl Books {
         batch.extend(self.prepaid_clearings(bill, &number, bill_id, &debits)?);
         // A retry was answered above from the stored entry, so this batch is always new.
         self.journal.batch(batch).map_err(|e| ledger(&e))?;
+        // The entry posts the nonzero items first, in this order.
+        let items = bill_items(bill)?.into_iter().filter(|i| !i.gross.is_zero());
+        for (index, item) in (0u16..).zip(items) {
+            self.charges.insert(
+                PostingRef::at(bill_id, index),
+                (item.contract, item.charges),
+            );
+        }
         Ok(Some(Posted {
             entry: bill_id,
             replayed: false,
@@ -571,6 +607,26 @@ impl Books {
         })
     }
 
+    /// State which debits `contract`'s credits may settle from now on; `false` when it was so
+    /// already.
+    pub fn set_off(&mut self, contract: &ContractRef, rule: SetOff) -> bool {
+        let before = self.set_off_of(contract);
+        self.set_off.insert(contract.clone(), rule);
+        before != rule
+    }
+
+    /// `contract`'s set-off rule; its own contract when none was stated.
+    #[must_use]
+    pub fn set_off_of(&self, contract: &ContractRef) -> SetOff {
+        self.set_off.get(contract).copied().unwrap_or_default()
+    }
+
+    /// The credit posting of the payment `id`.
+    pub(crate) fn payment_posting(&self, id: &PaymentId) -> Option<PostingRef> {
+        let entry = self.journal.entry_by_key(format!("payment/{id}"))?;
+        Some(PostingRef::at(entry.id(self.journal.id()), 1))
+    }
+
     /// Whether `account` was ever booked.
     #[must_use]
     pub fn knows(&self, account: &AccountId) -> bool {
@@ -622,6 +678,10 @@ impl Books {
                     }
                 };
                 let bill = bill.or_else(|| dims.get("of").map(|b| (*b).to_owned()));
+                let contract = dims.get("contract").and_then(|c| ContractRef::new(*c).ok());
+                let set_off = (o.side == Side::Credit && payment.is_none())
+                    .then(|| contract.as_ref().map(|c| self.set_off_of(c)))
+                    .flatten();
                 let earmark = dims
                     .get(EARMARK)
                     .and_then(|c| ContractRef::new(*c).ok())
@@ -630,7 +690,7 @@ impl Books {
                     key,
                     bill,
                     payment,
-                    contract: dims.get("contract").and_then(|c| ContractRef::new(*c).ok()),
+                    contract,
                     due: dims
                         .get("due")
                         .and_then(|d| day::parse(d))
@@ -640,6 +700,7 @@ impl Books {
                     open: decimal(o.residual),
                     fee: dims.contains_key("fee"),
                     earmark,
+                    set_off,
                     returned,
                     posting: o.posting_ref(),
                 }
@@ -672,9 +733,10 @@ impl Books {
                 })
             })
             .collect();
-        let mut owed = paired.owed() - paired.free(&credits);
+        let (mut owed, mut credit) = (paired.owed(), paired.free(&credits));
         owed.rescale(2);
-        Ok(Standing { owed, kept })
+        credit.rescale(2);
+        Ok(Standing { owed, credit, kept })
     }
 
     /// The payment `id` as booked; `None` when it never was.

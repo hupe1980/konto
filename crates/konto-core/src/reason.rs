@@ -1,8 +1,9 @@
 //! Why a bank rejected or returned a SEPA payment: the ISO 20022 reason codes the EPC allows
 //! for SDD Core R-transactions [EPC173-14 v8.0, section 3] and for returned credit transfers
-//! [EPC135-18 v6.0], with the meaning a clerk and a customer read.
+//! [EPC135-18 v6.0], with the meaning a clerk and a customer read. `NARR`, the ISO 20022 code
+//! for a reason given as text, is the one konto writes when a clerk takes a payment back.
 
-/// The German meaning of an SDD reason code; `None` for a code outside the EPC's list.
+/// The German meaning of a reason code; `None` for a code outside these lists.
 #[must_use]
 pub fn reason_de(code: &str) -> Option<&'static str> {
     Some(match code {
@@ -32,6 +33,7 @@ pub fn reason_de(code: &str) -> Option<&'static str> {
         "MD07" => "Zahlungspflichtiger verstorben",
         "MS02" => "Widerspruch des Zahlungspflichtigen",
         "MS03" => "Grund nicht angegeben",
+        "NARR" => "Grund im Text angegeben",
         "RC01" => "BIC fehlerhaft",
         "RR01" => "Konto oder Kennung des Zahlungspflichtigen fehlt",
         "RR02" => "Name oder Anschrift des Zahlungspflichtigen fehlt",
@@ -75,6 +77,11 @@ mod tests {
             reason_label("FRAD"),
             "Betrugsverdacht (FRAD)",
             "a transfer's return"
+        );
+        assert_eq!(
+            reason_label("NARR"),
+            "Grund im Text angegeben (NARR)",
+            "a clerk's take-back"
         );
         assert_eq!(reason_label("ZZ99"), "Grund ZZ99", "no listed code");
         assert!(reason_de("am04").is_none(), "codes are upper case");

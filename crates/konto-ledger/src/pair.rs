@@ -2,15 +2,53 @@
 //! payouts and what an account owes.
 //!
 //! A payment made for one contract settles that contract only [BGB § 366 Abs. 1]: it is
-//! taken first, against that contract's debits, and what is left of it stays with it. Every
-//! other credit settles what remains, in the order of the items.
+//! taken first, against that contract's debits, and what is left of it stays with it. A
+//! contract's own credit (a Gutschrift) settles only the debits its [`SetOff`] rule admits;
+//! the engine states it, since the law of the claim decides whether it may be set off
+//! [EEG 2023 § 27 Abs. 1 Satz 1]. Every other credit settles any debit. Debits are settled in
+//! the order of the items, each by the credits in theirs.
 
 use doubleentry::prelude::Clearing;
 use konto_core::Refusal;
 use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use time::Date;
 
 use crate::books::{Item, amount};
+
+/// Which open debits a contract's credit may settle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetOff {
+    /// None: the credit is paid out in full.
+    None,
+    /// Those of its own contract.
+    #[default]
+    OwnContract,
+    /// Any of the account's.
+    Any,
+}
+
+impl SetOff {
+    /// The rule's name: `none`, `own_contract` or `any`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::OwnContract => "own_contract",
+            Self::Any => "any",
+        }
+    }
+
+    /// Whether `credit` may settle `debit` under its rule.
+    fn admits(credit: &Item, debit: &Item) -> bool {
+        match credit.set_off {
+            None | Some(Self::Any) => true,
+            Some(Self::OwnContract) => credit.contract == debit.contract,
+            Some(Self::None) => false,
+        }
+    }
+}
 
 /// Credits set against debits.
 pub(crate) struct Pairing {
@@ -41,12 +79,13 @@ pub(crate) fn pair(debits: &[Item], credits: &[Item]) -> Pairing {
     let free: Vec<usize> = (0..credits.len())
         .filter(|c| credits[*c].earmark.is_none())
         .collect();
-    let mut at = 0;
-    for d in 0..debits.len() {
-        while at < free.len() && !p.debits[d].is_zero() {
-            p.take(d, free[at]);
-            if p.credits[free[at]].is_zero() {
-                at += 1;
+    for (d, debit) in debits.iter().enumerate() {
+        for &c in &free {
+            if p.debits[d].is_zero() {
+                break;
+            }
+            if SetOff::admits(&credits[c], debit) {
+                p.take(d, c);
             }
         }
     }
@@ -91,7 +130,7 @@ impl Pairing {
         self.debits.iter().sum()
     }
 
-    /// What stays open of the credits that belong to no contract.
+    /// What stays open of the credits that are not kept for a contract: what may be paid out.
     pub fn free(&self, credits: &[Item]) -> Decimal {
         self.credits
             .iter()

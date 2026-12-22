@@ -466,6 +466,27 @@ fn rf_references(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The registered reference the line carries for `contract`.
+async fn rf_of(
+    state: &AppState,
+    caller: &Caller,
+    line: &LineRow,
+    contract: &ContractRef,
+) -> Result<Option<String>, Problem> {
+    for reference in rf_references(line.remittance.as_deref().unwrap_or_default()) {
+        if state
+            .store
+            .payment_reference(caller.creditor.as_str(), &reference)
+            .await
+            .map_err(|e| db(&e))?
+            .is_some_and(|row| row.contract == contract.as_str())
+        {
+            return Ok(Some(reference));
+        }
+    }
+    Ok(None)
+}
+
 /// The contracts whose registered reference the line carries.
 async fn referenced(
     state: &AppState,
@@ -707,11 +728,16 @@ async fn book_payment(
         tax: None,
         contract,
     };
+    let rf = match &payment.contract {
+        Some(contract) => rf_of(state, caller, &line, contract).await?,
+        None => None,
+    };
     let tenant = state.tenant(&caller.creditor).await?;
     let mut tenant = tenant.lock().await;
     tenant.books.receive(&payment)?;
     let body = serde_json::to_string(&payment).map_err(|_| Problem::Internal)?;
-    let booked = Fact::by(caller, payment.id.as_str()).own(
+    let fact = Fact::by(caller, payment.id.as_str());
+    let mut events = vec![fact.own(
         state,
         &konto_events::payment::Booked {
             creditor: caller.creditor.to_string(),
@@ -720,8 +746,14 @@ async fn book_payment(
             value_date: date,
             contract: payment.contract.as_ref().map(ToString::to_string),
         },
-        crate::earmarks::audience(payment.contract.as_ref()),
-    )?;
+        crate::emit::to(&[crate::emit::OPERATOR]),
+    )?];
+    events.extend(crate::earmarks::booked(
+        state,
+        &fact,
+        &payment,
+        rf.as_deref(),
+    )?);
     state
         .commit(
             &caller.creditor,
@@ -733,7 +765,7 @@ async fn book_payment(
             |w| {
                 w.payment = Some((payment.id.to_string(), account.to_string(), body));
                 w.bank_line = Some(line);
-                w.events = vec![booked];
+                w.events = events;
             },
         )
         .await?;

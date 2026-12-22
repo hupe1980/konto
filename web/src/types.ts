@@ -19,6 +19,8 @@ export type Open = {
   hint_de: string;
   /** Payments kept for one contract, as a prepaid balance; not part of `amount`. */
   reserved: Reserved[];
+  /** A credit its terms keep from settling what is owed: paid out beside `amount`. */
+  payout?: { amount: string; amount_de: string; text_de: string } | null;
   /** A confirmed debit still to be collected; `iban` is masked, and null for a delegate. */
   debit: {
     collection: string;
@@ -114,12 +116,14 @@ type Recipient = {
   name: string;
   address: { lines: string[]; post_code: string; city: string; country: string };
   electronic_address?: string | null;
+  /** The PEPPOL participant e-invoices go to, `<scheme>:<id>`. */
+  peppol_id?: string | null;
 };
 
 /** `GET /v1/accounts/{account}/holder`: who the account's bills go to. */
 export type Holder = {
   buyer: Recipient;
-  delivery: "email" | "post";
+  delivery: "email" | "post" | "peppol";
   /** The engine's statement in use; none when a clerk entered the holder. */
   stated_by: { holder: string; valid_from_de: string } | null;
   /** A statement whose day is ahead. */
@@ -305,9 +309,12 @@ export type Settings = {
         account_holder: string;
         signed_de: string;
       };
-  delivery:
+  /** `electronic_only`: a business in Germany receives an e-invoice, never paper alone. */
+  delivery: (
     | { channel: "post"; address: string }
-    | { channel: "email"; address: string; consent_de: string };
+    | { channel: "email"; address: string; consent_de: string }
+    | { channel: "peppol"; address: string }
+  ) & { electronic_only: boolean };
   direct_debit_offered: boolean;
   mandate_text: string;
 };

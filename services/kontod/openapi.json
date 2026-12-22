@@ -583,7 +583,7 @@
     "/v1/accounts/{account}/delivery": {
       "put": {
         "summary": "Bills by e-mail with consent, or by post",
-        "description": "Roles: clerk, customer (the account's holder; a change needs a sign-in within 15 minutes).",
+        "description": "Roles: clerk, customer (the account's holder; a change needs a sign-in within 15 minutes). A business in Germany needs no consent and is refused post (422 einvoice_route_missing). The engine whose statement leads the account receives de.konto.holder.changed in the same transaction.",
         "security": [
           {
             "bearer": []
@@ -793,7 +793,7 @@
         },
         "responses": {
           "200": {
-            "description": "{account, holder, use: now | later | outdated | other_holder, valid_from, delivery: email | post}; the same document again answers with Idempotent-Replayed: true"
+            "description": "{account, holder, use: now | later | outdated | other_holder, valid_from, delivery: email | post | peppol}; an organization in Germany without contact.email or a PEPPOL participant is refused 422 einvoice_route_missing; the same document again answers with Idempotent-Replayed: true"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -896,7 +896,7 @@
         },
         "requestBody": {
           "required": true,
-          "description": "{buyer: {name, address, vat_id?, leitweg_id?}, self_billing?: {agreed_on, tax_number? | vat_id? | small_business_id?}}. Delivery and mandate change through \u2026/delivery and \u2026/payment. self_billing is a generator's prior agreement: the bills of its feed-in sites are Gutschriften.",
+          "description": "{buyer: {name, address, vat_id?, leitweg_id?, peppol_id?, business?}, self_billing?: {agreed_on, tax_number? | vat_id? | small_business_id?}}. Delivery and mandate change through \u2026/delivery and \u2026/payment. self_billing is a generator's prior agreement: the bills of its feed-in sites are Gutschriften.",
           "content": {
             "application/json": {
               "schema": {
@@ -929,7 +929,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{account, buyer: {name, address, vat_id?, leitweg_id?, electronic_address?}, self_billing: {agreed_on, \u2026} | null, delivery: email | post, stated_by: {holder, valid_from, valid_from_de} | null, next: {valid_from, valid_from_de, buyer} | null}",
+            "description": "{account, buyer: {name, address, vat_id?, leitweg_id?, peppol_id?, business?, electronic_address?}, self_billing: {agreed_on, \u2026} | null, delivery: email | post | peppol, stated_by: {holder, valid_from, valid_from_de} | null, next: {valid_from, valid_from_de, buyer} | null}",
             "headers": {
               "ETag": {
                 "description": "Strong tag of this resource's current state; send it back as If-Match",
@@ -1065,7 +1065,7 @@
         "summary": "The account screen in one answer: open amount and due date, the last bill with what changed against the one before, the Verlauf newest first",
         "responses": {
           "200": {
-            "description": "{account, open: {amount, text_de, due?, hint_de, reserved: [{payment, contract, title, amount, amount_de, on, on_de}] (kept for one contract, not part of amount), debit: {collection, collection_de, amount, amount_de, iban (masked; null for a delegate)} | null, returned: {debit, on, on_de, reason, reason_de, fee, fee_de, transfer: {iban, name, reference}} | null, notice: {status: info | critical, text_de} | null}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, payment?, text_de, amount, balance}] (payment: one still standing, which a clerk may take back)}"
+            "description": "{account, open: {amount, text_de, due?, hint_de, reserved: [{payment, contract, title, amount, amount_de, on, on_de}] (kept for one contract, not part of amount), payout: {amount, amount_de, text_de} | null (a credit its terms keep from settling what is owed, paid out beside it), debit: {collection, collection_de, amount, amount_de, iban (masked; null for a delegate)} | null, returned: {debit, on, on_de, reason, reason_de, fee, fee_de, transfer: {iban, name, reference}} | null, notice: {status: info | critical, text_de} | null}, last_bill?: {number, issue_date, due_date, period, gross, payable, change_de?}, timeline: [{date, kind, reference?, payment?, text_de, amount, balance}] (payment: one still standing, which a clerk may take back)}"
           },
           "default": {
             "description": "Problem (RFC 9457), German detail",
@@ -1212,7 +1212,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{account, holder, payment: {method: transfer, ended: {mandate, on, on_de, reason, reason_de, text_de} | null (the mandate a bank return ended)} | {method: direct_debit, mandate, iban (masked for a customer), account_holder, signed, signed_de, channel}, delivery: {channel: post, address} | {channel: email, address, consent, consent_de}, creditor: {name, creditor_id}, direct_debit_offered, next_mandate, mandate_text, changes? (clerk)}",
+            "description": "{account, holder, payment: {method: transfer, ended: {mandate, on, on_de, reason, reason_de, text_de} | null (the mandate a bank return ended)} | {method: direct_debit, mandate, iban (masked for a customer), account_holder, signed, signed_de, channel}, delivery: ({channel: post, address} | {channel: email, address, consent, consent_de} | {channel: peppol, address}) & {electronic_only}, creditor: {name, creditor_id}, direct_debit_offered, next_mandate, mandate_text, changes? (clerk)}",
             "headers": {
               "ETag": {
                 "description": "Strong tag of this resource's current state; send it back as If-Match",
@@ -1891,7 +1891,7 @@
     "/v1/deliveries/{number}/requeue": {
       "post": {
         "summary": "Queue a failed delivery again, by post when asked",
-        "description": "Roles: clerk.",
+        "description": "Roles: clerk. A business in Germany is not sent paper alone: 422 einvoice_route_missing.",
         "security": [
           {
             "bearer": []

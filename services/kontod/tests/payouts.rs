@@ -402,6 +402,36 @@ async fn a_generator_is_credited_and_paid_once_on(url: &str) {
     .await;
     assert_eq!(returned["state"], "returned");
     assert_eq!(returned["outcome_by"], "clerk:anna", "{returned}");
+
+    // mako learns what became of its remuneration, per charge, and nothing twice.
+    let told = outcomes(&app, TOKEN_P).await;
+    let seen: Vec<&str> = told.iter().filter_map(|o| o["state"].as_str()).collect();
+    assert_eq!(seen, ["paid_out", "returned"], "{told:?}");
+    let paid_out = &told[0];
+    assert_eq!(
+        (
+            paid_out["direction"].clone(),
+            paid_out["amount"]["value"].clone()
+        ),
+        (json!("out"), json!("100.20"))
+    );
+    let settled: Vec<&str> = paid_out["settled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["charge"].as_str())
+        .collect();
+    assert_eq!(settled, ["e-1", "e-2"], "{paid_out}");
+    assert_eq!(
+        (&told[1]["direction"], &told[1]["reason"]),
+        (&json!("out"), &json!("NARR")),
+        "the clerk's words stay in konto: {}",
+        told[1]
+    );
+    assert!(!told[1].to_string().contains("erloschen"));
+    for outcome in &told {
+        umbrella_check("payment-outcome@1", outcome);
+    }
     ok(
         &app,
         "POST",
@@ -584,4 +614,137 @@ async fn a_gutschrift_leaves_the_accounts_payments_open() {
         review["total"], "145.20",
         "the payment is paid back with it"
     );
+}
+
+/// Under `any`, mako's remuneration settles telco's invoice before the rest is paid out. mako
+/// reads the set-off and the payout per charge. telco's invoice was sealed elsewhere and names
+/// no charge, and payment-outcome@1 settles charges only: telco is told nothing.
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one credit from the Gutschrift to its set-off and payout"
+)]
+async fn a_credit_under_any_settles_the_other_engines_invoice() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = service(&sqlite(&dir)).await;
+    as_(
+        &app,
+        TOKEN_ADAPTER,
+        "POST",
+        "/v1/sites",
+        Some(&site(GEN, CONTRACT, "E-1/1", "feed-in")),
+    )
+    .await;
+    deliver(&app, &[feed_in("e-1", "-80.00", None)]).await;
+    as_(
+        &app,
+        TOKEN_P,
+        "POST",
+        "/v1/sections",
+        Some(&json!({ "sections": [{
+            "profile": "bill-section@1", "key": "einspeisung", "producer": "mako", "contract": CONTRACT,
+            "ordinal": 1, "title": "Einspeisung", "legal_basis": ["§ 19 EEG 2023"], "blocks": [],
+        }] })),
+    )
+    .await;
+    ok(
+        &app,
+        "PUT",
+        &format!("/v1/accounts/{GEN}/holder"),
+        Some(&holder()),
+    )
+    .await;
+    let entered = payout_account(&app, PAYEE).await;
+    verify(&app, TOKEN_D, &entered["payout_account"]["revision"]).await;
+    seal(&app).await;
+    let invoice = json!({
+        "number": "TK-1",
+        "digest": format!("sha256:{}", konto_core::Digest::of(b"TK-1")),
+        "account": GEN,
+        "issue_date": "2027-02-03",
+        "due_date": "2027-02-17",
+        "gross": "40.00",
+        "items": [{ "contract": "telco:contract/C-7", "section": "glasfaser", "category": "S", "rate": "19", "net": "33.61", "tax": "6.39" }],
+    });
+    as_(&app, TOKEN_TELCO, "POST", "/v1/receivables", Some(&invoice)).await;
+
+    // Without a rule a credit settles its own contract only: all of it is paid out.
+    let review = ok(&app, "POST", "/v1/payouts/review", Some(&run())).await;
+    assert_eq!(review["total"], "95.20");
+
+    // mako lets its remuneration settle every claim on the account.
+    let mut terms = contracts()[0]["terms"].clone();
+    terms["contract"] = json!(CONTRACT);
+    terms["set_off"] = json!("any");
+    let (status, answer) = send(
+        &app,
+        MAKO_KEY,
+        &[cloud("t-1", MAKO_SOURCE, "collection-terms", &terms)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, problem, _) = call(
+        &app,
+        "POST",
+        "/v1/payouts",
+        Some(TOKEN_A),
+        Some(&with(&run(), &json!({ "review": review["review"] }))),
+    )
+    .await;
+    assert_eq!(
+        (status, kind(&problem)),
+        (StatusCode::CONFLICT, "stale_evidence".into()),
+        "a changed rule makes the review stale: {problem}"
+    );
+    let review = ok(&app, "POST", "/v1/payouts/review", Some(&run())).await;
+    assert_eq!(review["total"], "55.20");
+    let paid = ok(
+        &app,
+        "POST",
+        "/v1/payouts",
+        Some(&with(&run(), &json!({ "review": review["review"] }))),
+    )
+    .await;
+    let id = paid["payouts"][0]["id"].as_str().unwrap().to_owned();
+    ok(
+        &app,
+        "POST",
+        &format!("/v1/payouts/{id}/outcome"),
+        Some(&json!({ "state": "executed", "on": "2027-02-22" })),
+    )
+    .await;
+
+    let mako = outcomes(&app, TOKEN_P).await;
+    let telco = outcomes(&app, TOKEN_TELCO).await;
+    let seen = |told: &[Value]| -> Vec<String> {
+        told.iter()
+            .map(|o| o["state"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(seen(&mako), ["set_off", "paid_out"], "{mako:?}");
+    assert_eq!(telco.len(), 0, "{telco:?}");
+    let parts = |o: &Value| -> Vec<(String, String)> {
+        o["settled"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["charge"].as_str().unwrap().to_owned(),
+                    s["amount"]["value"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(mako[0]["amount"]["value"], "40.00");
+    assert_eq!(parts(&mako[0]), [("e-1".to_owned(), "40.00".to_owned())]);
+    assert_eq!(parts(&mako[1]), [("e-1".to_owned(), "55.20".to_owned())]);
+    assert!(mako[0].get("direction").is_none());
+    for outcome in &mako {
+        assert!(
+            !outcome.to_string().contains("Solar Schmidt"),
+            "no name in an outcome"
+        );
+        umbrella_check("payment-outcome@1", outcome);
+    }
 }

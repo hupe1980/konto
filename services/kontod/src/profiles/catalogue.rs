@@ -30,7 +30,13 @@ pub const ACCOUNT_ERASED: EventType = EventType {
 };
 
 /// The role events.
-pub const ROLE: [&EventType; 3] = [&BILL_SEALED, &ORDER_REQUESTED, &ACCOUNT_ERASED];
+pub const ROLE: [&EventType; 5] = [
+    &BILL_SEALED,
+    &ORDER_REQUESTED,
+    &ACCOUNT_ERASED,
+    &super::outcome::PAYMENT_OUTCOME_EVENT,
+    &super::holder::HOLDER_CHANGED,
+];
 
 /// Whether kontod emits `name`.
 #[must_use]

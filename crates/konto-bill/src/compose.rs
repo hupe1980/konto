@@ -1,21 +1,21 @@
 //! Composition: lines, VAT and totals, derived once with the `billing` crate.
 //!
 //! A net-priced line has its VAT added. An end price is what the customer pays, so its VAT is
-//! taken out: per VAT group from the sum of the end prices, whose lines' nets then add up to
-//! that sum less the tax. Deriving the tax from the nets instead would miss an end price by a
-//! cent: no net yields 39,99 € at 19 %.
+//! taken out per line: its net is the end price ÷ (1 + rate), rounded once, and the VAT in it
+//! is the rest. A group's tax is that VAT plus its other lines' base × rate, rounded once.
+//! Deriving the tax from the nets alone would miss an end price by a cent: no net yields
+//! 39,99 € at 19 %.
 
 use std::collections::BTreeMap;
 
 use billing::{
     Amount, AmountScale, Currency, Document, ErrorKind, Exemption, Line, Location, Payment,
-    Percent, Price, Quantity, TaxCategory, UnitPrice, Vat, split_gross, split_gross_lines,
+    Percent, Price, Quantity, TaxCategory, UnitPrice, Vat,
 };
 use konto_core::{ChargeId, Digest, Refusal, RefusalKind, SectionKey};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::bill::turned;
 use crate::charge::{Charge, ChargeAmount, VatTreatment};
 use crate::request::BillRequest;
 
@@ -159,70 +159,45 @@ fn vat(charge: &Charge) -> Result<Vat, Refusal> {
     result.map_err(|e| refuse(&e, Some(&charge.id)))
 }
 
-/// The end prices of one bill, their VAT taken out.
+/// The end prices of one bill, their VAT taken out line by line.
 #[derive(Default)]
 struct EndPrices<'a> {
     /// Net and end price by charge.
     lines: BTreeMap<&'a ChargeId, (Decimal, Decimal)>,
-    /// By category and rate: the sum of the nets, the tax and the sum of the end prices.
-    groups: BTreeMap<(&'static str, Decimal), [Decimal; 3]>,
+    /// By category and rate: the sum of the nets and the sum of the end prices.
+    groups: BTreeMap<(&'static str, Decimal), [Decimal; 2]>,
 }
 
 impl<'a> EndPrices<'a> {
     fn of(order: &[(SectionKey, Vec<&'a Charge>)]) -> Result<Self, Refusal> {
-        type Group<'a> = (Vec<&'a ChargeId>, Vec<Decimal>, Vat);
-        let mut stated: BTreeMap<_, Group<'a>> = BTreeMap::new();
+        let mut out = Self::default();
         let charges = order.iter().flat_map(|(_, charges)| charges);
         for charge in charges.filter(|c| c.tax_included) {
             let vat = vat(charge)?;
-            let key = (vat.category().code(), vat.rate_percent().value());
-            let (ids, gross, _) = stated
-                .entry(key)
-                .or_insert_with(|| (Vec::new(), Vec::new(), vat));
-            ids.push(&charge.id);
-            gross.push(charge.stated()?);
-        }
-        let mut out = Self::default();
-        for (key, (ids, mut gross, vat)) in stated {
-            let sum = |values: &[Decimal]| {
-                values
-                    .iter()
-                    .try_fold(Decimal::ZERO, |sum, v| sum.checked_add(*v))
-                    .ok_or_else(Refusal::overflow)
-            };
-            let total = sum(&gross)?;
-            // Left-over cents go to the largest remainder, which is another line once the signs
-            // turn: split the positive orientation, so a credit is exactly its turned bill.
-            let first = gross.iter().copied().find(|g| !g.is_zero());
-            let turn = [total, first.unwrap_or_default()]
-                .iter()
-                .find(|v| !v.is_zero())
-                .is_some_and(Decimal::is_sign_negative);
-            let orient = |v: Decimal| if turn { turned(v) } else { v };
-            for g in &mut gross {
-                *g = orient(*g);
-            }
-            let (nets, tax) =
-                split_gross_lines(&gross, &vat, SCALE).map_err(|e| refuse(&e, None))?;
-            let nets = nets
-                .into_iter()
-                .map(|n| cents(n).map(orient))
-                .collect::<Result<Vec<_>, _>>()?;
-            out.groups
-                .insert(key, [sum(&nets)?, orient(cents(tax)?), total]);
-            for ((id, net), gross) in ids.into_iter().zip(nets).zip(gross) {
-                out.lines.insert(id, (net, orient(gross)));
-            }
+            let gross = charge.stated()?;
+            let net = net_of(charge, gross)?;
+            let [nets, grosses] = out
+                .groups
+                .entry((vat.category().code(), vat.rate_percent().value()))
+                .or_default();
+            *nets = nets.checked_add(net).ok_or_else(Refusal::overflow)?;
+            *grosses = grosses.checked_add(gross).ok_or_else(Refusal::overflow)?;
+            out.lines.insert(&charge.id, (net, gross));
         }
         Ok(out)
     }
 }
 
-/// The net in the end price `gross` of `charge`, on its own.
+/// The net in the end price `gross` of `charge`: gross ÷ (1 + rate), rounded once to the
+/// cent, half away from zero, so a credit's net is exactly its turned debit's.
 pub(crate) fn net_of(charge: &Charge, gross: Decimal) -> Result<Decimal, Refusal> {
-    let (net, _) =
-        split_gross(gross, &vat(charge)?, SCALE).map_err(|e| refuse(&e, Some(&charge.id)))?;
-    cents(net)
+    let share = Decimal::ONE_HUNDRED
+        .checked_add(vat(charge)?.rate_percent().value())
+        .ok_or_else(Refusal::overflow)?;
+    SCALE
+        .reduce_ratio(&[gross, Decimal::ONE_HUNDRED], &[share])
+        .and_then(|net: Amount| SCALE.decimal(net))
+        .map_err(|e| refuse(&e, Some(&charge.id)))
 }
 
 /// The net price per unit in an end price, for the e-invoice (BT-146), which knows no other.
@@ -392,13 +367,16 @@ pub fn compose(request: &BillRequest) -> Result<Computed, Refusal> {
             let base = cents(g.taxable_base())?;
             let (tax, gross) = match end_prices.groups.get(&(category, rate)) {
                 None => (cents(g.tax())?, None),
-                Some([net, tax, gross]) => {
-                    let priced_net = base.checked_sub(*net).ok_or_else(Refusal::overflow)?;
-                    let added = Amount::from_decimal(priced_net)
-                        .and_then(|base| g.vat().tax(base, SCALE))
+                Some([nets, gross]) => {
+                    // The end prices keep their VAT; the rest of the base is taxed once.
+                    let rest = base.checked_sub(*nets).ok_or_else(Refusal::overflow)?;
+                    let added = Amount::from_decimal(rest)
+                        .and_then(|rest| g.vat().tax(rest, SCALE))
                         .map_err(|e| refuse(&e, None))?;
-                    let tax = cents(added)?
-                        .checked_add(*tax)
+                    let added = cents(added)?;
+                    let tax = gross
+                        .checked_sub(*nets)
+                        .and_then(|kept| kept.checked_add(added))
                         .ok_or_else(Refusal::overflow)?;
                     (tax, Some(*gross))
                 }

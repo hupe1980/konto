@@ -39,7 +39,7 @@ pub use receivables::ReceivableRow;
 /// digest (a test keeps it so), so an older database is refused by name instead of failing on
 /// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod baseline a26f76cb49e2",
+    name: "kontod baseline 239168d18a3f",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -65,7 +65,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE holders (creditor TEXT NOT NULL, account TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, self_billing TEXT, folded TEXT NOT NULL, lead TEXT, since TEXT, stated BIGINT, PRIMARY KEY (creditor, account))",
         // What engines stated about an account's holder, in the order received. `holders`
         // names the holder id that leads (`lead`) and the statement in use (`since`, `stated`).
-        "CREATE TABLE holder_statements (creditor TEXT NOT NULL, engine TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, holder TEXT NOT NULL, valid_from TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, contracts TEXT NOT NULL, PRIMARY KEY (creditor, engine, reference), UNIQUE (creditor, account, seq))",
+        "CREATE TABLE holder_statements (creditor TEXT NOT NULL, engine TEXT NOT NULL, reference TEXT NOT NULL, account TEXT NOT NULL, seq BIGINT NOT NULL, holder TEXT NOT NULL, valid_from TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, delivery TEXT NOT NULL, contracts TEXT NOT NULL, document TEXT NOT NULL, PRIMARY KEY (creditor, engine, reference), UNIQUE (creditor, account, seq))",
         "CREATE TABLE deliveries (creditor TEXT NOT NULL, number TEXT NOT NULL, seq BIGINT NOT NULL, account TEXT NOT NULL, channel TEXT NOT NULL, address TEXT NOT NULL, document TEXT NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reference TEXT, reason TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, number))",
         "CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, created BIGINT NOT NULL)",
         "CREATE TABLE passkeys (id TEXT PRIMARY KEY, person TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL, used BIGINT)",
@@ -1127,7 +1127,9 @@ impl Store {
         account: &str,
         (body, delivery): (&str, &str),
         (actor, at): (&str, i64),
+        events: &[Outgoing],
     ) -> Result<bool, sqlx::Error> {
+        let writer = self.outbox.writer().await;
         let mut tx = self.pool.begin().await?;
         let done = sqlx::query(
             "UPDATE holders SET body = $1, delivery = $2, folded = $3 WHERE creditor = $4 AND account = $5",
@@ -1152,8 +1154,28 @@ impl Store {
             delivery,
         )
         .await?;
-        tx.commit().await?;
+        self.publish(tx, writer, events).await?;
         Ok(true)
+    }
+
+    /// The engine's statement in use, `(engine, document)`, when an engine stated the holder.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn leading_statement(
+        &self,
+        creditor: &str,
+        account: &str,
+    ) -> Result<Option<(String, String)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT s.engine, s.document FROM holder_statements s JOIN holders h ON h.creditor = s.creditor AND h.account = s.account WHERE s.creditor = $1 AND s.account = $2 AND s.holder = h.lead AND s.seq = h.stated",
+        )
+        .bind(creditor)
+        .bind(account)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
     }
 
     /// The account holder and its delivery channel, both as JSON.

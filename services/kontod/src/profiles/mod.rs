@@ -9,6 +9,7 @@ pub mod erasure;
 pub mod event;
 pub mod holder;
 pub mod order;
+pub mod outcome;
 pub mod product;
 pub mod rated;
 pub mod section;

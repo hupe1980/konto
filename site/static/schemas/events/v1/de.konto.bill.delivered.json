@@ -2,7 +2,7 @@
   "$id": "https://hupe1980.github.io/konto/schemas/events/v1/de.konto.bill.delivered.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "de.konto.bill.delivered",
-  "description": "A sealed bill reached its holder by e-mail or post.",
+  "description": "A sealed bill reached its holder by e-mail, over PEPPOL or by post.",
   "type": "object",
   "properties": {
     "creditor": {
@@ -47,6 +47,11 @@
           "description": "By post.",
           "type": "string",
           "const": "post"
+        },
+        {
+          "description": "Over PEPPOL.",
+          "type": "string",
+          "const": "peppol"
         }
       ]
     },

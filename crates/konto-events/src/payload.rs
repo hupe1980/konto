@@ -91,6 +91,8 @@ pub enum Channel {
     Email,
     /// By post.
     Post,
+    /// Over PEPPOL.
+    Peppol,
 }
 
 /// A person's decision on a proposed suspension.

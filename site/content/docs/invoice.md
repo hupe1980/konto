@@ -66,8 +66,9 @@ The e-invoice is EN 16931. konto builds it from the same `billing` document it c
 the bill from, through the `en16931` crate, and validates it against every rule of its
 profile before writing it:
 
-- **XRechnung 3.0**, the German CIUS, when the buyer has an electronic address: the
-  e-mail address bills go to, or a public buyer's Leitweg-ID (scheme `0204`).
+- **XRechnung 3.0**, the German CIUS, when the buyer has an electronic address: a PEPPOL
+  participant, the e-mail address bills go to, or a public buyer's Leitweg-ID (scheme
+  `0204`).
 - **EN 16931** itself for a household that gets its bills by post. XRechnung requires the
   buyer's electronic address (`PEPPOL-EN16931-R010`), which such a household has not given.
 
@@ -79,7 +80,7 @@ named `R-2027-000001-xrechnung.xml` or `R-2027-000001-en16931.xml`.
 |---|---|
 | Specification (BT-24) | `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`, or `urn:cen.eu:en16931:2017` |
 | Business process (BT-23) | the Peppol billing process (XRechnung) |
-| Buyer electronic address (BT-49) | the e-mail address, or the Leitweg-ID |
+| Buyer electronic address (BT-49) | the PEPPOL participant with its EAS scheme, else the e-mail address, else the Leitweg-ID |
 | Exemption (BT-120, BT-121) | for an exempt or reverse-charge line: its reason, its VATEX code, or both |
 | Buyer reference (BT-10) | the Leitweg-ID of a public buyer, otherwise the contract account |
 | Payment means | 59 SEPA direct debit with mandate and creditor identifier, or 58 credit transfer |

@@ -49,6 +49,9 @@ pub struct TermsDocument {
     pub blocks: Blocks,
     /// The norms the terms implement.
     pub legal_basis: Vec<String>,
+    /// Which debits the contract's credits may settle; absent means its own contract's.
+    #[serde(default)]
+    pub set_off: Option<konto_ledger::SetOff>,
     /// Engine detail, accepted and never read.
     #[serde(default)]
     #[expect(dead_code, reason = "the engine's detail; konto must not read it")]

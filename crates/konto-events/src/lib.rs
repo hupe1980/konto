@@ -116,10 +116,10 @@ pub mod bill {
     use crate::EventType;
     #[cfg(feature = "serde")]
     pub use crate::payload::Delivered;
-    /// A sealed bill reached its holder by e-mail or post.
+    /// A sealed bill reached its holder by e-mail, over PEPPOL or by post.
     pub const DELIVERED: EventType = own!(
         "de.konto.bill.delivered",
-        "A sealed bill reached its holder by e-mail or post."
+        "A sealed bill reached its holder by e-mail, over PEPPOL or by post."
     );
 }
 

@@ -69,7 +69,9 @@ pub(crate) async fn state_holder(
     };
     let stated = crate::profiles::holder::receive(&document, engine)?;
     let today = state.today();
-    let channel = if stated.buyer.electronic_address.is_some() {
+    let channel = if stated.buyer.peppol_id.is_some() {
+        Channel::Peppol
+    } else if stated.buyer.electronic_address.is_some() {
         // The document has no day of consent; the day it arrived is the one konto can prove.
         Channel::Email { consent: today }
     } else {
@@ -86,6 +88,7 @@ pub(crate) async fn state_holder(
         body: json(serde_json::to_string(&stated.buyer))?,
         delivery: json(serde_json::to_string(&channel))?,
         contracts: json(serde_json::to_string(&stated.contracts))?,
+        document: document.to_string(),
     };
     let now = (day::format(today), state.now().unix_timestamp());
     let kept = state

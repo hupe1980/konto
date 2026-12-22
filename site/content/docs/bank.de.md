@@ -135,8 +135,10 @@ curl -s -X PUT -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/
   noch in einer Verrechnung oder einem Lastschriftlauf, und was übrig ist, wird nicht
   ausgezahlt. Die Kontoansicht zeigt sie getrennt vom offenen Betrag, unter „Für einzelne
   Verträge bezahlt“.
-- **Die Engine erfährt es** mit `de.konto.payment.booked` und liest die Zahlung unter
-  `GET /v1/payments/{id}`: `amount`, `open` und `reserved`. Eine andere Engine erhält `404`.
+- **Die Engine erfährt es** mit einem `payment-outcome@1` (`booked`: Vertrag, RF-Referenz,
+  Betrag) und liest die Zahlung unter `GET /v1/payments/{id}`: `amount`, `open` und
+  `reserved`. Eine andere Engine erhält `404`. Siehe
+  [was eine Engine erfährt](@/docs/subscribe.de.md#what-an-engine-learns-about-money).
 - **Den Rest freigeben,** wenn der Vertrag endet: `POST /v1/payments/{id}/release`, durch die
   Engine oder einen Sachbearbeiter am Arbeitsplatz. Der Rest gleicht dann jeden offenen Posten
   aus oder wird als Guthaben ausgezahlt.
@@ -213,8 +215,9 @@ Schritt zurück:
   Fälligkeitstag. Für einen Vertrag vorgehaltenes Geld ist weg; ein ausgezahltes Guthaben ist
   wieder geschuldet.
 - **Der Verlauf sagt es:** „Zahlung bank-… zurückgebucht: Betrugsverdacht (FRAD)“.
-- **Die Engine erfährt es** mit `de.konto.payment.returned` (Zahlung, Konto, Vertrag, Grund,
-  Tag), und `GET /v1/payments/{id}` zeigt `returned`.
+- **Die Engine erfährt es** mit einem `payment-outcome@1` (`returned`: die wieder offenen
+  Positionen, der Rückgabegrund, der Tag), und `GET /v1/payments/{id}` zeigt `returned`. Eine
+  Rückbuchung durch einen Sachbearbeiter trägt `NARR`, „Grund im Text angegeben“.
 
 Eine Rückgabe trifft über Ende-zu-Ende-Referenz, Grund und Betrag. Ein wiederkehrender Betrag
 von derselben IBAN nennt keine bestimmte Überweisung; ein solcher Umsatz wartet, der

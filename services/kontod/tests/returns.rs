@@ -109,6 +109,10 @@ const TOP_UP: Booking<'static> = Booking {
     remittance: "<Strd><CdtrRefInf><Tp><CdOrPrtry><Cd>SCOR</Cd></CdOrPrtry></Tp><Ref>RF18539007547034</Ref></CdtrRefInf></Strd>",
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one top-up from the statement to its return and what each engine reads"
+)]
 async fn the_bank_takes_a_top_up_back_on(url: &str) {
     let (app, _) = service(url).await;
     holder(&app).await;
@@ -170,34 +174,63 @@ async fn the_bank_takes_a_top_up_back_on(url: &str) {
     );
     assert!(timeline.iter().all(|e| e.get("payment").is_none()));
 
-    // The contract's engine hears of it, another engine does not.
-    let feed = as_(&app, TOKEN_TELCO, "GET", "/v1/feed", None).await;
-    let event = feed["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["type"] == "de.konto.payment.returned")
-        .unwrap_or_else(|| panic!("{feed}"));
+    // The contract's engine reads both outcomes in the umbrella's words; another engine reads
+    // nothing, and the operator's own events reach no engine.
+    let outcomes = outcomes(&app, TOKEN_TELCO).await;
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    let (booked, returned) = (&outcomes[0], &outcomes[1]);
     assert_eq!(
-        (&event["data"]["contract"], &event["data"]["reason"]),
-        (&json!(MOBILE), &json!("FRAD")),
-        "{event}"
+        (
+            &booked["state"],
+            &booked["contract"],
+            &booked["rf_reference"],
+            &booked["direction"]
+        ),
+        (
+            &json!("booked"),
+            &json!(MOBILE),
+            &json!(REFERENCE),
+            &json!("in")
+        ),
+        "{booked}"
     );
-    let other = as_(&app, TOKEN_P, "GET", "/v1/feed", None)
+    assert_eq!(
+        booked["amount"],
+        json!({ "currency": "EUR", "value": "25.00", "scale": 2 })
+    );
+    assert_eq!(
+        (
+            &returned["state"],
+            &returned["payment"],
+            &returned["reason"],
+            &returned["on"]
+        ),
+        (
+            &json!("returned"),
+            &json!(paid),
+            &json!("FRAD"),
+            &json!("2027-01-20")
+        ),
+        "{returned}"
+    );
+    assert_eq!(returned["amount"]["value"], "25.00");
+    for doc in &outcomes {
+        umbrella_check("payment-outcome@1", doc);
+    }
+    assert_eq!(
+        common::outcomes(&app, TOKEN_P).await.len(),
+        0,
+        "mako reads nothing"
+    );
+    let own = as_(&app, TOKEN_TELCO, "GET", "/v1/feed", None)
         .await
         .to_string();
-    assert!(!other.contains("de.konto.payment.returned"), "{other}");
+    assert!(!own.contains("de.konto.payment.returned"), "{own}");
 
     // The same file again changes nothing.
     import(&app, &statement(&back)).await;
     assert_eq!(lines(&app).await.len(), 2);
-    let again = as_(&app, TOKEN_TELCO, "GET", "/v1/feed", None).await;
-    let returned = again["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| e["type"] == "de.konto.payment.returned");
-    assert_eq!(returned.count(), 1);
+    assert_eq!(self::outcomes(&app, TOKEN_TELCO).await.len(), 2);
 }
 
 #[tokio::test]

@@ -220,6 +220,58 @@ fn a_public_buyers_leitweg_id_is_the_buyer_reference() {
 }
 
 #[test]
+fn a_business_over_peppol_is_addressed_by_its_participant_and_validates() {
+    let mut r = household();
+    r.buyer.name = "Bäckerei Korn GmbH".into();
+    r.buyer.vat_id = Some("DE987654321".into());
+    r.buyer.business = true;
+    r.buyer.peppol_id = Some("0088:4012345000009".into());
+    let bill = sealed(&r);
+    let read = invoice(&bill).unwrap();
+    let address = read.buyer.electronic_address.as_ref().unwrap();
+    assert_eq!(
+        (address.scheme(), address.content()),
+        (Some("0088"), "4012345000009")
+    );
+    let xml = xrechnung(&bill, Syntax::Ubl).unwrap();
+    assert!(xml.contains("xrechnung"), "{xml}");
+    assert!(
+        xml.contains(r#"<cbc:EndpointID schemeID="0088">4012345000009</cbc:EndpointID>"#),
+        "{xml}"
+    );
+    let back = read_back(&xml);
+    assert_eq!(
+        back.buyer
+            .electronic_address
+            .as_ref()
+            .and_then(|a| a.scheme()),
+        Some("0088")
+    );
+}
+
+#[test]
+fn a_participant_needs_a_live_scheme_and_its_shape() {
+    for (participant, says) in [
+        ("4012345000009", "Schema"),
+        ("9958:991-01234-56", "0204"),
+        ("0088:51238696781", "13"),
+        ("9999:abc", "9999"),
+    ] {
+        let refused = konto_render::peppol(participant).unwrap_err();
+        assert!(
+            refused.message.contains(says),
+            "{participant}: {}",
+            refused.message
+        );
+    }
+    assert!(konto_render::peppol("0204:991-01234-56").is_ok());
+    // The buyer refuses a participant with a space before any scheme is looked up.
+    let mut r = household();
+    r.buyer.peppol_id = Some("0204:991 01234".into());
+    assert!(r.buyer.validate().is_err());
+}
+
+#[test]
 fn a_household_billed_by_post_gets_an_en16931_invoice_not_xrechnung() {
     let mut r = household();
     r.buyer.electronic_address = None;

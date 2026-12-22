@@ -23,6 +23,7 @@ use time::Date;
 use crate::auth::{Caller, Payer, Settings};
 use crate::emit::{Fact, OPERATOR, to};
 use crate::problem::Problem;
+use crate::profiles::outcome::{self, Direction, Movement};
 use crate::routes::Body;
 use crate::settings::{iban, masked, recent};
 use crate::state::{AppState, Command, payees};
@@ -522,23 +523,7 @@ pub(crate) async fn confirm(
             return Err(refusal.into());
         }
     };
-    let rows: Vec<PayoutRow> = paid
-        .iter()
-        .zip(&selected.paid)
-        .map(|(p, (_, target, _))| PayoutRow {
-            id: p.id.clone(),
-            run: review.id.as_str().to_owned(),
-            account: p.account.to_string(),
-            amount: p.amount.to_string(),
-            iban: target.iban.clone(),
-            name: target.name.clone(),
-            remittance: remittance(p),
-            state: "booked".into(),
-            outcome_on: None,
-            outcome_by: None,
-            reason: None,
-        })
-        .collect();
+    let rows = payout_rows(review.id.as_str(), &paid, &selected.paid);
     let total: Decimal = paid.iter().map(|p| p.amount).sum();
     let mut run = RunRow {
         id: review.id.as_str().to_owned(),
@@ -558,6 +543,17 @@ pub(crate) async fn confirm(
     };
     let answer = run_json(&run, &rows);
     let confirmed = confirmed(&state, &caller, &run, body.execution)?;
+    let mut events = outcome::set_offs(
+        &state,
+        &Fact::by(&caller, &run.id),
+        &tenant.books,
+        (
+            "payout",
+            rows.iter().map(|r| (r.account.as_str(), r.id.as_str())),
+        ),
+        body.on,
+    )?;
+    events.insert(0, confirmed);
     let kept = crate::idempotency::used(&review, &caller.actor, "payout", answer.to_string());
     state
         .commit(
@@ -568,11 +564,35 @@ pub(crate) async fn confirm(
             |w| {
                 w.review = Some(kept);
                 w.payout_run = Some((run, rows));
-                w.events = vec![confirmed];
+                w.events = events;
             },
         )
         .await?;
     Ok(Json(answer).into_response())
+}
+
+/// The run's transfers as stored, each to the verified account it was reviewed with.
+fn payout_rows(
+    run: &str,
+    paid: &[konto_ledger::Payout],
+    selected: &[(AccountId, PayoutAccount, Decimal)],
+) -> Vec<PayoutRow> {
+    paid.iter()
+        .zip(selected)
+        .map(|(p, (_, target, _))| PayoutRow {
+            id: p.id.clone(),
+            run: run.to_owned(),
+            account: p.account.to_string(),
+            amount: p.amount.to_string(),
+            iban: target.iban.clone(),
+            name: target.name.clone(),
+            remittance: remittance(p),
+            state: "booked".into(),
+            outcome_on: None,
+            outcome_by: None,
+            reason: None,
+        })
+        .collect()
 }
 
 /// A confirmed run, for the operator: its id, size and execution date, never an amount.
@@ -724,7 +744,8 @@ pub(crate) async fn book_return(
         amount,
         on,
     };
-    let returned = Fact::by(caller, &payout.id).own(
+    let fact = Fact::by(caller, &payout.id);
+    let mut events = vec![fact.own(
         state,
         &konto_events::payout::Returned {
             creditor: creditor.to_owned(),
@@ -734,7 +755,32 @@ pub(crate) async fn book_return(
             on,
         },
         to(&[OPERATOR]),
-    )?;
+    )?];
+    // The bank's code when the clerk entered one, else `NARR`: the reason was given as text.
+    let code = reason
+        .as_deref()
+        .filter(|r| {
+            r.len() == 4
+                && r.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        })
+        .unwrap_or("NARR");
+    let owed_again = tenant.books.payout_shares(&payout.id);
+    events.extend(
+        Movement {
+            account: &payout.account,
+            payment: &payout.id,
+            state: outcome::State::Returned,
+            direction: Some(Direction::Out),
+            on,
+            amount,
+            contract: None,
+            rf_reference: None,
+            reason: Some(code),
+            shares: &owed_again,
+        }
+        .emit(state, &fact)?,
+    );
     state
         .commit(
             &caller.creditor,
@@ -744,7 +790,7 @@ pub(crate) async fn book_return(
             |w| {
                 w.payout_return = Some((payout.id.clone(), day::format(on), reason));
                 w.bank_line = line;
-                w.events = vec![returned];
+                w.events = events;
             },
         )
         .await
@@ -759,6 +805,38 @@ pub(crate) async fn executed(
     on: Date,
 ) -> Result<bool, Problem> {
     let creditor = caller.creditor.as_str();
+    let fact = Fact::by(caller, &payout.id);
+    let mut events = vec![fact.own(
+        state,
+        &konto_events::payout::Executed {
+            creditor: creditor.to_owned(),
+            account: payout.account.clone(),
+            payout: payout.id.clone(),
+            run: payout.run.clone(),
+            on,
+        },
+        to(&[OPERATOR]),
+    )?];
+    let paid = {
+        let tenant = state.tenant(&caller.creditor).await?;
+        let tenant = tenant.lock().await;
+        tenant.books.payout_shares(&payout.id)
+    };
+    events.extend(
+        Movement {
+            account: &payout.account,
+            payment: &payout.id,
+            state: outcome::State::PaidOut,
+            direction: Some(Direction::Out),
+            on,
+            amount: payout.amount.parse().map_err(|_| Problem::Internal)?,
+            contract: None,
+            rf_reference: None,
+            reason: None,
+            shares: &paid,
+        }
+        .emit(state, &fact)?,
+    );
     state
         .store
         .payout_executed(
@@ -766,17 +844,7 @@ pub(crate) async fn executed(
             &payout.id,
             &day::format(on),
             (&caller.actor, state.now().unix_timestamp()),
-            &[Fact::by(caller, &payout.id).own(
-                state,
-                &konto_events::payout::Executed {
-                    creditor: creditor.to_owned(),
-                    account: payout.account.clone(),
-                    payout: payout.id.clone(),
-                    run: payout.run.clone(),
-                    on,
-                },
-                to(&[OPERATOR]),
-            )?],
+            &events,
         )
         .await
         .map_err(|e| db(&e))

@@ -141,7 +141,7 @@ pub(crate) async fn search(
     let mut results = Vec::with_capacity(named.len());
     for (account, matched, name) in named {
         let id = AccountId::new(account.as_str())?;
-        let closing = tenant.books.standing(&id)?.owed;
+        let closing = tenant.books.standing(&id)?.balance();
         let due = (closing > Decimal::ZERO)
             .then(|| {
                 tenant.books.items(&id).map(|items| {

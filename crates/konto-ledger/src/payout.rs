@@ -3,8 +3,9 @@
 //! A run is reviewed, then confirmed: the review binds every open item it read and each
 //! payee's payout-account revision, so a credit that changed or an account that was
 //! re-entered since makes the confirmation stale. Confirming books, per account, the
-//! debits cleared against the credits (oldest first) and an entry `payout/<id>` (receivable
-//! to bank) that clears the rest, so no credit is paid twice. A transfer the bank returns
+//! debits cleared against the credits that may settle them (oldest first) and an entry
+//! `payout/<id>` (receivable to bank) that clears the rest, so no credit is paid twice. A
+//! debit no credit may settle stays open. A transfer the bank returns
 //! is booked back as a new open credit.
 
 use doubleentry::Posting;
@@ -45,7 +46,7 @@ pub struct Payout {
     pub id: String,
     /// The account paid.
     pub account: AccountId,
-    /// What is paid: open credit less open debits.
+    /// What is paid: the open credit left once it settled the debits it may.
     #[serde(with = "rust_decimal::serde::str")]
     pub amount: Decimal,
     /// The bills whose credit it pays, in item order; empty for a Guthaben from payments.
@@ -71,8 +72,7 @@ impl Books {
             .items(account)?
             .into_iter()
             .partition(|i| i.side == Side::Credit);
-        let paired = pair(&debits, &credits);
-        let net = paired.free(&credits) - paired.owed();
+        let net = pair(&debits, &credits).free(&credits);
         Ok((net >= Decimal::new(1, 2)).then_some(net))
     }
 
@@ -100,7 +100,7 @@ impl Books {
                 .about(payee.account.as_str()));
             }
             let paired = pair(&debits, &credits);
-            let net = paired.free(&credits) - paired.owed();
+            let net = paired.free(&credits);
             if net < Decimal::new(1, 2) {
                 return Err(Refusal::new(
                     RefusalKind::NotBooked,

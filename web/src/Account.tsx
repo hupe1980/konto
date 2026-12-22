@@ -51,6 +51,15 @@ export function Account({
           )}
         </Card>
         {o.open.returned && owed && <Transfer open={o.open} returned={o.open.returned} />}
+        {o.open.payout && (
+          <Card>
+            <Label>Guthaben</Label>
+            <Figure>
+              <Money value={o.open.payout.amount} />
+            </Figure>
+            <p>{o.open.payout.text_de}</p>
+          </Card>
+        )}
         {bill && (
           <Card>
             <Label>

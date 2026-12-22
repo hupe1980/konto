@@ -104,6 +104,9 @@ pub enum RefusalKind {
     ReauthRequired,
     /// An agreement or consent the change needs was not given.
     ConsentMissing,
+    /// A business in Germany would receive bills on paper alone: it has neither a PEPPOL
+    /// participant nor an e-mail address for its e-invoice.
+    EinvoiceRouteMissing,
     /// Direct debit needs the creditor's Gläubiger-ID, which is not configured.
     DirectDebitUnavailable,
     /// A session with accounts at several creditors names none on an account or bill route.
@@ -195,7 +198,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 89] = [
+    pub const ALL: [Self; 90] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -243,6 +246,7 @@ impl RefusalKind {
         Self::ForeignOrigin,
         Self::ReauthRequired,
         Self::ConsentMissing,
+        Self::EinvoiceRouteMissing,
         Self::DirectDebitUnavailable,
         Self::CreditorRequired,
         Self::CorrectionUnknown,
@@ -338,6 +342,7 @@ impl RefusalKind {
             Self::ForeignOrigin => "foreign_origin",
             Self::ReauthRequired => "reauth_required",
             Self::ConsentMissing => "consent_missing",
+            Self::EinvoiceRouteMissing => "einvoice_route_missing",
             Self::DirectDebitUnavailable => "direct_debit_unavailable",
             Self::CreditorRequired => "creditor_required",
             Self::CorrectionUnknown => "correction_unknown",
@@ -479,6 +484,9 @@ impl RefusalKind {
                 "Zur Sicherheit erneut anmelden und die Änderung dann bestätigen."
             }
             Self::ConsentMissing => "Die Zustimmung erteilen, um fortzufahren.",
+            Self::EinvoiceRouteMissing => {
+                "Eine E-Mail-Adresse oder PEPPOL-Teilnehmerkennung für die E-Rechnung angeben."
+            }
             Self::DirectDebitUnavailable => {
                 "Per Überweisung zahlen; für Lastschriften fehlt die Gläubiger-ID des Unternehmens."
             }

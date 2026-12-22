@@ -329,6 +329,131 @@ async fn a_bill_names_the_holder_of_its_day_on(url: &str) {
     assert_eq!(billed_to(&app).await["address"]["lines"][0], "Neue Gasse 9");
 }
 
+/// A business in Germany gets an e-invoice on every route: over PEPPOL as XRechnung in UBL,
+/// asked for post by e-mail, and without either it is refused; a person keeps paper.
+async fn a_business_never_gets_paper_alone_on(url: &str) {
+    let (app, _, _) = service_with(url, &[]).await;
+    let mut buyer = request()["buyer"].clone();
+    buyer["name"] = json!("Bäckerei Korn GmbH");
+    buyer["vat_id"] = json!("DE987654321");
+    buyer.as_object_mut().unwrap().remove("electronic_address");
+    let paper = stated(HOLDER, &[CONTRACT], &buyer, "2027-01-01");
+    let (status, problem) = say(&app, TOKEN_P, &paper).await;
+    assert_eq!(
+        (status, kind(&problem)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "einvoice_route_missing"),
+        "{problem}"
+    );
+    let mut wrong = paper.clone();
+    wrong["delivery"] = json!({ "channel": "peppol", "peppol_id": "9958:991-01234-56" });
+    let (status, problem) = say(&app, TOKEN_P, &wrong).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(
+        problem["detail"].as_str().unwrap().contains("0204"),
+        "{problem}"
+    );
+
+    let mut by_post = paper.clone();
+    by_post["client_reference"] = json!("holder-post-with-mail");
+    by_post["contact"] = json!({ "email": "rechnung@korn.example" });
+    let (status, answer) = say(&app, TOKEN_P, &by_post).await;
+    assert_eq!(
+        (status, &answer["delivery"]),
+        (StatusCode::OK, &json!("email")),
+        "{answer}"
+    );
+
+    let mut peppol = paper.clone();
+    peppol["client_reference"] = json!("holder-peppol");
+    peppol["delivery"] = json!({ "channel": "peppol", "peppol_id": "0088:4012345000009" });
+    let (status, answer) = say(&app, TOKEN_P, &peppol).await;
+    assert_eq!(
+        (status, &answer["delivery"]),
+        (StatusCode::OK, &json!("peppol")),
+        "{answer}"
+    );
+    let read = view(&app).await;
+    assert_eq!(read["buyer"]["peppol_id"], "0088:4012345000009", "{read}");
+    assert_eq!(read["buyer"]["business"], true, "{read}");
+
+    // The clerk cannot put it back on paper.
+    let (status, problem, _) = call(
+        &app,
+        "PUT",
+        &format!("/v1/accounts/{ACCOUNT}/delivery"),
+        Some(TOKEN_A),
+        Some(&json!({ "channel": "post" })),
+    )
+    .await;
+    assert_eq!(
+        (status, kind(&problem)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "einvoice_route_missing"),
+        "{problem}"
+    );
+
+    money_path_without_holder(&app).await;
+    let sent = as_(&app, TOKEN_C, "GET", "/v1/deliveries", None).await;
+    let first = &sent["deliveries"][0];
+    assert_eq!(
+        (&first["channel"], &first["address"], &first["document"]),
+        (
+            &json!("peppol"),
+            &json!("0088:4012345000009"),
+            &json!("xrechnung-ubl")
+        ),
+        "{sent}"
+    );
+}
+
+/// A delivery changed in konto goes back to the engine whose statement leads the account, as
+/// its own statement with konto as producer; another engine hears nothing.
+async fn a_change_in_konto_goes_back_to_the_engine_on(url: &str) {
+    let (app, _, _) = service_with(url, &[]).await;
+    let delivery = format!("/v1/accounts/{ACCOUNT}/delivery");
+    let by_mail = json!({ "channel": "email", "address": "erika@example.de", "consent": true });
+    let changed = |feed: &Value| -> Vec<Value> {
+        feed["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["type"] == "de.konto.holder.changed")
+            .map(|e| e["data"].clone())
+            .collect()
+    };
+
+    // A holder a clerk typed in has no engine to tell.
+    ok(&app, "PUT", &path(), Some(&holder_body())).await;
+    ok(&app, "PUT", &delivery, Some(&by_mail)).await;
+    let feed = as_(&app, TOKEN_P, "GET", "/v1/feed", None).await;
+    assert_eq!(changed(&feed).len(), 0, "{feed}");
+
+    say(&app, TOKEN_P, &at("Musterstraße 4", "2027-01-01")).await;
+    ok(&app, "PUT", &delivery, Some(&by_mail)).await;
+    let feed = as_(&app, TOKEN_P, "GET", "/v1/feed", None).await;
+    let told = changed(&feed);
+    assert_eq!(told.len(), 1, "{feed}");
+    let doc = &told[0];
+    assert_eq!(
+        (&doc["producer"], &doc["holder"], &doc["contracts"]),
+        (&json!("konto"), &json!(HOLDER), &json!([CONTRACT]))
+    );
+    assert_eq!(
+        (&doc["delivery"]["channel"], &doc["contact"]["email"]),
+        (&json!("email"), &json!("erika@example.de"))
+    );
+    assert_eq!(doc["postal_address"]["street"], "Musterstraße 4");
+    umbrella_check("account-holder@1", doc);
+    let telco = as_(&app, TOKEN_TELCO, "GET", "/v1/feed", None).await;
+    assert_eq!(changed(&telco).len(), 0, "{telco}");
+
+    // Back to post.
+    ok(&app, "PUT", &delivery, Some(&json!({ "channel": "post" }))).await;
+    let feed = as_(&app, TOKEN_P, "GET", "/v1/feed", None).await;
+    let told = changed(&feed);
+    assert_eq!(told[1]["delivery"], json!({ "channel": "post" }));
+    umbrella_check("account-holder@1", &told[1]);
+}
+
 fn january_charges_alone() -> Value {
     let mut charges = january_charges();
     charges
@@ -386,4 +511,6 @@ scenarios! {
     what_konto_knows_better_stays => what_konto_knows_better_stays_on,
     an_erased_holder_does_not_return => an_erased_holder_does_not_return_on,
     a_bill_names_the_holder_of_its_day => a_bill_names_the_holder_of_its_day_on,
+    a_business_never_gets_paper_alone => a_business_never_gets_paper_alone_on,
+    a_change_in_konto_goes_back_to_the_engine => a_change_in_konto_goes_back_to_the_engine_on,
 }

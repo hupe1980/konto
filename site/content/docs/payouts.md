@@ -79,14 +79,21 @@ curl -s "${C[@]}" localhost:8080/v1/payouts -d '{"on":"2027-02-20","execution":"
 curl -s "${C[@]}" -o run.xml localhost:8080/v1/payout-runs/PO20270220…/pain.001
 ```
 
-The review pays every account whose open credit exceeds its open debits by at least a cent
-and whose payout account is verified, at most 1,000 per run (`more: true` beyond); the rest
-are skipped with `no_account` or `unverified`. Confirming books one transfer per account,
-clears the debits against the credits and the rest against the transfer, so no credit is
-paid twice, and keeps the run's pain.001.001.09 file: the same bytes on every read, for the
-operator's bank channel. A payout account changed since the review refuses `409
-payout_account_unverified`; a changed credit or set of accounts `409 stale_evidence`; a
-second confirmation `409 review_already_used`.
+The review pays every account with at least a cent of credit left once the debits its
+contracts allow are settled, and whose payout account is verified, at most 1,000 per run
+(`more: true` beyond); the rest are skipped with `no_account` or `unverified`. What a credit
+settles is its contract's `set_off` in [`collection-terms@1`](@/docs/collections.md):
+`own_contract` (the default) settles that contract's debits only, `none` nothing, `any`
+every debit on the account. A Gutschrift of 95,20 € beside an open 40,00 € invoice of
+another contract is paid in full unless its terms say `any`; then 55,20 € go out.
+
+Confirming books one transfer per account, clears the debits against the credits and the
+rest against the transfer, so no credit is paid twice, and keeps the run's pain.001.001.09
+file: the same bytes on every read, for the operator's bank channel. A payout account changed
+since the review refuses `409 payout_account_unverified`; a changed credit, set-off rule or
+set of accounts `409 stale_evidence`; a second confirmation `409 review_already_used`. The
+engines read the set-off and the payout per charge as
+[`payment-outcome@1`](@/docs/subscribe.md#what-an-engine-learns-about-money).
 
 ## What the bank did
 

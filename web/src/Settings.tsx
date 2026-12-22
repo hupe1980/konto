@@ -211,10 +211,13 @@ function Delivery({ settings: s, save, locked }: Part) {
   const [consent, setConsent] = useState(false);
   const [hint, setHint] = useState("");
 
+  // A business receives e-invoices by law and needs no consent to them.
+  const business = d.electronic_only;
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!mail.trim()) return setHint("Bitte eine E-Mail-Adresse angeben.");
-    if (!consent) return setHint("Bitte zustimmen.");
+    if (!consent && !business) return setHint("Bitte zustimmen.");
     setHint("");
     void save(
       "delivery",
@@ -230,7 +233,12 @@ function Delivery({ settings: s, save, locked }: Part) {
       </h2>
       {d.channel === "email" ? (
         <p>
-          Per E-Mail an <strong>{d.address}</strong>, zugestimmt am {d.consent_de}.
+          Per E-Mail an <strong>{d.address}</strong>
+          {business ? ", als E-Rechnung." : `, zugestimmt am ${d.consent_de}.`}
+        </p>
+      ) : d.channel === "peppol" ? (
+        <p>
+          Als E-Rechnung über PEPPOL an <strong>{d.address}</strong>.
         </p>
       ) : (
         <div>
@@ -250,12 +258,14 @@ function Delivery({ settings: s, save, locked }: Part) {
               value={mail}
               onChange={(e) => setMail(e.target.value)}
             />
-            <Check
-              label="Ich möchte meine Rechnungen per E-Mail erhalten."
-              name="consent"
-              checked={consent}
-              onChange={(e) => setConsent(e.target.checked)}
-            />
+            {!business && (
+              <Check
+                label="Ich möchte meine Rechnungen per E-Mail erhalten."
+                name="consent"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+            )}
             <Button type="submit" className="justify-self-start">
               {d.channel === "email" ? "Adresse ändern" : "Per E-Mail erhalten"}
             </Button>
@@ -263,7 +273,7 @@ function Delivery({ settings: s, save, locked }: Part) {
           </form>
         </More>
       )}
-      {d.channel === "email" && !locked && (
+      {d.channel === "email" && !business && !locked && (
         <Button
           variant="link"
           className="justify-self-start"

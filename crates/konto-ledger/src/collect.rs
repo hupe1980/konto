@@ -120,8 +120,7 @@ impl Books {
         collection: Date,
     ) -> Result<Option<Decimal>, Refusal> {
         let (debits, credits) = self.collectable_items(account, bills, collection)?;
-        let paired = pair(&debits, &credits);
-        let net = paired.owed() - paired.free(&credits);
+        let net = pair(&debits, &credits).owed();
         Ok((net >= Decimal::new(1, 2)).then_some(net))
     }
 
@@ -162,7 +161,7 @@ impl Books {
                 .about(debtor.account.as_str()));
             }
             let paired = pair(&debits, &credits);
-            let net = paired.owed() - paired.free(&credits);
+            let net = paired.owed();
             if net < Decimal::new(1, 2) {
                 return Err(Refusal::new(
                     RefusalKind::NotBooked,

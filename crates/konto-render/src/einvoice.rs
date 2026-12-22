@@ -82,16 +82,39 @@ fn seller(s: &Seller) -> Result<Party, Refusal> {
 
 fn buyer(b: &Buyer) -> Result<Party, Refusal> {
     let mut party = Party::new(b.name.clone(), address(&b.address)?);
-    // A public buyer is reached by its Leitweg-ID (EAS 0204) when it gave no e-mail address.
-    match (&b.electronic_address, &b.leitweg_id) {
-        (Some(e), _) => party = party.with_electronic_address(Identifier::email(e)),
-        (None, Some(leitweg)) => {
-            party = party.with_electronic_address(Identifier::schemed(leitweg, "0204"));
-        }
-        (None, None) => {}
+    // BT-49: the PEPPOL participant, else the e-mail address, else a public buyer's
+    // Leitweg-ID (EAS 0204).
+    let address = match (&b.peppol_id, &b.electronic_address, &b.leitweg_id) {
+        (Some(participant), _, _) => Some(peppol(participant)?),
+        (None, Some(e), _) => Some(Identifier::email(e)),
+        (None, None, Some(leitweg)) => Some(Identifier::schemed(leitweg, "0204")),
+        (None, None, None) => None,
+    };
+    if let Some(address) = address {
+        party = party.with_electronic_address(address);
     }
     party.vat_identifier.clone_from(&b.vat_id);
     Ok(party)
+}
+
+/// A PEPPOL participant `<scheme>:<id>` as BT-49, its scheme checked against the CEF EAS code
+/// list and its value where the scheme has a checkable shape.
+///
+/// # Errors
+///
+/// [`RefusalKind::InvalidText`] for a malformed id, an unknown or withdrawn scheme, or a value
+/// its scheme rejects.
+pub fn peppol(participant: &str) -> Result<Identifier, Refusal> {
+    let refused = |why: String| {
+        Refusal::new(
+            RefusalKind::InvalidText,
+            format!("Die PEPPOL-Teilnehmerkennung {participant} ist ungültig: {why}"),
+        )
+    };
+    let (scheme, value) = participant
+        .split_once(':')
+        .ok_or_else(|| refused("es fehlt das Schema, etwa 0088:4012345000009.".into()))?;
+    Identifier::eas(value, scheme).map_err(|e| refused(e.to_string()))
 }
 
 /// The generator as the Gutschrift's seller: its name and address, the tax identification
@@ -140,7 +163,7 @@ pub fn type_code(bill: &Bill) -> &'static str {
 pub fn is_xrechnung(bill: &Bill) -> bool {
     let b = &bill.request.buyer;
     bill.request.self_billing.is_none()
-        && (b.electronic_address.is_some() || b.leitweg_id.is_some())
+        && (b.electronic_address.is_some() || b.leitweg_id.is_some() || b.peppol_id.is_some())
 }
 
 /// The e-invoice a sealed bill is: the profile its XML follows, for every reader to name.

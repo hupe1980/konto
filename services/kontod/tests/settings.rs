@@ -413,7 +413,7 @@ async fn a_holder_chooses_email_with_consent_and_the_next_bill_goes_there() {
     assert_eq!(status, StatusCode::OK, "{email}");
     assert_eq!(
         email["delivery"],
-        json!({ "channel": "email", "address": "neu@example.de", "consent": "2027-03-01", "consent_de": "01.03.2027" })
+        json!({ "channel": "email", "address": "neu@example.de", "consent": "2027-03-01", "consent_de": "01.03.2027", "electronic_only": false })
     );
 
     // A clerk who records the holder again (a new address) keeps the chosen channel.

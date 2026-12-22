@@ -26,6 +26,7 @@ sends its rules as `collection-terms@1`, and konto evaluates them exactly.
 | plan | the instalment ranges the law allows |
 | letter blocks | the texts every letter must carry |
 | legal basis | the norms the terms implement, as the law cites them |
+| set-off | which debits a credit of the contract settles: `none`, `own_contract` (the default) or `any`; a feed-in credit, for one, may settle only what is undisputed or final [EEG 2023 § 27 Abs. 1 Satz 1] |
 
 Public holidays differ per Land and are an input; konto keeps no calendar of law.
 

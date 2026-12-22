@@ -17,8 +17,9 @@ sie stammt, und übergibt offene Forderungen an das Mahnwesen.
 Eine versiegelte Rechnung wird einmal gebucht. Sie wird zu einem offenen Posten je Vertrag auf
 der Rechnung: die Endpreise des Vertrags, seine Nettobeträge und deren Anteil an jeder
 Umsatzsteuergruppe, nach dem größten Rest aufgeteilt, sodass die Posten genau den
-Bruttobetrag der Rechnung ergeben. Die
-vorausbezahlten Abschläge der Rechnung werden in derselben Buchung mit ihr verrechnet.
+Bruttobetrag der Rechnung ergeben. Jeder Posten kennt die Anteile seiner Positionen, sodass
+was eine Zahlung, eine Verrechnung oder eine Auszahlung ausgleicht, je Position benannt ist.
+Die vorausbezahlten Abschläge der Rechnung werden in derselben Buchung mit ihr verrechnet.
 
 Jede Buchungszeile trägt die Dimensionen `bill`, `contract` und `due`; der Journaleintrag trägt
 die Rechnungsnummer und ihren Digest. Jede Forderung führt daher auf eine Rechnung zurück, die

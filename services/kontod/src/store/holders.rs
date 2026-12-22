@@ -26,6 +26,8 @@ pub struct StatementRow {
     pub delivery: String,
     /// The contracts it names, as a JSON list.
     pub contracts: String,
+    /// The `account-holder@1` document as received, to send a change made in konto back.
+    pub document: String,
 }
 
 /// What a statement means for the account.
@@ -260,7 +262,7 @@ impl Store {
         now: (&str, i64),
     ) -> Result<Kept, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let new = sqlx::query("INSERT INTO holder_statements (creditor, engine, reference, account, seq, holder, valid_from, digest, body, delivery, contracts) SELECT $1, $2, $3, $4, COALESCE(MAX(seq), 0) + 1, $5, $6, $7, $8, $9, $10 FROM holder_statements WHERE creditor = $1 AND account = $4 ON CONFLICT (creditor, engine, reference) DO NOTHING")
+        let new = sqlx::query("INSERT INTO holder_statements (creditor, engine, reference, account, seq, holder, valid_from, digest, body, delivery, contracts, document) SELECT $1, $2, $3, $4, COALESCE(MAX(seq), 0) + 1, $5, $6, $7, $8, $9, $10, $11 FROM holder_statements WHERE creditor = $1 AND account = $4 ON CONFLICT (creditor, engine, reference) DO NOTHING")
             .bind(creditor)
             .bind(&s.engine)
             .bind(&s.reference)
@@ -271,6 +273,7 @@ impl Store {
             .bind(&s.body)
             .bind(&s.delivery)
             .bind(&s.contracts)
+            .bind(&s.document)
             .execute(&mut *tx)
             .await?
             .rows_affected();

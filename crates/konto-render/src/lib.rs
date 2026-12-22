@@ -25,7 +25,8 @@ mod qr;
 mod view;
 
 pub use einvoice::{
-    EinvoiceProfile, MAX_LINE_NOTE, Syntax, einvoice_profile, invoice, is_xrechnung, xrechnung,
+    EinvoiceProfile, MAX_LINE_NOTE, Syntax, einvoice_profile, invoice, is_xrechnung, peppol,
+    xrechnung,
 };
 pub use html::{escape, html};
 pub use notice::{Notice, notice};

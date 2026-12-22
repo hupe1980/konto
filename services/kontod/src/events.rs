@@ -276,6 +276,20 @@ async fn apply(state: &AppState, sender: &Sender, e: &Event) -> Result<&'static 
                 )
                 .await
                 .map_err(|err| db(&err))?;
+            // The rule is a command: a run replays under the rule it was confirmed with.
+            let rule = document.set_off.unwrap_or_default();
+            let tenant = state.tenant(creditor).await?;
+            let mut tenant = tenant.lock().await;
+            if tenant.books.set_off(&terms.contract, rule) {
+                let command = crate::state::Command::SetOff {
+                    contract: terms.contract.clone(),
+                    rule,
+                };
+                let actor = format!("engine:{}", sender.engine);
+                state
+                    .commit(creditor, &actor, &mut tenant, &command, |_| {})
+                    .await?;
+            }
             Ok("applied")
         }
         Profile::ProductLifecycle => {

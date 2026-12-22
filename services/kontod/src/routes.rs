@@ -301,7 +301,8 @@ pub(crate) async fn payment(
     let posted = tenant.books.receive(&payment)?;
     if !posted.replayed {
         let payment_json = serde_json::to_string(&payment).map_err(|_| Problem::Internal)?;
-        let booked = Fact::by(&caller, payment.id.as_str()).own(
+        let fact = Fact::by(&caller, payment.id.as_str());
+        let mut events = vec![fact.own(
             &state,
             &konto_events::payment::Booked {
                 creditor: caller.creditor.to_string(),
@@ -310,8 +311,9 @@ pub(crate) async fn payment(
                 value_date: payment.date,
                 contract: payment.contract.as_ref().map(ToString::to_string),
             },
-            crate::earmarks::audience(payment.contract.as_ref()),
-        )?;
+            to(&[OPERATOR]),
+        )?];
+        events.extend(crate::earmarks::booked(&state, &fact, &payment, None)?);
         state
             .commit(
                 &caller.creditor,
@@ -326,7 +328,7 @@ pub(crate) async fn payment(
                         payment.account.to_string(),
                         payment_json,
                     ));
-                    w.events = vec![booked];
+                    w.events = events;
                 },
             )
             .await?;
@@ -552,9 +554,17 @@ pub(crate) async fn open_on(
             tenant.books.standing(account)?,
         )
     };
-    // What a contract's own payment is kept for lowers nothing else the customer owes.
-    let balance = standing.owed;
+    // What a contract's own payment is kept for lowers nothing else the customer owes; a
+    // credit its terms keep from being set off is paid out beside what is owed.
+    let balance = standing.balance();
     let owed = balance > rust_decimal::Decimal::ZERO;
+    let payout = (owed && standing.credit > rust_decimal::Decimal::ZERO).then(|| {
+        json!({
+            "amount": standing.credit.to_string(),
+            "amount_de": konto_core::format_eur(standing.credit),
+            "text_de": "Wird ausgezahlt, nicht mit dem offenen Betrag verrechnet.",
+        })
+    });
     let due = due.filter(|_| owed);
     let mut open = json!({
         "amount": balance.to_string(),
@@ -565,6 +575,7 @@ pub(crate) async fn open_on(
             |d| format!("fällig am {}", konto_core::format_date_de(d)),
         ),
         "reserved": reserved(state, creditor, standing.kept).await?,
+        "payout": payout,
         "debit": null,
         "returned": null,
         "notice": null,
@@ -1847,6 +1858,8 @@ pub(crate) enum Channel {
         #[serde(with = "day")]
         consent: Date,
     },
+    /// Over PEPPOL to the buyer's participant, as an XRechnung in UBL.
+    Peppol,
 }
 
 /// A holder's self-billing agreement [UStG § 14 Abs. 2 Satz 5], kept with the holder; the
@@ -1888,19 +1901,24 @@ pub(crate) fn postal(buyer: &Buyer) -> String {
     lines.join("\n")
 }
 
-/// The delivery a sealed bill gets: by e-mail when the holder agreed and has an address,
-/// otherwise by post. A public buyer reached electronically gets the XRechnung itself.
+/// The delivery a sealed bill gets: over PEPPOL to a participant, by e-mail when the holder
+/// agreed (a business needs no consent) and has an address, otherwise by post. Every PDF
+/// carries the EN 16931 XML; a public buyer reached by e-mail gets the XRechnung itself.
 fn delivery_of(bill: &Bill, account: &AccountId, channel: &Channel) -> Delivery {
     let buyer = &bill.request.buyer;
     let notice = konto_render::notice(bill);
-    let (channel, address) = match (channel, &buyer.electronic_address) {
-        (Channel::Email { .. }, Some(address)) => ("email", address.clone()),
+    let (channel, address) = match (channel, &buyer.peppol_id, &buyer.electronic_address) {
+        (Channel::Peppol, Some(participant), _) => ("peppol", participant.clone()),
+        (Channel::Email { .. }, _, Some(address)) => ("email", address.clone()),
+        (_, _, Some(address)) if buyer.business && buyer.address.country == "DE" => {
+            ("email", address.clone())
+        }
         _ => ("post", postal(buyer)),
     };
-    let document = if channel == "email" && buyer.leitweg_id.is_some() {
-        "xrechnung"
-    } else {
-        "pdf"
+    let document = match channel {
+        "peppol" => "xrechnung-ubl",
+        "email" if buyer.leitweg_id.is_some() => "xrechnung",
+        _ => "pdf",
     };
     Delivery {
         number: bill.number().map(ToString::to_string).unwrap_or_default(),
@@ -2164,10 +2182,10 @@ async fn advance(
                 creditor: creditor.to_owned(),
                 account: next.account.clone(),
                 bill: number.to_owned(),
-                channel: if next.channel == "post" {
-                    konto_events::Channel::Post
-                } else {
-                    konto_events::Channel::Email
+                channel: match next.channel.as_str() {
+                    "post" => konto_events::Channel::Post,
+                    "peppol" => konto_events::Channel::Peppol,
+                    _ => konto_events::Channel::Email,
                 },
                 on: state.now().date(),
             },
@@ -2241,9 +2259,20 @@ pub(crate) async fn delivery_requeue(
 ) -> Result<Json<Delivery>, Problem> {
     let post = match body.channel.as_deref() {
         None => None,
-        Some("post") => Some(postal(
-            &sealed_bill(&state, &caller, &number).await?.request.buyer,
-        )),
+        Some("post") => {
+            let buyer = sealed_bill(&state, &caller, &number).await?.request.buyer;
+            // A business in Germany receives the e-invoice, never paper alone [UStG § 14 Abs. 2
+            // Satz 2 Nr. 1].
+            if buyer.business && buyer.address.country == "DE" {
+                return Err(Problem::Refused(Refusal::new(
+                    RefusalKind::EinvoiceRouteMissing,
+                    format!(
+                        "Rechnung {number} geht an ein Unternehmen und bleibt elektronisch: die Adresse beim Rechnungsempfänger korrigieren und erneut senden."
+                    ),
+                )));
+            }
+            Some(postal(&buyer))
+        }
         Some(other) => {
             return Err(Problem::Rejected(
                 axum::http::StatusCode::UNPROCESSABLE_ENTITY,

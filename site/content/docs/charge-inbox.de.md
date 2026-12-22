@@ -105,10 +105,11 @@ plus 19 % sind 40,00 €. Nennen Sie den Preis, den der Kunde unterschrieben hat
 "tax_category": "S", "tax_rate": "0.19"
 ```
 
-- Der Kunde zahlt genau 39,99 €. konto rechnet die Umsatzsteuer aus der Summe aller
-  Endpreise eines Steuersatzes heraus [UStG § 10 Abs. 1 Satz 2], hier 33,61 € und 6,38 €, und
-  zeigt den Endpreis neben dem Netto am Bildschirm, in der PDF und in der Positionsbemerkung
-  der E-Rechnung.
+- Der Kunde zahlt genau 39,99 €. konto rechnet die Umsatzsteuer aus jedem Endpreis heraus,
+  einmal je Position gerundet [UStG § 10 Abs. 1 Satz 2], hier 33,61 € und 6,38 €, sodass die
+  Engine dasselbe Netto errechnet. Es zeigt den Endpreis neben dem Netto am Bildschirm, in der
+  PDF und in der Positionsbemerkung der E-Rechnung; `bill@1` nennt ihn als `gross` an der
+  Position und ihrer Steuergruppe.
 - Eine Position hat einen der beiden Beträge. Mit `gross_amount` enthält auch ein `unit_price`
   die Umsatzsteuer.
 - Endpreise und Nettopreise dürfen sich Rechnung, Abschnitt und Steuersatz teilen.

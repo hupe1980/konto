@@ -6,7 +6,7 @@ import { BillView } from "./Bill.tsx";
 import { useLoad } from "./load.ts";
 import type { BillAnswer } from "./types.ts";
 import { Button, Failure, Loading } from "./ui.tsx";
-import "./design/tokens.css";
+import "./design/konto.css";
 
 /** The Arbeitspreis; a bill from kontod has its engine in front, `mako:strom-…`. */
 const LINE = "strom-2027-01-arbeit";
