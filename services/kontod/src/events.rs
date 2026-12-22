@@ -201,15 +201,8 @@ fn conflict(e: &Event) -> Problem {
 }
 
 fn data<T: for<'de> Deserialize<'de>>(e: &Event) -> Result<T, Problem> {
-    T::deserialize(&e.data).map_err(|err| {
-        Problem::Refused(
-            Refusal::new(
-                RefusalKind::EventInvalid,
-                format!("Das Ereignis {} entspricht nicht dem Profil: {err}.", e.id),
-            )
-            .about(e.id.clone()),
-        )
-    })
+    crate::profiles::parse(&e.data, &format!("Das Ereignis {}", e.id))
+        .map_err(|r| Problem::Refused(r.about(e.id.clone())))
 }
 
 fn foreign_engine(e: &Event, named: &str, sender: &Sender) -> Problem {

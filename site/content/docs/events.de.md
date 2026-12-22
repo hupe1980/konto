@@ -86,7 +86,8 @@ Jede Standard-Webhooks-Bibliothek signiert so.
   JSON; `data` ein Objekt. Eine Ablehnung (`event_invalid`) nennt Position und ID des
   Events.
 - **Die Daten.** Jedes Dokument muss zu seinem Profil passen, wie es die ungültigen Fälle
-  des Dachprojekts nicht tun; eine Position wird wie bei `POST /v1/charges` geprüft. Ein
+  des Dachprojekts nicht tun; eine Ablehnung (`document_invalid`) nennt den Pfad des Felds.
+  Eine Position wird wie bei `POST /v1/charges` geprüft. Ein
   Feld, das konto nicht kennt, wird ignoriert, nie gespeichert oder weitergegeben, daher
   bricht eine additive Änderung eines Profils nichts. Eine `O`-Position braucht keine
   `tax_rate`.

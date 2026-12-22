@@ -81,7 +81,8 @@ under the key decoded from `whsec_`. Every Standard Webhooks library signs this 
   `dataregulation` is set; `datacontenttype`, if given, JSON; `data` an object. A refusal
   (`event_invalid`) names the event's position and id.
 - **The data.** Each document must fit its profile, as the umbrella's invalid cases do
-  not; a charge is checked as on `POST /v1/charges`. A field konto does not know is
+  not; a refusal (`document_invalid`) names the member's path. A charge is checked as on
+  `POST /v1/charges`. A field konto does not know is
   ignored, never stored or passed on, so an additive change to a profile breaks nothing.
   An `O` line needs no `tax_rate`.
 

@@ -29,12 +29,18 @@ POST /v1/accounts/VK-1000123/holder
   "postal_address": { "street": "Musterstraße", "house_number": "4",
                       "postal_code": "12345", "city": "Musterstadt", "country": "DE" },
   "contact": { "email": "erika@example.org" },
-  "delivery": { "channel": "email" },
+  "delivery": { "channel": "email", "consented_on": "2026-11-28" },
   "language": "de",
   "valid_from": "2027-01-01"
 }
 # {"account":"VK-1000123","holder":"mako:holder/H-4711","use":"now","valid_from":"2027-01-01","delivery":"email"}
 ```
+
+Eine Person wird in Teilen (`title`, `given_name`, `family_name`) oder ganz als `full_name`
+genannt, für ein System mit nur einem Namensfeld; die Rechnung trägt einen ganzen Namen wie
+gemeldet, nie zerlegt. Ein Feld, das das Profil nicht kennt, oder ein fehlendes wird mit
+`422 document_invalid` abgelehnt, und das Detail nennt seinen Pfad, etwa
+`party: unknown field nickname`.
 
 Ein Umzug oder ein neuer Name ist eine neue Meldung mit neuer `client_reference` und dem Tag,
 ab dem sie gilt; `use` sagt, was konto daraus gemacht hat:
@@ -56,7 +62,7 @@ Meldung so:
 
 | `channel` | konto |
 |---|---|
-| `email` | per E-Mail; der Tag, an dem die Meldung eintraf, wird als Zustimmung festgehalten |
+| `email` | per E-Mail; `consented_on`, sonst der Tag, an dem die Meldung eintraf, wird als Zustimmung festgehalten [UStG § 14 Abs. 1 Satz 5]; ein künftiger Tag wird abgelehnt |
 | `post` | per Post |
 | `portal` | per E-Mail an `contact.email`, ohne Adresse per Post; im Portal steht die Rechnung in jedem Fall |
 | `peppol` | über PEPPOL an `peppol_id`, als XRechnung in UBL; das Schema muss ein gültiger EAS-Code sein, und eine Teilnehmerkennung `0204:…` ist zugleich die Leitweg-ID auf der Rechnung |
@@ -71,7 +77,7 @@ Hat der Inhaber oder ein Sachbearbeiter die Zustellung in konto gewählt, gilt d
 spätere Meldungen ändern sie nicht mehr. Die Engine, deren Meldung das Konto führt, erfährt
 die Wahl in derselben Transaktion: `de.konto.holder.changed` trägt ihr eigenes
 `account-holder@1` zurück, mit `producer` `konto`, der neuen `delivery` und `contact.email`
-und dem Tag der Änderung als `valid_from`.
+und dem Tag der Änderung als `valid_from` und, bei E-Mail, als `consented_on`.
 
 Ohne eine Engine, die Inhaber meldet, erfasst ein Sachbearbeiter den Käufer; er kann ihn auch
 berichtigen:

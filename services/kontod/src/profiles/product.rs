@@ -141,10 +141,9 @@ const TERMINATION: [&str; 4] = [
 ///
 /// # Errors
 ///
-/// [`konto_core::RefusalKind::EventInvalid`] for anything the profile does not allow.
+/// [`konto_core::RefusalKind::DocumentInvalid`] for anything the profile does not allow.
 pub fn receive(data: &Value) -> Result<Product, Refusal> {
-    let d = Document::deserialize(data)
-        .map_err(|e| invalid(format!("Das Dokument entspricht nicht dem Profil: {e}.")))?;
+    let d: Document = super::parse(data, "Das Dokument")?;
     if d.profile != PRODUCT_LIFECYCLE {
         return Err(invalid(format!("Unbekanntes Profil {}.", d.profile)));
     }

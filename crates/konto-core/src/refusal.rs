@@ -123,8 +123,10 @@ pub enum RefusalKind {
     CorrectionConflict,
     /// An event without a valid webhook signature of a configured sender.
     EventSignature,
-    /// An event whose envelope or data the profile does not allow.
+    /// An event whose envelope CloudEvents or konto's sender rules do not allow.
     EventInvalid,
+    /// A profile document with a member its profile does not allow, lacks or types otherwise.
+    DocumentInvalid,
     /// An event id seen before from the same sender and source, with other content.
     EventConflict,
     /// An event of a profile konto does not consume.
@@ -198,7 +200,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 90] = [
+    pub const ALL: [Self; 91] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -255,6 +257,7 @@ impl RefusalKind {
         Self::CorrectionConflict,
         Self::EventSignature,
         Self::EventInvalid,
+        Self::DocumentInvalid,
         Self::EventConflict,
         Self::ProfileNotConsumed,
         Self::TermsMissing,
@@ -351,6 +354,7 @@ impl RefusalKind {
             Self::CorrectionConflict => "correction_conflict",
             Self::EventSignature => "event_signature",
             Self::EventInvalid => "event_invalid",
+            Self::DocumentInvalid => "document_invalid",
             Self::EventConflict => "event_conflict",
             Self::ProfileNotConsumed => "profile_not_consumed",
             Self::TermsMissing => "terms_missing",
@@ -506,7 +510,10 @@ impl RefusalKind {
             Self::EventSignature => {
                 "Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen."
             }
-            Self::EventInvalid => "Das Ereignis nach dem Profil im dataschema korrigieren.",
+            Self::EventInvalid => "Den Umschlag des Ereignisses nach CloudEvents korrigieren.",
+            Self::DocumentInvalid => {
+                "Das Dokument nach seinem Profil korrigieren; die Meldung nennt das Feld."
+            }
             Self::EventConflict => {
                 "Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet."
             }

@@ -358,10 +358,9 @@ fn reason(reason: Option<&Reason>) -> Result<Option<String>, Refusal> {
 ///
 /// # Errors
 ///
-/// [`konto_core::RefusalKind::EventInvalid`] for anything the profile does not allow.
+/// [`konto_core::RefusalKind::DocumentInvalid`] for anything the profile does not allow.
 pub fn outcome(data: &Value) -> Result<Outcome, Refusal> {
-    let d = Document::deserialize(data)
-        .map_err(|e| invalid(format!("Das Dokument entspricht nicht dem Profil: {e}.")))?;
+    let d: Document = super::parse(data, "Das Dokument")?;
     if d.profile != ORDER {
         return Err(invalid(format!("Unbekanntes Profil {}.", d.profile)));
     }

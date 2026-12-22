@@ -4,7 +4,7 @@
 //! phone number and the language are not kept.
 
 use konto_bill::{Address, Buyer};
-use konto_core::{Refusal, RefusalKind, day};
+use konto_core::{Refusal, RefusalKind, day, day_option};
 use serde::Deserialize;
 use serde_json::Value;
 use time::Date;
@@ -43,7 +43,8 @@ pub(crate) fn changed(
     doc["valid_from"] = day::format(on).into();
     match email {
         Some(address) => {
-            doc["delivery"] = serde_json::json!({ "channel": "email" });
+            doc["delivery"] =
+                serde_json::json!({ "channel": "email", "consented_on": day::format(on) });
             if !doc["contact"].is_object() {
                 doc["contact"] = serde_json::json!({});
             }
@@ -88,7 +89,11 @@ enum Party {
         title: Option<String>,
         #[serde(default)]
         given_name: Option<String>,
-        family_name: String,
+        #[serde(default)]
+        family_name: Option<String>,
+        /// The whole name, for a sender that keeps no parts; never split.
+        #[serde(default)]
+        full_name: Option<String>,
     },
     Organization {
         name: String,
@@ -128,6 +133,8 @@ struct DeliveryDocument {
     channel: Channel,
     #[serde(default)]
     peppol_id: Option<String>,
+    #[serde(default, with = "day_option")]
+    consented_on: Option<Date>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -152,12 +159,14 @@ pub struct Stated {
     pub buyer: Buyer,
     /// The day it applies from.
     pub valid_from: Date,
+    /// The day the holder agreed to electronic bills, as the engine recorded it.
+    pub consented_on: Option<Date>,
     /// `sha256:` over the RFC 8785 form of the document as received.
     pub digest: String,
 }
 
 fn invalid(why: impl Into<String>) -> Refusal {
-    Refusal::new(RefusalKind::InvalidText, why)
+    Refusal::new(RefusalKind::DocumentInvalid, why)
 }
 
 /// Map an `account-holder@1` document that `engine` sent.
@@ -170,8 +179,7 @@ fn invalid(why: impl Into<String>) -> Refusal {
 /// [`RefusalKind::ForeignContract`] when the producer, the holder or a contract is not the
 /// engine's; otherwise the first member a bill cannot carry.
 pub fn receive(document: &Value, engine: &str) -> Result<Stated, Refusal> {
-    let doc: HolderDocument = serde_json::from_value(document.clone())
-        .map_err(|e| invalid(format!("Kein {ACCOUNT_HOLDER}-Dokument: {e}.")))?;
+    let doc: HolderDocument = super::parse(document, "Die Angabe zum Inhaber")?;
     if doc.profile != ACCOUNT_HOLDER {
         return Err(invalid(format!("Unbekanntes Profil {}.", doc.profile)));
     }
@@ -211,6 +219,7 @@ pub fn receive(document: &Value, engine: &str) -> Result<Stated, Refusal> {
         holder: doc.holder,
         contracts: doc.contracts,
         buyer,
+        consented_on: doc.delivery.consented_on,
         valid_from: doc.valid_from,
         digest: super::digest(document)?,
     })
@@ -231,29 +240,57 @@ fn language(tag: &str) -> Result<(), Refusal> {
     }
 }
 
+/// The non-blank `parts`, trimmed and joined by a space.
+fn words(parts: &[Option<&String>]) -> String {
+    parts
+        .iter()
+        .flatten()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A person's name in parts or whole, never both; a whole name is taken as given.
+fn person(
+    title: Option<&String>,
+    given_name: Option<&String>,
+    family_name: Option<&String>,
+    full_name: Option<&String>,
+) -> Result<String, Refusal> {
+    match (given_name, family_name, full_name) {
+        (_, Some(family), None) => {
+            id("Der Nachname (party.family_name)", family, 100)?;
+            Ok(words(&[title, given_name, Some(family)]))
+        }
+        (None, None, Some(full)) => {
+            id("Der Name (party.full_name)", full, 200)?;
+            Ok(words(&[title, Some(full)]))
+        }
+        (_, None, None) => Err(invalid(
+            "party: Es fehlt der Name, in Teilen (family_name) oder ganz (full_name).",
+        )),
+        (_, _, Some(_)) => Err(invalid(
+            "party: Der Name steht in Teilen (given_name, family_name) oder ganz (full_name), nicht beides.",
+        )),
+    }
+}
+
 fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
-    let words = |parts: &[Option<&String>]| {
-        parts
-            .iter()
-            .flatten()
-            .map(|p| p.trim())
-            .filter(|p| !p.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
     let (name, vat_id, attention, business) = match &doc.party {
         Party::Individual {
             title,
             given_name,
             family_name,
+            full_name,
         } => {
-            id("Der Nachname", family_name, 100)?;
-            (
-                words(&[title.as_ref(), given_name.as_ref(), Some(family_name)]),
-                None,
-                None,
-                false,
-            )
+            let name = person(
+                title.as_ref(),
+                given_name.as_ref(),
+                family_name.as_ref(),
+                full_name.as_ref(),
+            )?;
+            (name, None, None, false)
         }
         Party::Organization {
             name,
@@ -289,6 +326,13 @@ fn buyer(doc: &HolderDocument) -> Result<Buyer, Refusal> {
         })?),
         Channel::Post | Channel::Peppol => None,
     };
+    if doc.delivery.consented_on.is_some()
+        && matches!(doc.delivery.channel, Channel::Post | Channel::Peppol)
+    {
+        return Err(invalid(
+            "delivery.consented_on: Eine Zustimmung zu elektronischen Rechnungen gehört nur zu email und portal.",
+        ));
+    }
     let peppol_id = match (doc.delivery.channel, doc.delivery.peppol_id.as_deref()) {
         (Channel::Peppol, Some(participant)) => {
             konto_render::peppol(participant)?;

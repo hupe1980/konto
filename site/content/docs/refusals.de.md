@@ -84,7 +84,8 @@ gleich mit dem Code.
 | `correction_unbalanced` | 422 | Eine Korrektur würde eine Position doppelt abrechnen: Sie führt sie über null hinaus oder rechnet sie zu einer anderen Einheit oder einem anderen Preis ab, während sie noch zum bisherigen steht. | Höchstens bis null korrigieren; einen neuen Preis als Storno und Neuberechnung in einer Lieferung senden. |
 | `correction_conflict` | 409 | Eine andere Lieferung hat dieselbe Position im selben Moment korrigiert; nichts wurde gespeichert. | Die Lieferung unverändert erneut senden. |
 | `event_signature` | 401 | Ein Event ohne gültige Webhook-Signatur eines konfigurierten Absenders. | Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen. |
-| `event_invalid` | 422 | Ein Event, dessen Envelope oder Daten das Profil nicht zulässt. | Das Ereignis nach dem Profil im dataschema korrigieren. |
+| `event_invalid` | 422 | Ein Event, dessen Umschlag CloudEvents oder die Absenderregeln von konto nicht zulassen. | Den Umschlag des Ereignisses nach CloudEvents korrigieren. |
+| `document_invalid` | 422 | Ein Profildokument mit einem Feld, das sein Profil nicht zulässt, das fehlt oder einen anderen Typ hat. Das Detail nennt den Pfad des Felds, etwa `party: unknown field nickname`. | Das Dokument nach seinem Profil korrigieren; die Meldung nennt das Feld. |
 | `event_conflict` | 422 | Eine Event-ID, die zuvor vom selben Absender und derselben Quelle mit anderem Inhalt gesehen wurde. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
 | `profile_not_consumed` | 422 | Ein Event eines Profils, das konto nicht verarbeitet. | Dieses Profil nicht an konto senden; konto liest es nicht. |
 | `terms_missing` | 422 | Für den Vertrag sind keine Inkassobedingungen gespeichert. | Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben. |

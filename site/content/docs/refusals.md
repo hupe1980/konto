@@ -82,7 +82,8 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `correction_unbalanced` | 422 | A correction would bill a line twice: it takes the line past zero, or bills it at another unit or price while the line still stands at its own. | Höchstens bis null korrigieren; einen neuen Preis als Storno und Neuberechnung in einer Lieferung senden. |
 | `correction_conflict` | 409 | Another delivery corrected the same line at the same moment; nothing was stored. | Die Lieferung unverändert erneut senden. |
 | `event_signature` | 401 | An event without a valid webhook signature of a configured sender. | Mit dem Signaturschlüssel des Absenders signieren und die Uhrzeit prüfen. |
-| `event_invalid` | 422 | An event whose envelope or data the profile does not allow. | Das Ereignis nach dem Profil im dataschema korrigieren. |
+| `event_invalid` | 422 | An event whose envelope CloudEvents or konto's sender rules do not allow. | Den Umschlag des Ereignisses nach CloudEvents korrigieren. |
+| `document_invalid` | 422 | A profile document with a member its profile does not allow, lacks or types otherwise. The detail names the member's path, such as `party: unknown field nickname`. | Das Dokument nach seinem Profil korrigieren; die Meldung nennt das Feld. |
 | `event_conflict` | 422 | An event id seen before from the same sender and source, with other content. | Für geänderten Inhalt eine neue Ereignis-ID verwenden; IDs werden nie wiederverwendet. |
 | `profile_not_consumed` | 422 | An event of a profile konto does not consume. | Dieses Profil nicht an konto senden; konto liest es nicht. |
 | `terms_missing` | 422 | No collection terms are stored for the contract. | Die Inkassobedingungen des Vertrags vom Erzeuger senden lassen oder mitgeben. |

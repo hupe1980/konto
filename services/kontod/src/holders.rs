@@ -69,11 +69,20 @@ pub(crate) async fn state_holder(
     };
     let stated = crate::profiles::holder::receive(&document, engine)?;
     let today = state.today();
+    if stated.consented_on.is_some_and(|day| day > today) {
+        return Err(Problem::Refused(Refusal::new(
+            RefusalKind::DocumentInvalid,
+            "delivery.consented_on: Eine Zustimmung liegt nicht in der Zukunft.",
+        )));
+    }
     let channel = if stated.buyer.peppol_id.is_some() {
         Channel::Peppol
     } else if stated.buyer.electronic_address.is_some() {
-        // The document has no day of consent; the day it arrived is the one konto can prove.
-        Channel::Email { consent: today }
+        // Without the engine's day of consent, the day the document arrived is the one konto
+        // can prove [UStG § 14 Abs. 1 Satz 5].
+        Channel::Email {
+            consent: stated.consented_on.unwrap_or(today),
+        }
     } else {
         Channel::Post
     };

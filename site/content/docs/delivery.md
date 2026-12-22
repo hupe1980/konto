@@ -28,12 +28,17 @@ POST /v1/accounts/VK-1000123/holder
   "postal_address": { "street": "Musterstraße", "house_number": "4",
                       "postal_code": "12345", "city": "Musterstadt", "country": "DE" },
   "contact": { "email": "erika@example.org" },
-  "delivery": { "channel": "email" },
+  "delivery": { "channel": "email", "consented_on": "2026-11-28" },
   "language": "de",
   "valid_from": "2027-01-01"
 }
 # {"account":"VK-1000123","holder":"mako:holder/H-4711","use":"now","valid_from":"2027-01-01","delivery":"email"}
 ```
+
+A person is named in parts (`title`, `given_name`, `family_name`) or whole as `full_name`,
+for a system that keeps one name field; the bill carries a whole name as given, never split.
+A member the profile does not know, or a missing one, is refused `422 document_invalid`, and
+the detail names its path, such as `party: unknown field nickname`.
 
 A move or a new name is a new statement with a new `client_reference` and the day it holds
 from; `use` says what konto made of it:
@@ -55,7 +60,7 @@ like this:
 
 | `channel` | konto |
 |---|---|
-| `email` | by e-mail; the day the statement arrived is recorded as the consent |
+| `email` | by e-mail; `consented_on`, else the day the statement arrived, is recorded as the consent [UStG § 14 Abs. 1 Satz 5]; a future day is refused |
 | `post` | by post |
 | `portal` | by e-mail to `contact.email`, by post without one; the bill is in the portal either way |
 | `peppol` | over PEPPOL to `peppol_id`, as XRechnung in UBL; the scheme must be a live EAS code, and a participant `0204:…` is also the Leitweg-ID on the bill |
@@ -70,7 +75,7 @@ Once the holder or a clerk has chosen the delivery in konto, that choice stands 
 statements no longer change it. The engine whose statement leads the account learns of the
 choice in the same transaction: `de.konto.holder.changed` carries its own `account-holder@1`
 back, with `producer` `konto`, the new `delivery` and `contact.email`, and the day of the
-change as `valid_from`.
+change as `valid_from` and, for e-mail, as `consented_on`.
 
 Without an engine that states holders, a clerk records the buyer, and may correct one:
 

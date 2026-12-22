@@ -9,7 +9,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use konto_bill::{Bill, Charge};
-use konto_core::{AccountId, Refusal, RefusalKind};
+use konto_core::AccountId;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -174,12 +174,7 @@ pub(crate) async fn confirm(
     {
         return Err(Problem::NotFound(format!("Keine Löschung {id}.")));
     }
-    let confirmation: Confirmation = serde_json::from_value(body.clone()).map_err(|e| {
-        Problem::Refused(Refusal::new(
-            RefusalKind::InvalidText,
-            format!("Keine Bestätigung nach erasure@1: {e}."),
-        ))
-    })?;
+    let confirmation: Confirmation = crate::profiles::parse(&body, "Die Bestätigung")?;
     confirmation.check(&id)?;
     state
         .store

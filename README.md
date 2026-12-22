@@ -102,8 +102,8 @@ Nothing is done until `just ci` passes. Report vulnerabilities privately as desc
 konto is the platform for the customer account: ledger, payments, dunning and one bill in
 the [Open Utility Stack](https://hupe1980.github.io/open-utility-stack/), open source for
 energy, e-mobility and telco. It speaks the umbrella's role contracts
-(`bill@1`, `bill-section@1`, `rated-charge@1`, `account-holder@1`, `order@1`,
-`collection-terms@1`), so any system that speaks them can work beside it or take its place.
+(`bill@1`, `bill-section@1`, `rated-charge@1`, `account-holder@1`, `collection-terms@1`,
+`payment-outcome@1`, `order@1`, `product-lifecycle@1`, `erasure@1`), so any system that speaks them can work beside it or take its place.
 See the
 [platforms](https://hupe1980.github.io/open-utility-stack/docs/platforms/) and the
 [contracts](https://hupe1980.github.io/open-utility-stack/docs/contracts/).

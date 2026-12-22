@@ -85,7 +85,7 @@ pub struct Received {
 }
 
 fn invalid(why: impl Into<String>) -> Refusal {
-    Refusal::new(RefusalKind::InvalidText, why)
+    Refusal::new(RefusalKind::DocumentInvalid, why)
 }
 
 impl Received {
@@ -116,8 +116,7 @@ impl Received {
 ///
 /// A refusal when it is not a `bill-section@1` document or cannot be digested.
 pub fn receive(document: &Value) -> Result<Received, Refusal> {
-    let doc: SectionDocument = serde_json::from_value(document.clone())
-        .map_err(|e| invalid(format!("Kein bill-section@1-Dokument: {e}.")))?;
+    let doc: SectionDocument = super::parse(document, "Der Abschnitt")?;
     if doc.profile != BILL_SECTION {
         return Err(invalid(format!("Unbekanntes Profil {}.", doc.profile)));
     }

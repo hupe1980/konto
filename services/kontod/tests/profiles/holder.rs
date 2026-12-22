@@ -59,10 +59,48 @@ fn an_engine_states_its_own_holders_only() {
     assert_eq!(kind(&example(), "telco"), RefusalKind::ForeignContract);
     let mut contract = example();
     contract["holder"] = "mako:vertrag/V-77".into();
-    assert_eq!(kind(&contract, "mako"), RefusalKind::InvalidText);
+    assert_eq!(kind(&contract, "mako"), RefusalKind::DocumentInvalid);
     let mut control = example();
     control["party"]["family_name"] = "Muster\nmann".into();
-    assert_eq!(kind(&control, "mako"), RefusalKind::EventInvalid);
+    assert_eq!(kind(&control, "mako"), RefusalKind::DocumentInvalid);
+}
+
+/// telco keeps one name field: the bill names it as given, after a title.
+#[test]
+fn a_whole_name_is_taken_as_given() {
+    let mut doc = example();
+    doc["party"] = serde_json::json!({ "kind": "individual", "full_name": "Erika Mustermann" });
+    assert_eq!(
+        receive(&doc, "mako").unwrap().buyer.name,
+        "Erika Mustermann"
+    );
+    doc["party"]["title"] = "Dr.".into();
+    assert_eq!(
+        receive(&doc, "mako").unwrap().buyer.name,
+        "Dr. Erika Mustermann"
+    );
+
+    let refused = |doc: &Value| {
+        let r = receive(doc, "mako").unwrap_err();
+        assert_eq!(r.kind, RefusalKind::DocumentInvalid, "{r}");
+        r.message
+    };
+    let mut both = doc.clone();
+    both["party"]["family_name"] = "Mustermann".into();
+    assert!(refused(&both).starts_with("party: "));
+    let mut neither = doc.clone();
+    neither["party"]
+        .as_object_mut()
+        .unwrap()
+        .remove("full_name");
+    assert!(refused(&neither).starts_with("party: "));
+    let mut unknown = example();
+    unknown["party"]["nickname"] = "Eri".into();
+    assert!(
+        refused(&unknown).contains("party: unknown field `nickname`"),
+        "{}",
+        refused(&unknown)
+    );
 }
 
 #[test]

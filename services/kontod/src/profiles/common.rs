@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 pub(crate) fn invalid(why: impl Into<String>) -> Refusal {
-    Refusal::new(RefusalKind::EventInvalid, why)
+    Refusal::new(RefusalKind::DocumentInvalid, why)
 }
 
 /// `ClientReference`: 1 to 128 printable ASCII characters, no space at either end.

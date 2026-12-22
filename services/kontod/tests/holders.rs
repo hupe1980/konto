@@ -441,6 +441,8 @@ async fn a_change_in_konto_goes_back_to_the_engine_on(url: &str) {
         (&doc["delivery"]["channel"], &doc["contact"]["email"]),
         (&json!("email"), &json!("erika@example.de"))
     );
+    // The day of the change is the day the holder agreed [UStG § 14 Abs. 1 Satz 5].
+    assert!(doc["delivery"]["consented_on"].is_string(), "{doc}");
     assert_eq!(doc["postal_address"]["street"], "Musterstraße 4");
     umbrella_check("account-holder@1", doc);
     let telco = as_(&app, TOKEN_TELCO, "GET", "/v1/feed", None).await;
@@ -452,6 +454,56 @@ async fn a_change_in_konto_goes_back_to_the_engine_on(url: &str) {
     let told = changed(&feed);
     assert_eq!(told[1]["delivery"], json!({ "channel": "post" }));
     umbrella_check("account-holder@1", &told[1]);
+}
+
+/// A sender with one name field states it whole; the bill names it as given, and the day the
+/// holder agreed to e-mail is kept. A refusal names the member that is wrong.
+async fn a_whole_name_and_its_consent_on(url: &str) {
+    let (app, _, _) = service_with(url, &[]).await;
+    let mut buyer = request()["buyer"].clone();
+    buyer["electronic_address"] = json!("erika@example.de");
+    let mut doc = stated(HOLDER, &[CONTRACT], &buyer, "2027-01-01");
+    doc["party"] = json!({ "kind": "individual", "full_name": " Erika  Mustermann " });
+    doc["delivery"]["consented_on"] = json!("2026-11-28");
+    let (status, answer) = say(&app, TOKEN_P, &doc).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    deliver_rated(&app, ACCOUNT, &january_charges_alone()).await;
+    deliver_sections(&app, &sections()).await;
+    assert_eq!(billed_to(&app).await["name"], "Erika  Mustermann");
+    let settings = ok(
+        &app,
+        "GET",
+        &format!("/v1/accounts/{ACCOUNT}/settings"),
+        None,
+    )
+    .await;
+    assert_eq!(settings["delivery"]["consent"], "2026-11-28", "{settings}");
+
+    let refused = |doc: Value| {
+        let app = app.clone();
+        async move {
+            let (status, problem) = say(&app, TOKEN_P, &doc).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+            assert_eq!(kind(&problem), "document_invalid", "{problem}");
+            problem["detail"].as_str().unwrap().to_owned()
+        }
+    };
+    let mut unknown = doc.clone();
+    unknown["party"]["nickname"] = json!("Eri");
+    assert!(
+        refused(unknown)
+            .await
+            .contains("party: unknown field `nickname`")
+    );
+    let mut both = doc.clone();
+    both["party"]["given_name"] = json!("Erika");
+    assert!(refused(both).await.contains("party: "));
+    let mut later = doc.clone();
+    later["delivery"]["consented_on"] = json!("2099-01-01");
+    assert!(refused(later).await.contains("delivery.consented_on"));
+    let mut by_post = doc;
+    by_post["delivery"] = json!({ "channel": "post", "consented_on": "2026-11-28" });
+    assert!(refused(by_post).await.contains("delivery.consented_on"));
 }
 
 fn january_charges_alone() -> Value {
@@ -513,4 +565,5 @@ scenarios! {
     a_bill_names_the_holder_of_its_day => a_bill_names_the_holder_of_its_day_on,
     a_business_never_gets_paper_alone => a_business_never_gets_paper_alone_on,
     a_change_in_konto_goes_back_to_the_engine => a_change_in_konto_goes_back_to_the_engine_on,
+    a_whole_name_and_its_consent => a_whole_name_and_its_consent_on,
 }

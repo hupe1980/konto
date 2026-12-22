@@ -3,6 +3,25 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.21.0
+
+A holder named in one piece, the day they agreed to e-mail, and refusals that name the field.
+
+**Breaking**
+
+- A profile document konto cannot take is refused `422 document_invalid`, whose detail names
+  the member's path (`party: unknown field nickname`); it was `invalid_text` or
+  `event_invalid`. `event_invalid` is the CloudEvents envelope only.
+- `konto-core`: `RefusalKind::DocumentInvalid`; `ALL` has 91 kinds.
+- `de.konto.holder.changed` to e-mail carries `delivery.consented_on`, the day of the change.
+
+**Added**
+
+- `account-holder@1`: a person as `full_name`, for a system with one name field; the bill
+  names it as given. Both name forms, or neither, are refused.
+- `account-holder@1`: `delivery.consented_on` is kept as the day of consent to e-mail
+  [UStG § 14 Abs. 1 Satz 5]; refused for `post` and `peppol` and for a day still to come.
+
 ## 0.20.0
 
 Each engine learns what became of its money, per charge; a credit settles only what its terms
