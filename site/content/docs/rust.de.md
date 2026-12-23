@@ -17,11 +17,11 @@ Ergebnis nur von seinen Eingaben abhängt.
 
 ```toml
 [dependencies]
-konto-core = "0.21"
-konto-bill = "0.21"
-konto-render = "0.21"    # documents
-konto-ledger = "0.21"    # books
-konto-collect = "0.21"   # collections
+konto-core = "0.22"
+konto-bill = "0.22"
+konto-render = "0.22"    # documents
+konto-ledger = "0.22"    # books
+konto-collect = "0.22"   # collections
 ```
 
 Die minimal unterstützte Rust-Version ist 1.96. `konto-core`, `konto-bill` und

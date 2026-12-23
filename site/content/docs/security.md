@@ -25,7 +25,7 @@ creditor, an account, an engine's orders). What the policies do not permit is de
   that one rule and sees a token read another creditor's account, so the rule is proven to
   be what keeps tenants apart.
 - **Least privilege.** `producer`, `courier`, `portal`, `adapter`, `subscriber`,
-  `accounting` and a customer's session reach only their routes, decided before the body is
+  `accounting`, `bank` and a customer's session reach only their routes, decided before the body is
   read; a producer pulls only its own engine's orders and reads only its own engine's
   events, a delegate reads but does not change an account. Tests call every route with every
   role and with a customer's session.

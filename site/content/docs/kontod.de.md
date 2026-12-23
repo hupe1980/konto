@@ -98,6 +98,7 @@ er nicht nutzen darf.
 | `adapter` | [Lieferstellen](@/docs/collections.de.md#sites) Konten zuordnen und die Zuordnung widerrufen, sonst nichts |
 | `subscriber` | die [Events](@/docs/subscribe.de.md) des Betreibers lesen, sonst nichts |
 | `accounting` | [Übergaben](@/docs/general-ledger.de.md) an das Hauptbuch erstellen, lesen und melden, ihre DATEV-Stapel abrufen und den Monat lesen, sonst nichts |
+| `bank` | der [Bankkanal](@/docs/ebicsd.de.md): Läufe aus dem Ausgang zur Bank bringen, ihre Übermittlung melden, die Dateien der Bank einliefern, sonst nichts |
 
 Ein Kunde, der sich [mit einem Passkey anmeldet](@/docs/sign-in.de.md), erhält statt eines
 Tokens eine Session mit der Rolle `customer`: dieselben Lesezugriffe, beschränkt auf die Konten

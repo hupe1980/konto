@@ -44,6 +44,9 @@ webauthn-rs.workspace = true
 
 [dev-dependencies]
 datev.workspace = true
+# The bank channel end to end, against ebics-kit's in-process test bank.
+ebicsd = { path = "../ebicsd" }
+ebics-kit = { version = "0.2.0", features = ["testbank"] }
 hmac.workspace = true
 en16931-formats.workspace = true
 http-body-util.workspace = true

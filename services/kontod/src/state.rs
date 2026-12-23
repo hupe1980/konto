@@ -613,6 +613,7 @@ impl AppState {
             payout_run: None,
             payout_return: None,
             debit_run: None,
+            transmission: None,
             debit_outcome: None,
             mandate_end: None,
             bank_line: None,

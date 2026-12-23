@@ -287,7 +287,8 @@ async fn a_producer_only_delivers() {
 #[tokio::test]
 async fn every_role_reaches_only_its_routes() {
     let dir = tempfile::tempdir().unwrap();
-    let (app, _) = service(&sqlite(&dir)).await;
+    let tokens = tokens_with_bank();
+    let (app, _, _) = service_with(&sqlite(&dir), &[("KONTO_TOKENS", &tokens)]).await;
     let roles = [
         (
             TOKEN_P,
@@ -342,6 +343,18 @@ async fn every_role_reaches_only_its_routes() {
                 "/v1/ledger/handovers/{number}/outcome",
                 "/v1/ledger/handovers/{number}/datev/{month}",
                 "/v1/ledger/months/{month}",
+            ][..],
+        ),
+        // Putting a run back is a clerk's call, refused inside the route.
+        (
+            TOKEN_BANK,
+            &[
+                "/v1/bank/files",
+                "/v1/bank/outbox",
+                "/v1/bank/outbox/{run}",
+                "/v1/bank/outbox/{run}/claim",
+                "/v1/bank/outbox/{run}/sent",
+                "/v1/bank/outbox/{run}/failed",
             ][..],
         ),
     ];

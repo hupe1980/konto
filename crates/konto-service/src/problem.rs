@@ -64,6 +64,7 @@ pub fn status(kind: RefusalKind) -> StatusCode {
         | RefusalKind::ReviewAlreadyUsed
         | RefusalKind::NumberNotNext
         | RefusalKind::DeliverySettled
+        | RefusalKind::TransmissionSettled
         | RefusalKind::CorrectionConflict
         | RefusalKind::SiteBound
         | RefusalKind::SitePurposeMixed

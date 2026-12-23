@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use time::Date;
 
-use crate::auth::{Caller, Ledger};
+use crate::auth::{Banker, Caller, Ledger};
 use crate::debits::{Outcome, block_id, book_return, reason_code};
 use crate::emit::Fact;
 use crate::problem::Problem;
@@ -1087,7 +1087,7 @@ pub(crate) fn line_json(l: &LineRow) -> Value {
 /// reports. The same file again answers what it booked.
 pub(crate) async fn upload(
     State(state): State<AppState>,
-    Ledger(caller): Ledger,
+    Banker(caller): Banker,
     xml: String,
 ) -> Result<Json<Value>, Problem> {
     let seller = state

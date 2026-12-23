@@ -67,8 +67,9 @@ within each kind:
 | `bank_line` | a [bank line](@/docs/bank.md#the-open-lines) no rule placed is assigned: money in to an account, money out as the return of a payment it lists under `returns`; or dismissed | `POST /v1/bank/lines/{id}/assign` or `…/dismiss` |
 | `payout_account` | a [payout account](@/docs/payouts.md) is verified by a second person | `POST /v1/accounts/{account}/payout-account/verification` |
 | `delivery` | a bill the courier could not deliver is sent again | `POST /v1/deliveries/{number}/requeue` |
+| `transmission` | a run [ebicsd](@/docs/ebicsd.md) could not settle (`uncertain`, `refused`, or `sending` for over an hour) is checked at the bank | `POST /v1/bank/outbox/{run}/sent` or `…/requeue` |
 
-Each item names its account, amount and day, a German sentence, and the `action` that
+Each item names its account (a run: the run), amount and day, a German sentence, and the `action` that
 settles it (`wait` when the caller entered the payout account themselves). Nothing is
 stored for the list: an item leaves it when the route that settles it was called. When
 two colleagues settle the same item at once, one succeeds and the other is told it is done.

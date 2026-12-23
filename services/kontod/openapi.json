@@ -3,7 +3,7 @@
   "info": {
     "title": "kontod",
     "version": "0.0.0",
-    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read), adapter (bind sites to accounts), subscriber (read the operator's events) or accounting (hand the books to the general ledger); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; a staff session acts as clerk at the creditor that invited the person, in the person's own name; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it. A changeable resource (holder, settings) carries a strong ETag; its PUT or DELETE needs it back as If-Match (428 precondition_required without, 412 precondition_failed when stale). A 429 or 503 carries Retry-After. Every answer carries the same security headers; a session's change comes only from kontod's own pages (Sec-Fetch-Site or Origin, else 403 foreign_origin)."
+    "description": "konto's first service: bills, payments, allocation, statements and collections for one creditor per token. Amounts are decimal strings; dates are YYYY-MM-DD; errors are RFC 9457 problems with type urn:konto:refusal:<code>. Tokens carry a role: clerk (everything for its creditor), producer (deliver charges and sections, explicit preview, pull its engine's orders and read its sites' bindings), courier (send bills), portal (read), adapter (bind sites to accounts), subscriber (read the operator's events) accounting (hand the books to the general ledger) or bank (take confirmed runs to the bank and deliver its files); a Cedar policy decides every route and keeps every caller inside its creditor. Engines may send their events signed to /v1/events instead. Every authenticated write honours Idempotency-Key. A customer's session reaches the accounts of its current grants at every creditor of the sign-in group; a staff session acts as clerk at the creditor that invited the person, in the person's own name; any request may name one with ?creditor=, which a session with grants at several creditors must do on account and bill routes (creditor_required). The seller on every bill is the creditor's profile from KONTO_CREDITORS; no route changes it. A changeable resource (holder, settings) carries a strong ETag; its PUT or DELETE needs it back as If-Match (428 precondition_required without, 412 precondition_failed when stale). A 429 or 503 carries Retry-After. Every answer carries the same security headers; a session's change comes only from kontod's own pages (Sec-Fetch-Site or Origin, else 403 foreign_origin)."
   },
   "paths": {
     "/health": {
@@ -4523,7 +4523,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{id, on_date, execution, created, confirmed_by, count, total, total_de, payouts, file}"
+            "description": "{id, on_date, execution, created, confirmed_by, count, total, total_de, payouts, file, transmission: {state, order_id?, reason?, by, updated, text_de} | null}"
           },
           "401": {
             "description": "Missing or unknown token (no body)"
@@ -5065,7 +5065,7 @@
     "/v1/bank/files": {
       "post": {
         "summary": "Read a bank file",
-        "description": "Roles: clerk. camt.053 statement, camt.054 notification or pain.002 status report of the creditor's own account (statement_foreign otherwise). A statement whose balances do not reconcile is refused (statement_unbalanced). Each booked line is matched by the first rule with a candidate: konto's end-to-end id (a debit collected or returned, a payout executed or returned), a run's message id, the mandate reference, a bill number or account in the remittance text, the counterparty IBAN; exactly one candidate books, any other outcome leaves the line open. A return whose reason means the mandate cannot be used again (AC01, AC04, AC06, AG01, MD01, MD07, SL01) ends that mandate in the same booking, unless a newer one replaced it; the account then pays by transfer. A pain.002 rejection reopens a debit's items or books a payout back, within the run the report names; a rejection that names nothing in that run stays open with amount 0.00. The same file again books nothing; another file under a read message id is refused (bank_file_changed).",
+        "description": "Roles: clerk, bank. camt.053 statement, camt.054 notification or pain.002 status report of the creditor's own account (statement_foreign otherwise). A statement whose balances do not reconcile is refused (statement_unbalanced). Each booked line is matched by the first rule with a candidate: konto's end-to-end id (a debit collected or returned, a payout executed or returned), a run's message id, the mandate reference, a bill number or account in the remittance text, the counterparty IBAN; exactly one candidate books, any other outcome leaves the line open. A return whose reason means the mandate cannot be used again (AC01, AC04, AC06, AG01, MD01, MD07, SL01) ends that mandate in the same booking, unless a newer one replaced it; the account then pays by transfer. A pain.002 rejection reopens a debit's items or books a payout back, within the run the report names; a rejection that names nothing in that run stays open with amount 0.00. The same file again books nothing; another file under a read message id is refused (bank_file_changed).",
         "security": [
           {
             "bearer": []
@@ -5114,6 +5114,368 @@
               "schema": {
                 "type": "string",
                 "description": "camt.053, camt.054 or pain.002 (ISO 20022), at most 16 MiB and 10,000 lines"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank/outbox": {
+      "get": {
+        "summary": "The runs waiting for the bank",
+        "description": "Roles: clerk, bank. Oldest first. ?state=open (default), sending, sent, uncertain, refused or all.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "sending",
+                "sent",
+                "uncertain",
+                "refused",
+                "all"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{transmissions: [{run, kind, due, count, total, digest, state, order_id?, reason?, by, updated, text_de, file}]}"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank/outbox/{run}": {
+      "get": {
+        "summary": "The run's payment file, for the bank",
+        "description": "Roles: clerk, bank. The stored pain.008 or pain.001, byte for byte, with Repr-Digest: sha-256 [RFC 9530]. Another creditor's run is 404.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "application/xml"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank/outbox/{run}/claim": {
+      "post": {
+        "summary": "Claim an open run before sending it",
+        "description": "Roles: clerk, bank. Moves the run from open to sending, once. A digest other than the stored file's SHA-256 is 409 stale_evidence; a run not open is 409 transmission_settled. Never replayed.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transmission, sending"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{digest}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank/outbox/{run}/sent": {
+      "post": {
+        "summary": "Report the run at the bank",
+        "description": "Roles: clerk, bank. Final. The bank channel names the bank's order id (a letter, then three letters or digits), for a run it claimed or one left uncertain; a clerk may give a reason instead, also for a run that never was in the outbox. The same report again answers replayed: true; another is 409 transmission_settled.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transmission, sent, replayed"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{order_id?, reason?}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank/outbox/{run}/failed": {
+      "post": {
+        "summary": "Report a claimed run not sent",
+        "description": "Roles: clerk, bank. For a claimed run: outcome unsent puts it back open; uncertain (the bank may hold it) and refused wait on the worklist. An uncertain run can only be reported refused, when the bank's customer protocol shows it. The same report again answers replayed: true; another is 409 transmission_settled.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transmission, replayed"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{outcome: \"unsent\" | \"uncertain\" | \"refused\", order_id?, reason}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bank/outbox/{run}/requeue": {
+      "post": {
+        "summary": "Put a run back in the outbox",
+        "description": "Roles: clerk; the bank channel is refused (role_forbidden). For a run sending, uncertain or refused, or one confirmed before the bank channel. A sent run is 409 transmission_settled.",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "1\u2013255 printable ASCII characters; the same request again returns the first answer with Idempotent-Replayed: true, for 30 days per credential. Equal to the body's client_reference (else id) where it has one.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transmission, open, replayed"
+          },
+          "401": {
+            "description": "Missing or unknown token (no body)"
+          },
+          "403": {
+            "description": "The role may not (role_forbidden)"
+          },
+          "default": {
+            "description": "Problem (RFC 9457), German detail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "{reason?}",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
               }
             }
           }
@@ -5548,7 +5910,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{id, on_date, collection, created, confirmed_by, count, total, total_de, debits: [...], file, bank: {state: booked, on, bank_de} | {state: pending, bank_de} | {state: unconfirmed, since, bank_de}}: what the bank's statements say of the run"
+            "description": "{id, on_date, collection, created, confirmed_by, count, total, total_de, debits: [...], file, bank: {state: booked, on, bank_de} | {state: pending, bank_de} | {state: unconfirmed, since, bank_de}}, transmission: {state, order_id?, reason?, by, updated, text_de} | null}: what the bank's statements say of the run, and how it went to the bank"
           },
           "401": {
             "description": "Missing or unknown token (no body)"

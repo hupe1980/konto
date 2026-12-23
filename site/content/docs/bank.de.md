@@ -12,9 +12,9 @@ konto spricht mit der Bank des Gläubigers in ISO-20022-Dateien. Es schreibt die
 Lastschriften, die es einzieht (pain.008), und liest, was die Bank gebucht (camt.053-Auszüge,
 camt.054-Avise) und abgelehnt hat (pain.002). Jede Datei entsteht aus dem, was konto
 gespeichert hat, und wird gegen das gelesen, was konto gebucht hat: Derselbe Lauf ergibt
-dieselben Bytes, und derselbe Auszug bucht nichts doppelt. konto spricht nicht selbst mit
-der Bank; der Bankkanal des Betreibers (das Online-Banking oder [EBICS](#files-over-ebics))
-trägt die Dateien.
+dieselben Bytes, und derselbe Auszug bucht nichts doppelt. Die Dateien reisen über den
+Bankkanal des Betreibers: das Online-Banking oder den EBICS-Dienst von konto,
+[ebicsd](@/docs/ebicsd.de.md), der die Bankschlüssel von kontod fernhält.
 
 ## Lastschriftläufe {#direct-debit-runs}
 
@@ -148,24 +148,12 @@ curl -s -X PUT -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/
 
 ## Dateien über EBICS {#files-over-ebics}
 
-Der Befehl `ebics` aus [ebics-kit](https://github.com/hupe1980/ebics-kit) bewegt die Dateien
-zwischen Bank und konto. Er ist experimentell: Erproben Sie ihn zuerst am Testsystem Ihrer
-Bank. Betreiben Sie ihn getrennt von kontod, unter einem eigenen Benutzer, denn sein Schlüssel
-unterschreibt Zahlungsdateien:
-
-```sh
-ebics download camt.053 --dir auszuege            # jede Datei, quittiert, sobald gespeichert
-mkdir -p erledigt && for f in auszuege/*; do
-  curl -sf "${C[@]}" -H 'Content-Type: application/xml' --data-binary @"$f" \
-    localhost:8080/v1/bank/files && mv "$f" erledigt/
-done
-
-curl -sf "${C[@]}" -o lauf.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
-ebics upload sdd-core lauf.xml                    # ein Auszahlungslauf: pain.001 und `sct`
-```
-
-Einen Auszug erneut zu lesen, bucht nichts. Ein erneut hochgeladener Lauf kann doppelt
-einziehen: Prüfen Sie zuerst `bank` am Lauf.
+[ebicsd](@/docs/ebicsd.de.md) sendet jeden bestätigten Lauf einmal an die Bank und holt die
+Auszüge und Statusberichte der Bank zurück, alle paar Minuten. Ein Lauf, den er nicht klären
+konnte (die Antwort verloren, die Datei abgelehnt), wartet am
+[Arbeitsplatz](@/docs/desk.de.md) auf einen Sachbearbeiter. Ohne ebicsd laden Sie die Datei
+des Laufs über `GET /v1/debit-runs/{run}/pain.008` und geben jede Bankdatei selbst an
+`POST /v1/bank/files`: Einen Auszug erneut zu lesen, bucht nichts.
 
 ## Rücklastschriften {#returns}
 

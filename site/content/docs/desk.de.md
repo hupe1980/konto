@@ -73,8 +73,9 @@ das Älteste zuerst:
 | `bank_line` | eine [Bankzeile](@/docs/bank.de.md#the-open-lines), die keine Regel zugeordnet hat, zugeordnet ist (ein Eingang einem Konto, ein Ausgang als Rückgabe einer Zahlung, die er unter `returns` nennt) oder verworfen | `POST /v1/bank/lines/{id}/assign` oder `…/dismiss` |
 | `payout_account` | eine zweite Person ein [Auszahlungskonto](@/docs/payouts.de.md) geprüft hat | `POST /v1/accounts/{account}/payout-account/verification` |
 | `delivery` | eine nicht zugestellte Rechnung erneut gesendet ist | `POST /v1/deliveries/{number}/requeue` |
+| `transmission` | ein Lauf, den [ebicsd](@/docs/ebicsd.de.md) nicht klären konnte (`uncertain`, `refused` oder über eine Stunde `sending`), bei der Bank geprüft ist | `POST /v1/bank/outbox/{run}/sent` oder `…/requeue` |
 
-Jeder Eintrag nennt Konto, Betrag und Tag, einen deutschen Satz und die `action`, die ihn
+Jeder Eintrag nennt Konto (ein Lauf: den Lauf), Betrag und Tag, einen deutschen Satz und die `action`, die ihn
 erledigt (`wait`, wenn der Aufrufer das Auszahlungskonto selbst erfasst hat). Für die Liste
 wird nichts gespeichert: Ein Eintrag verschwindet, sobald die erledigende Route aufgerufen
 wurde. Erledigen zwei Kollegen denselben Eintrag gleichzeitig, gelingt es einem, und der

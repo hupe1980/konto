@@ -556,6 +556,8 @@ pub(crate) async fn confirm(
         review: review.clone(),
     };
     let answer = run_json(&run, &rows);
+    let transmission =
+        crate::transmissions::opened(&state, &caller, &run.id, "pain.008", &run.file);
     let confirmed = confirmed(&state, &caller, &run, body.collection)?;
     let mut events = crate::profiles::outcome::set_offs(
         &state,
@@ -577,6 +579,7 @@ pub(crate) async fn confirm(
             &command,
             |w| {
                 w.review = Some(kept);
+                w.transmission = transmission;
                 w.debit_run = Some((run, rows));
                 w.events = events;
             },
@@ -658,6 +661,7 @@ pub(crate) async fn run(
         .map_err(|e| db(&e))?;
     let mut out = run_json(&run, &debits);
     out["bank"] = bank(&run, &debits, &lines, state.today());
+    out["transmission"] = crate::transmissions::of_run(&state, &caller, &run.id).await?;
     Ok(Json(out))
 }
 

@@ -88,7 +88,13 @@ Der maschinenlesbare Vertrag ist
 | `POST /v1/payouts/{id}/outcome` | clerk | was die Bank getan hat: `executed` oder `returned` (als Guthaben zurückgebucht) |
 | `GET /v1/payout-runs/{run}` | clerk | ein Lauf und seine Überweisungen |
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | die SEPA-Überweisungsdatei des Laufs |
-| `POST /v1/bank/files` | clerk | eine camt.053-, camt.054- oder pain.002-Datei des eigenen Kontos lesen und buchen, was sie meldet |
+| `POST /v1/bank/files` | clerk, bank | eine camt.053-, camt.054- oder pain.002-Datei des eigenen Kontos lesen und buchen, was sie meldet |
+| `GET /v1/bank/outbox` | clerk, bank | die Läufe auf dem Weg zur Bank, früheste Fälligkeit zuerst; `?state=` `open` (Vorgabe), `sending`, `sent`, `uncertain`, `refused` oder `all` |
+| `GET /v1/bank/outbox/{run}` | clerk, bank | die Datei des Laufs, wie gespeichert, mit `Repr-Digest` |
+| `POST /v1/bank/outbox/{run}/claim` | clerk, bank | einen offenen Lauf zum Senden übernehmen, mit der Prüfsumme (`digest`) seiner Datei; nur einmal |
+| `POST /v1/bank/outbox/{run}/sent` | clerk, bank | die Bank hat ihn: `order_id` vom Bankkanal; ein Sachbearbeiter meldet jeden noch nicht übermittelten Lauf |
+| `POST /v1/bank/outbox/{run}/failed` | clerk, bank | ein übernommener Lauf `refused`, `uncertain` oder `unsent`, mit Grund (`reason`) |
+| `POST /v1/bank/outbox/{run}/requeue` | clerk | einen Lauf nach Prüfung bei der Bank wieder in den Ausgang legen |
 | `GET /v1/bank/lines` | clerk | die Bankumsätze, neueste zuerst; `?state=open` ist die Klärungsliste |
 | `POST /v1/bank/lines/{id}/assign` | clerk | einen offenen Umsatz buchen: einen Eingang als Zahlung auf ein Vertragskonto, einen Ausgang als Rückgabe einer Zahlung |
 | `POST /v1/bank/lines/{id}/dismiss` | clerk | einen offenen Umsatz ohne Buchung erledigen, mit Grund |

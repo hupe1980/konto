@@ -497,13 +497,9 @@ pub async fn service_on(
     (app(state.clone()), state.store.clone())
 }
 
-/// kontod's state with `extra` configuration on `clock`, for what runs beside the router.
-pub async fn state_on(
-    url: &str,
-    extra: &[(&str, &str)],
-    clock: std::sync::Arc<dyn kontod::state::Clock>,
-) -> AppState {
-    let tokens = json!([
+/// The tokens every test kontod knows.
+pub fn tokens() -> Value {
+    json!([
         { "sha256": Digest::of(TOKEN_A.as_bytes()).to_string(), "creditor": A, "actor": "clerk:anna" },
         { "sha256": Digest::of(TOKEN_D.as_bytes()).to_string(), "creditor": A, "actor": "clerk:dora" },
         { "sha256": Digest::of(TOKEN_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "clerk:bob" },
@@ -520,7 +516,30 @@ pub async fn state_on(
         { "sha256": Digest::of(TOKEN_NORD_SECOND.as_bytes()).to_string(), "creditor": NORD, "actor": "clerk:nils" },
         { "sha256": Digest::of(TOKEN_NORD_P.as_bytes()).to_string(), "creditor": NORD, "actor": "engine:mako", "role": "producer", "engine": "mako" },
         { "sha256": Digest::of(TOKEN_NORD_PORTAL.as_bytes()).to_string(), "creditor": NORD, "actor": "portal:web", "role": "portal" },
-    ]);
+    ])
+}
+
+/// The bank channel's token, of the household's creditor.
+pub const TOKEN_BANK: &str = "token-of-ebicsd";
+/// Another creditor's bank channel.
+pub const TOKEN_BANK_B: &str = "token-of-ebicsd-b";
+
+/// `KONTO_TOKENS` with a bank channel for [`A`] and one for `andere-gmbh`.
+pub fn tokens_with_bank() -> String {
+    let mut all = tokens();
+    let list = all.as_array_mut().unwrap();
+    list.push(json!({ "sha256": Digest::of(TOKEN_BANK.as_bytes()).to_string(), "creditor": A, "actor": "bank:ebicsd", "role": "bank" }));
+    list.push(json!({ "sha256": Digest::of(TOKEN_BANK_B.as_bytes()).to_string(), "creditor": "andere-gmbh", "actor": "bank:ebicsd", "role": "bank" }));
+    all.to_string()
+}
+
+/// kontod's state with `extra` configuration on `clock`, for what runs beside the router.
+pub async fn state_on(
+    url: &str,
+    extra: &[(&str, &str)],
+    clock: std::sync::Arc<dyn kontod::state::Clock>,
+) -> AppState {
+    let tokens = tokens();
     let vars = BTreeMap::from([
         ("KONTO_DATABASE_URL".to_owned(), url.to_owned()),
         ("KONTO_REVIEW_KEY".to_owned(), "ab".repeat(32)),

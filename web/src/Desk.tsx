@@ -327,6 +327,12 @@ const KINDS: { kind: Kind; title: string; one: string; icon: IconName }[] = [
     icon: "lock",
   },
   { kind: "delivery", title: "Nicht zugestellt", one: "Rechnung nicht zugestellt", icon: "doc" },
+  {
+    kind: "transmission",
+    title: "Übermittlung an die Bank",
+    one: "Lauf nicht übermittelt",
+    icon: "warn",
+  },
 ];
 
 /** How long an item has waited, and how urgent that makes it. */
@@ -570,6 +576,52 @@ function WorkItem({
               Per Post senden
             </Button>
           </>
+        )}
+        {item.action === "resolve" && (
+          <>
+            <Button
+              disabled={busy}
+              aria-label={words.bankHolds(item.id)}
+              onClick={() =>
+                act(
+                  `/bank/outbox/${encodeURIComponent(item.id)}/sent`,
+                  { order_id: item.order_id ?? undefined, reason: "Bei der Bank geprüft" },
+                  `Lauf ${item.id} ist bei der Bank.`,
+                )
+              }
+            >
+              Die Bank hat den Auftrag
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              aria-label={words.resendRun(item.id)}
+              onClick={() =>
+                act(
+                  `/bank/outbox/${encodeURIComponent(item.id)}/requeue`,
+                  { reason: "Bei der Bank geprüft: nicht erhalten" },
+                  `Lauf ${item.id} wird erneut gesendet.`,
+                )
+              }
+            >
+              Nicht bei der Bank: erneut senden
+            </Button>
+          </>
+        )}
+        {item.action === "resend" && (
+          <Button
+            disabled={busy}
+            aria-label={words.resendRun(item.id)}
+            onClick={() =>
+              act(
+                `/bank/outbox/${encodeURIComponent(item.id)}/requeue`,
+                {},
+                `Lauf ${item.id} wird erneut gesendet.`,
+              )
+            }
+          >
+            Erneut senden
+          </Button>
         )}
         {item.account && (
           <Button

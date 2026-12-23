@@ -3,6 +3,33 @@
 konto follows [Semantic Versioning](https://semver.org); while it is 0.x, a minor version
 may break the API, the HTTP contract or the configuration, and says so here.
 
+## 0.22.0
+
+A bank channel: every confirmed run reaches the bank once over EBICS, and the bank's files
+come back by themselves.
+
+**Breaking**
+
+- `POST /v1/bank/files` is decided by the action `bank.transmit`, held by `clerk` and `bank`.
+- `konto-core`: `RefusalKind::TransmissionSettled`; `ALL` has 92 kinds.
+- The database schema is new; recreate the database.
+
+**Added**
+
+- `ebicsd`: sends confirmed direct debit (pain.008) and payout (pain.001) runs to the bank
+  over EBICS 3.0, claimed before the first byte so that none goes twice, and delivers camt.053,
+  camt.054 and pain.002 to kontod, acknowledged at the bank only once kontod answered. A file
+  kontod refuses is kept in a quarantine. A run whose upload answer was lost is settled from
+  the bank's customer protocol (HAC), found by its file's SHA-256. `ebicsd check` names what
+  works.
+- The role `bank` for ebicsd's token, and the bank outbox: `GET /v1/bank/outbox`,
+  `GET /v1/bank/outbox/{run}` (the file, with its SHA-256), and `…/claim`, `…/sent`,
+  `…/failed`, `…/requeue`. A run states its `transmission`; a second report of a different
+  outcome is refused `409 transmission_settled`.
+- The Desk lists a run the bank channel could not settle; a clerk reports it sent or sends it
+  again.
+- The image target `ebicsd`.
+
 ## 0.21.0
 
 A holder named in one piece, the day they agreed to e-mail, and refusals that name the field.

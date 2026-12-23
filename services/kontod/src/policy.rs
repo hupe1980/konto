@@ -63,11 +63,13 @@ pub enum Action {
     FeedRead,
     /// Cut, read and report the Übergaben to the general ledger.
     BooksHandover,
+    /// Take runs to the bank, report their transmission, deliver the bank's files.
+    BankTransmit,
 }
 
 impl Action {
     /// Every action.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::ChargeDeliver,
         Self::BillSeal,
         Self::AccountsRead,
@@ -89,6 +91,7 @@ impl Action {
         Self::SubscriptionRead,
         Self::FeedRead,
         Self::BooksHandover,
+        Self::BankTransmit,
     ];
 
     /// The action's name in the policy.
@@ -116,6 +119,7 @@ impl Action {
             Self::SubscriptionRead => "subscription.read",
             Self::FeedRead => "feed.read",
             Self::BooksHandover => "books.handover",
+            Self::BankTransmit => "bank.transmit",
         }
     }
 }
@@ -187,6 +191,7 @@ pub const fn role(role: Role) -> &'static str {
         Role::Adapter => "adapter",
         Role::Subscriber => "subscriber",
         Role::Accounting => "accounting",
+        Role::Bank => "bank",
         Role::Customer => "customer",
     }
 }

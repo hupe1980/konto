@@ -83,6 +83,9 @@ pub enum RefusalKind {
     EinvoiceRejected,
     /// A delivery was already reported otherwise, or is not in the state the step needs.
     DeliverySettled,
+    /// A run's way to the bank was already reported otherwise, or is not in the state the
+    /// step needs.
+    TransmissionSettled,
     /// No session, or one that expired or ended.
     NotSignedIn,
     /// An invitation code that is unknown, used, replaced, revoked or expired.
@@ -200,7 +203,7 @@ pub enum RefusalKind {
 
 impl RefusalKind {
     /// Every kind, for the message catalogue.
-    pub const ALL: [Self; 91] = [
+    pub const ALL: [Self; 92] = [
         Self::InvalidId,
         Self::InvalidPeriod,
         Self::InvalidText,
@@ -238,6 +241,7 @@ impl RefusalKind {
         Self::HolderMissing,
         Self::EinvoiceRejected,
         Self::DeliverySettled,
+        Self::TransmissionSettled,
         Self::NotSignedIn,
         Self::InvitationInvalid,
         Self::SigninFailed,
@@ -335,6 +339,7 @@ impl RefusalKind {
             Self::HolderMissing => "holder_missing",
             Self::EinvoiceRejected => "einvoice_rejected",
             Self::DeliverySettled => "delivery_settled",
+            Self::TransmissionSettled => "transmission_settled",
             Self::NotSignedIn => "not_signed_in",
             Self::InvitationInvalid => "invitation_invalid",
             Self::SigninFailed => "signin_failed",
@@ -467,6 +472,9 @@ impl RefusalKind {
             }
             Self::DeliverySettled => {
                 "Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen."
+            }
+            Self::TransmissionSettled => {
+                "Den Stand der Übermittlung lesen; einen ungewissen Auftrag erst nach Prüfung bei der Bank erneut senden."
             }
             Self::NotSignedIn => "Erneut anmelden, mit dem Passkey oder dem Kunden-Login.",
             Self::InvitationInvalid => {

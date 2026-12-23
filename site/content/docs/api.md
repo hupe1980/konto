@@ -87,7 +87,13 @@ kontod at `GET /openapi.json`; a test keeps it, and this page, equal to the rout
 | `POST /v1/payouts/{id}/outcome` | clerk | what the bank did: `executed`, or `returned` (booked back as credit) |
 | `GET /v1/payout-runs/{run}` | clerk | a run and its transfers |
 | `GET /v1/payout-runs/{run}/pain.001` | clerk | the run's SEPA credit transfer file |
-| `POST /v1/bank/files` | clerk | read a camt.053, camt.054 or pain.002 file of the own account and book what it reports |
+| `POST /v1/bank/files` | clerk, bank | read a camt.053, camt.054 or pain.002 file of the own account and book what it reports |
+| `GET /v1/bank/outbox` | clerk, bank | the runs on their way to the bank, earliest due first; `?state=` `open` (default), `sending`, `sent`, `uncertain`, `refused` or `all` |
+| `GET /v1/bank/outbox/{run}` | clerk, bank | the run's file as stored, with `Repr-Digest` |
+| `POST /v1/bank/outbox/{run}/claim` | clerk, bank | take an open run for sending, naming its file's `digest`; once only |
+| `POST /v1/bank/outbox/{run}/sent` | clerk, bank | the bank holds it: `order_id` from the bank channel; a clerk may report any unsent run |
+| `POST /v1/bank/outbox/{run}/failed` | clerk, bank | a claimed run `refused`, `uncertain` or `unsent`, with `reason` |
+| `POST /v1/bank/outbox/{run}/requeue` | clerk | put a run back in the outbox, after checking with the bank |
 | `GET /v1/bank/lines` | clerk | the bank lines, newest first; `?state=open` is the queue |
 | `POST /v1/bank/lines/{id}/assign` | clerk | book an open line: money in as a payment for an account, money out as the return of a payment |
 | `POST /v1/bank/lines/{id}/dismiss` | clerk | close an open line without booking, with a reason |

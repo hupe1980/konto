@@ -34,7 +34,7 @@ use crate::state::{AppState, Command, Tenant};
 use crate::store::{BillRow, ChargeError, ChargeRow, Delivery};
 
 /// Every route the service mounts, as `(method, path)`. The published contract lists exactly these.
-pub const ROUTES: [(&str, &str); 107] = [
+pub const ROUTES: [(&str, &str); 113] = [
     ("GET", "/health"),
     ("GET", "/.well-known/security.txt"),
     ("GET", "/security.txt"),
@@ -123,6 +123,12 @@ pub const ROUTES: [(&str, &str); 107] = [
     ("GET", "/v1/payout-runs/{run}"),
     ("GET", "/v1/payout-runs/{run}/pain.001"),
     ("POST", "/v1/bank/files"),
+    ("GET", "/v1/bank/outbox"),
+    ("GET", "/v1/bank/outbox/{run}"),
+    ("POST", "/v1/bank/outbox/{run}/claim"),
+    ("POST", "/v1/bank/outbox/{run}/sent"),
+    ("POST", "/v1/bank/outbox/{run}/failed"),
+    ("POST", "/v1/bank/outbox/{run}/requeue"),
     ("GET", "/v1/bank/lines"),
     ("POST", "/v1/bank/lines/{id}/assign"),
     ("POST", "/v1/bank/lines/{id}/dismiss"),

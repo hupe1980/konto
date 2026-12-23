@@ -66,6 +66,7 @@ gleich mit dem Code.
 | `holder_missing` | 422 | Für das Konto ist kein Kontoinhaber hinterlegt. | Den Rechnungsempfänger des Vertragskontos hinterlegen. |
 | `einvoice_rejected` | 422 | Die E-Rechnung verletzt eine Regel ihres Profils. | Die genannten Regeln in den Stammdaten von Rechnungssteller oder Empfänger beheben. |
 | `delivery_settled` | 409 | Eine Zustellung wurde bereits anders gemeldet oder ist nicht in dem Zustand, den der Schritt braucht. | Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen. |
+| `transmission_settled` | 409 | Die Übermittlung eines Laufs an die Bank wurde bereits anders gemeldet oder ist nicht in dem Zustand, den der Schritt braucht. | Den Stand der Übermittlung lesen; einen ungewissen Auftrag erst nach Prüfung bei der Bank erneut senden. |
 | `not_signed_in` | 401 | Keine Sitzung, oder eine abgelaufene oder beendete. | Erneut anmelden, mit dem Passkey oder dem Kunden-Login. |
 | `invitation_invalid` | 422 | Ein Einladungscode, der unbekannt, verwendet, ersetzt, widerrufen oder abgelaufen ist. | Einen neuen Einladungscode beim Kundenservice oder beim Kontoinhaber anfordern. |
 | `signin_failed` | 401 | Eine Passkey-Zeremonie oder ein Provider-Login, die nicht verifiziert wurden; bewusst ein Code für jede Ursache. | Erneut anmelden, mit dem Passkey oder dem Kunden-Login dieses Kontos. |

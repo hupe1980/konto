@@ -60,6 +60,12 @@ when { principal.role == "adapter" };
 permit (principal, action == Konto::Action::"books.handover", resource is Konto::Creditor)
 when { principal.role == "accounting" };
 
+// The operator's bank channel takes confirmed runs to the bank and delivers the bank's files;
+// nothing else. Only a clerk puts a run back in the outbox: kontod checks the role.
+@id("bank")
+permit (principal, action == Konto::Action::"bank.transmit", resource is Konto::Creditor)
+when { principal.role == "bank" };
+
 // A courier sends sealed bills.
 @id("courier")
 permit (

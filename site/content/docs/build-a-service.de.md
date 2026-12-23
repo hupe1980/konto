@@ -14,8 +14,8 @@ dafür, dass er sich auf der Leitung und im Betrieb wie kontod verhält.
 
 ```toml
 [dependencies]
-konto-events = { version = "0.21", features = ["envelope"] }
-konto-service = "0.21"
+konto-events = { version = "0.22", features = ["envelope"] }
+konto-service = "0.22"
 ```
 
 | Crate | Liefert |

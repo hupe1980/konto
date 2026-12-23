@@ -64,6 +64,7 @@ the texts are for people and may be reworded. A test keeps this table equal to t
 | `holder_missing` | 422 | No account holder is recorded for the account. | Den Rechnungsempfänger des Vertragskontos hinterlegen. |
 | `einvoice_rejected` | 422 | The e-invoice breaks a rule of its profile. | Die genannten Regeln in den Stammdaten von Rechnungssteller oder Empfänger beheben. |
 | `delivery_settled` | 409 | A delivery was already reported otherwise, or is not in the state the step needs. | Den Stand der Zustellung lesen; eine gescheiterte Zustellung erneut einreihen. |
+| `transmission_settled` | 409 | A run's way to the bank was already reported otherwise, or is not in the state the step needs. | Den Stand der Übermittlung lesen; einen ungewissen Auftrag erst nach Prüfung bei der Bank erneut senden. |
 | `not_signed_in` | 401 | No session, or one that expired or ended. | Erneut anmelden, mit dem Passkey oder dem Kunden-Login. |
 | `invitation_invalid` | 422 | An invitation code that is unknown, used, replaced, revoked or expired. | Einen neuen Einladungscode beim Kundenservice oder beim Kontoinhaber anfordern. |
 | `signin_failed` | 401 | A passkey ceremony or a provider login that did not verify; one code for every cause, on purpose. | Erneut anmelden, mit dem Passkey oder dem Kunden-Login dieses Kontos. |

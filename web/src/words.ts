@@ -20,6 +20,9 @@ export const words = {
   resend: (number: string) => `Rechnung ${number} erneut senden`,
   byPost: (number: string) => `Rechnung ${number} per Post senden`,
   openAccount: (account: string) => `Konto ${account} öffnen`,
+  /** A run's way to the bank, settled by a clerk who checked with the bank. */
+  bankHolds: (run: string) => `Lauf ${run}: Die Bank hat den Auftrag`,
+  resendRun: (run: string) => `Lauf ${run} erneut an die Bank senden`,
   /** The button ending a colleague's access names the colleague. */
   endStaff: (name: string) => `Zugang von ${name} am Arbeitsplatz beenden`,
   withdrawInvitation: (name: string) => `Einladung für ${name} zurückziehen`,

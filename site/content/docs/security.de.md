@@ -25,7 +25,7 @@ erlauben, wird abgelehnt.
   erlaubt hat, und Konto oder Rechnung eines anderen Gläubigers antworten wie eines, das es nicht
   gibt. Ein Test entfernt genau diese Regel und sieht, wie ein Token das Konto eines anderen
   Gläubigers liest. So ist belegt, dass diese Regel die Mandanten trennt.
-- **Minimale Rechte.** `producer`, `courier`, `portal`, `adapter`, `subscriber`, `accounting`
+- **Minimale Rechte.** `producer`, `courier`, `portal`, `adapter`, `subscriber`, `accounting`, `bank`
   und die Session eines Kunden erreichen nur ihre Routen, entschieden bevor der Body gelesen
   wird; ein Erzeuger holt nur die Aufträge seiner eigenen Engine ab und liest nur deren Events,
   ein Bevollmächtigter liest ein Konto, ändert es aber nicht. Tests rufen jede Route mit jeder

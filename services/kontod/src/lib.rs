@@ -68,6 +68,7 @@ pub mod sites;
 pub mod state;
 pub mod store;
 pub mod suspension;
+pub mod transmissions;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -220,6 +221,15 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/payout-runs/{run}", get(payouts::run))
         .route("/v1/payout-runs/{run}/pain.001", get(payouts::file))
         .route("/v1/bank/files", post(bank::upload))
+        .route("/v1/bank/outbox", get(transmissions::list))
+        .route("/v1/bank/outbox/{run}", get(transmissions::file))
+        .route("/v1/bank/outbox/{run}/claim", post(transmissions::claim))
+        .route("/v1/bank/outbox/{run}/sent", post(transmissions::sent))
+        .route("/v1/bank/outbox/{run}/failed", post(transmissions::failed))
+        .route(
+            "/v1/bank/outbox/{run}/requeue",
+            post(transmissions::requeue),
+        )
         .route("/v1/bank/lines", get(bank::lines))
         .route("/v1/bank/lines/{id}/assign", post(bank::assign))
         .route("/v1/bank/lines/{id}/dismiss", post(bank::dismiss))

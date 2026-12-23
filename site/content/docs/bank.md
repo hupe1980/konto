@@ -12,8 +12,9 @@ konto talks to the creditor's bank in ISO 20022 files. It writes the direct debi
 collects (pain.008) and reads what the bank booked (camt.053 statements, camt.054
 notifications) and rejected (pain.002). Every file is built from what konto stored and
 read against what konto booked, so the same run gives the same bytes and the same
-statement books nothing twice. konto does not talk to the bank itself: the operator's bank
-channel (online banking, or [EBICS](#files-over-ebics)) carries the files.
+statement books nothing twice. The files travel over the operator's bank channel: online
+banking, or konto's own EBICS service, [ebicsd](@/docs/ebicsd.md), which keeps the bank keys
+away from kontod.
 
 ## Direct debit runs
 
@@ -136,23 +137,11 @@ curl -s -X PUT -H "Authorization: Bearer $ENGINE" -H 'Content-Type: application/
 
 ## Files over EBICS
 
-[ebics-kit](https://github.com/hupe1980/ebics-kit)'s `ebics` command moves the files between
-the bank and konto. It is experimental: try it with your bank's test host first. Run it apart
-from kontod, under its own user, because its key signs payment files:
-
-```sh
-ebics download camt.053 --dir statements          # each file, acknowledged once on disk
-mkdir -p done && for f in statements/*; do
-  curl -sf "${C[@]}" -H 'Content-Type: application/xml' --data-binary @"$f" \
-    localhost:8080/v1/bank/files && mv "$f" done/
-done
-
-curl -sf "${C[@]}" -o run.xml localhost:8080/v1/debit-runs/DD20270301…/pain.008
-ebics upload sdd-core run.xml                     # a payout run: pain.001 and `sct`
-```
-
-Reading a statement again books nothing. Uploading a run again may collect twice: check
-`bank` on the run first.
+[ebicsd](@/docs/ebicsd.md) sends every confirmed run to the bank once and brings the bank's
+statements and status reports back, a pass every few minutes. A run it could not settle (the
+answer lost, the file refused) waits on the [Desk](@/docs/desk.md) for a clerk. Without ebicsd,
+download the run's file from `GET /v1/debit-runs/{run}/pain.008` and post each bank file to
+`POST /v1/bank/files` yourself: reading a statement again books nothing.
 
 ## Returns
 

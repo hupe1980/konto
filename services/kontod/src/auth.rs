@@ -251,6 +251,7 @@ impl Caller {
             Role::Adapter => "nur Lieferstellen Vertragskonten zuordnen",
             Role::Subscriber => "nur die Ereignisse des Betreibers lesen",
             Role::Accounting => "nur Übergaben an das Hauptbuch erstellen, lesen und melden",
+            Role::Bank => "nur Zahlungsdateien zur Bank bringen und Bankdateien einliefern",
             Role::Customer => "nur die eigenen Konten lesen und teilen",
         };
         Problem::Refused(Refusal::new(
@@ -473,6 +474,10 @@ action_extractor!(
 action_extractor!(
     /// Payments made for one contract; the route also checks whose contract it is.
     Earmarker: PaymentEarmark
+);
+action_extractor!(
+    /// The bank channel: the outbox of runs, their transmission, and the bank's files.
+    Banker: BankTransmit
 );
 action_extractor!(
     /// Collections: assessments, proposals and decisions on suspensions.

@@ -87,7 +87,7 @@ export type Found = {
 
 /** One thing that waits for a person, from `GET /v1/worklist`. */
 export type Work = {
-  kind: "return" | "bank_line" | "payout_account" | "delivery";
+  kind: "return" | "bank_line" | "payout_account" | "delivery" | "transmission";
   id: string;
   account?: string | null;
   since: string;
@@ -101,8 +101,12 @@ export type Work = {
     | "dismiss"
     | "verify"
     | "wait"
-    | "requeue";
+    | "requeue"
+    | "resolve"
+    | "resend";
   revision?: number;
+  /** A run's EBICS order id, when the bank named one. */
+  order_id?: string | null;
   /** Days it has waited, by the business clock. */
   days?: number;
   /** A bank line's payer and Verwendungszweck. */

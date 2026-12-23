@@ -542,6 +542,8 @@ pub(crate) async fn confirm(
         review: review.clone(),
     };
     let answer = run_json(&run, &rows);
+    let transmission =
+        crate::transmissions::opened(&state, &caller, &run.id, "pain.001", &run.file);
     let confirmed = confirmed(&state, &caller, &run, body.execution)?;
     let mut events = outcome::set_offs(
         &state,
@@ -563,6 +565,7 @@ pub(crate) async fn confirm(
             &command,
             |w| {
                 w.review = Some(kept);
+                w.transmission = transmission;
                 w.payout_run = Some((run, rows));
                 w.events = events;
             },
@@ -651,7 +654,9 @@ pub(crate) async fn run(
         .payouts(caller.creditor.as_str(), (Some(&run.id), None))
         .await
         .map_err(|e| db(&e))?;
-    Ok(Json(run_json(&run, &payouts)))
+    let mut out = run_json(&run, &payouts);
+    out["transmission"] = crate::transmissions::of_run(&state, &caller, &run.id).await?;
+    Ok(Json(out))
 }
 
 /// `GET /v1/payout-runs/{run}/pain.001`: the file for the bank.

@@ -18,6 +18,7 @@ mod holders;
 mod payouts;
 mod profiles;
 mod receivables;
+mod transmissions;
 
 pub use konto_service::migrate::{Migration, OpenError};
 use konto_service::outbox::{self, Outbox, Outgoing};
@@ -31,6 +32,7 @@ pub use holders::{Kept, StatementRow, Use};
 pub use payouts::{PayoutAccount, PayoutRow, RunRow};
 pub use profiles::{BindingRow, Bound, Claim, OrderRow, ProductRow, SuspensionRow};
 pub use receivables::ReceivableRow;
+pub use transmissions::{Opened, Step, Transmission};
 
 /// Every migration, in order; version `n` is `MIGRATIONS[n - 1]`. Until konto's first
 /// production deployment the schema is this one baseline, edited in place; a database of an
@@ -39,7 +41,7 @@ pub use receivables::ReceivableRow;
 /// digest (a test keeps it so), so an older database is refused by name instead of failing on
 /// a column.
 pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "kontod baseline 239168d18a3f",
+    name: "kontod baseline 67b5a027c094",
     statements: &[
         "CREATE TABLE tenants (creditor TEXT PRIMARY KEY, first_year BIGINT NOT NULL, last_year BIGINT NOT NULL)",
         "CREATE TABLE commands (creditor TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, head TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (creditor, seq))",
@@ -103,6 +105,9 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
         "CREATE TABLE debit_runs (creditor TEXT NOT NULL, id TEXT NOT NULL, on_date TEXT NOT NULL, collection TEXT NOT NULL, created TEXT NOT NULL, confirmed_by TEXT NOT NULL, count BIGINT NOT NULL, total TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (creditor, id))",
         "CREATE TABLE debits (creditor TEXT NOT NULL, id TEXT NOT NULL, run TEXT NOT NULL, account TEXT NOT NULL, mandate TEXT NOT NULL, signed TEXT NOT NULL, sequence TEXT NOT NULL, amount TEXT NOT NULL, iban TEXT NOT NULL, name TEXT NOT NULL, remittance TEXT NOT NULL, cleared TEXT NOT NULL, state TEXT NOT NULL, outcome_on TEXT, reason TEXT, fee TEXT, updated BIGINT NOT NULL, PRIMARY KEY (creditor, id))",
         // A bank file read once, by the bank's message id: the same bytes again are a replay.
+        // A run's way to the bank: open, claimed by the bank channel (sending), then sent,
+        // uncertain or refused. Written with a run confirmed while a bank channel exists.
+        "CREATE TABLE transmissions (creditor TEXT NOT NULL, run TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL, order_id TEXT, reason TEXT, actor TEXT NOT NULL, updated BIGINT NOT NULL, PRIMARY KEY (creditor, run))",
         "CREATE TABLE bank_files (creditor TEXT NOT NULL, message TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL, lines BIGINT NOT NULL, received_by TEXT NOT NULL, received BIGINT NOT NULL, PRIMARY KEY (creditor, message))",
         // One line of a statement or notification, by the bank's reference: what konto made
         // of it (`target`), or open for a clerk.
@@ -126,7 +131,7 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// The tables, for tests that need a clean database.
-pub const TABLES: [&str; 45] = [
+pub const TABLES: [&str; 46] = [
     "schema_migrations",
     "tenants",
     "commands",
@@ -164,6 +169,7 @@ pub const TABLES: [&str; 45] = [
     "payouts",
     "debit_runs",
     "debits",
+    "transmissions",
     "bank_files",
     "bank_lines",
     "imports",
@@ -242,6 +248,8 @@ pub struct Write {
     pub payout_return: Option<(String, String, Option<String>)>,
     /// A confirmed direct debit run and its debits.
     pub debit_run: Option<(DebitRunRow, Vec<DebitRow>)>,
+    /// The transmission a run is confirmed with, when a bank channel takes it to the bank.
+    pub transmission: Option<Opened>,
     /// A debit the bank rejected or returned.
     pub debit_outcome: Option<DebitOutcome>,
     /// The bank line this booking accounts for: a new line, or an open one decided.
@@ -697,6 +705,11 @@ impl Store {
         }
         payouts::keep(&mut tx, w).await?;
         bank::keep(&mut tx, w).await?;
+        if let Some(t) = &w.transmission {
+            transmissions::keep(&mut tx, &w.creditor, t, (&w.actor, w.at))
+                .await
+                .map_err(conflict)?;
+        }
         outbox::append(&mut tx, &w.events).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         drop(writer);

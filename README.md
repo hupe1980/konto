@@ -35,7 +35,8 @@ build your own service on the crates.
   confirmed; payouts go to an account a second person verified.
 - **The bank side.** SEPA direct debit (pain.008), statements (camt.053, camt.054) matched to
   accounts, returned debits and transfers and rejections (pain.002) with their reason, and
-  invoices other systems sealed collected on the same account.
+  invoices other systems sealed collected on the same account. `ebicsd` carries the files
+  over EBICS 3.0 and never sends a run twice.
 - **A sub-ledger for SAP or DATEV.** A numbered Übergabe, reconciled to the cent, and a month
   that says whether it can close.
 - **A Kundenportal and a Desk.** Customers sign in with a passkey or your own login,
@@ -73,9 +74,10 @@ konto render rechnung.json -o rechnung.pdf                   # PDF/A-3b, e-invoi
 | `crates/konto-events` | the `de.konto.*` event types, payloads, envelopes and JSON Schemas |
 | `crates/konto-service` | the service shell: migrations, problems, webhooks, inbox, outbox, delivery, probes |
 | `services/kontod` | the HTTP service: tenancy and its Cedar policy, customer and staff sign-in, the Desk's search and worklist, persistence, the event feed, suspensions, payouts, delivery, account screen, and the umbrella's profiles mapped onto konto's types |
+| `services/ebicsd` | the bank channel: confirmed runs to the bank over EBICS, statements and status reports back |
 | `crates/konto` | the `konto` command line: check, render and compare bills, check an Übergabe and its DATEV batches (`cargo install konto`) |
 | `web/` | the Kundenportal and the clerks' Arbeitsplatz (React, Tailwind), and the recompute module for the browser |
-| `Dockerfile`, `deploy/demo/` | kontod's image with the Kundenportal, and the demo |
+| `Dockerfile`, `deploy/demo/` | the images of kontod with the Kundenportal and of ebicsd, and the demo |
 | `site/` | the website and documentation in English and German (Zola) |
 
 The domain crates are pure: no clock, network, files, randomness or floats; `konto` and

@@ -96,6 +96,7 @@ its body is read, so a caller learns nothing about the rules of a route it may n
 | `adapter` | bind [sites](@/docs/collections.md#sites) to accounts and revoke them, nothing else |
 | `subscriber` | read the operator's [events](@/docs/subscribe.md), nothing else |
 | `accounting` | cut, read and report [Übergaben](@/docs/general-ledger.md) to the general ledger, fetch their DATEV batches, and read the month, nothing else |
+| `bank` | the [bank channel](@/docs/ebicsd.md): take runs from the outbox to the bank, report their transmission, deliver the bank's files, nothing else |
 
 A customer who [signs in with a passkey](@/docs/sign-in.md) gets a session instead of a
 token, with the role `customer`: the same reads, limited to the accounts of their current

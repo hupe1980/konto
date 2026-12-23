@@ -35,6 +35,9 @@ pub enum Role {
     /// The operator's general-ledger integration: cuts, reads and reports Übergaben,
     /// nothing else.
     Accounting,
+    /// The operator's bank channel (ebicsd): takes confirmed runs' files to the bank, reports
+    /// their transmission and delivers the bank's files; nothing else.
+    Bank,
     /// A signed-in customer: their own accounts only. Never configured, only signed in.
     #[serde(skip_deserializing)]
     Customer,

@@ -111,6 +111,40 @@ describe("the Arbeitsplatz", () => {
     expect(screen.getByRole("button", { name: /^Zuordnen: Eingang/ })).toBeTruthy();
   });
 
+  it("settles an uncertain run only by what the clerk checked at the bank", async () => {
+    const run: Work = {
+      kind: "transmission",
+      id: "DD20270301",
+      account: null,
+      since: "2027-03-01",
+      since_de: "01.03.2027",
+      sentence:
+        "Lastschriftlauf DD20270301: Übermittlung am 01.03.2027 ungewiss, Auftrag N0A1; erst bei der Bank prüfen, dann als übermittelt melden oder erneut senden.",
+      amount: "27.71",
+      order_id: "N0A1",
+      action: "resolve",
+    };
+    const calls = kontod({
+      ...desk,
+      "GET /v1/worklist": { items: [run] },
+      "POST /v1/bank/outbox/DD20270301/sent": {},
+    });
+    render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);
+    await screen.findByRole("heading", { level: 3, name: "Lauf nicht übermittelt" });
+    expect(
+      screen.getByRole("button", { name: "Lauf DD20270301 erneut an die Bank senden" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Lauf DD20270301: Die Bank hat den Auftrag" }),
+    );
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+        order_id: "N0A1",
+        reason: "Bei der Bank geprüft",
+      }),
+    );
+  });
+
   it("says when nothing waits", async () => {
     kontod({ ...desk, "GET /v1/worklist": { items: [] } });
     render(<Desk me={anna} onMe={() => {}} onCompany={() => {}} />);

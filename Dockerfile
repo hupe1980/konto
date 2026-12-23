@@ -1,4 +1,5 @@
 # kontod and the Kundenportal as one image: `docker build -t kontod .`
+# The bank channel, apart from kontod: `docker build --target ebicsd -t ebicsd .`
 # Base images are pinned by digest; the Rust image follows rust-toolchain.toml.
 
 FROM rust:1.100-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS source
@@ -43,6 +44,20 @@ COPY --from=seed-build /community /usr/local/bin/
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/community"]
 
+FROM source AS ebicsd-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,id=konto-ebicsd \
+    cargo build --locked --release -p ebicsd \
+ && cp target/release/ebicsd /
+
+# Holds the bank keys: mount the keyring read-only and the quarantine as a volume.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS ebicsd
+COPY --from=ebicsd-build /ebicsd /usr/local/bin/
+ENV EBICSD_QUARANTINE=/home/nonroot/quarantine
+USER nonroot:nonroot
+ENTRYPOINT ["/usr/local/bin/ebicsd"]
+
+# The default target, last.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS kontod
 COPY --from=build /kontod /usr/local/bin/
 COPY --from=portal /src/web/dist /usr/share/konto/portal

@@ -221,6 +221,7 @@ pub(crate) async fn worklist(
     items.extend(bank_lines(&state, &caller).await?);
     items.extend(payout_accounts(&state, &caller).await?);
     items.extend(deliveries(&state, &caller).await?);
+    items.extend(transmissions(&state, &caller).await?);
     // How long each has waited, by the business clock.
     let today = state.today();
     for entry in &mut items {
@@ -412,6 +413,34 @@ async fn deliveries(state: &AppState, caller: &Caller) -> Result<Vec<Value>, Pro
             ),
         );
         entry["action"] = json!("requeue");
+        items.push(entry);
+    }
+    Ok(items)
+}
+
+/// Runs whose way to the bank needs a person: uncertain, refused, or stuck in sending.
+async fn transmissions(state: &AppState, caller: &Caller) -> Result<Vec<Value>, Problem> {
+    let mut items = Vec::new();
+    for t in crate::transmissions::worklist(state, caller).await? {
+        let what = if t.kind == "pain.008" {
+            "Lastschriftlauf"
+        } else {
+            "Auszahlungslauf"
+        };
+        let mut entry = item(
+            "transmission",
+            &t.run,
+            None,
+            german_date(t.updated),
+            &format!("{what} {}: {}.", t.run, crate::transmissions::sentence(&t)),
+        );
+        entry["amount"] = json!(t.total);
+        entry["order_id"] = json!(t.order_id);
+        entry["action"] = json!(if t.state == "refused" {
+            "resend"
+        } else {
+            "resolve"
+        });
         items.push(entry);
     }
     Ok(items)

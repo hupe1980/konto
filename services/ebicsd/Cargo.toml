@@ -1,0 +1,32 @@
+[package]
+name = "ebicsd"
+description = "konto's bank channel over EBICS 3.0: takes confirmed runs' payment files to the bank and brings statements, notifications and status reports back to kontod."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+# Shipped as a container image and built from source; not a crate.
+publish = false
+
+[dependencies]
+# The EBICS client: its blocking Client over HTTPS (ureq, rustls with aws-lc-rs).
+ebics-kit = "0.2.0"
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time = { workspace = true, features = ["std"] }
+signal-hook = { version = "0.4", default-features = false }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+ebics-kit = { version = "0.2.0", features = ["testbank"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true
