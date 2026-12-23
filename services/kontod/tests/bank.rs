@@ -1343,6 +1343,160 @@ async fn two_collections_in_one_week() {
     two_collections_in_one_week_on(&sqlite(&dir)).await;
 }
 
+/// A recurring mandate's older collection comes back after the newer one was
+/// collected and booked: the return reopens the older bill only, the newer
+/// debit stays booked under the same mandate, and the same notification
+/// again changes nothing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one story from two runs to the late return of the first"
+)]
+#[tokio::test]
+async fn a_late_return_keeps_to_its_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _, clock) = service_with(&sqlite(&dir), &[]).await;
+    seal_december(&app).await;
+    let december_number = "R-2026-000001";
+
+    // The first run collects December's bill on Wednesday.
+    let review = ok(
+        &app,
+        "POST",
+        "/v1/debits/review",
+        Some(&run_body("2027-03-03")),
+    )
+    .await;
+    let first = ok(
+        &app,
+        "POST",
+        "/v1/debits",
+        Some(&with(
+            &run_body("2027-03-03"),
+            &json!({ "review": review["review"] }),
+        )),
+    )
+    .await;
+    let first_debit = first["debits"][0]["id"].as_str().unwrap().to_owned();
+    let first_amount = first["debits"][0]["amount"].as_str().unwrap().to_owned();
+
+    // January's bill is sealed afterwards; Friday's run collects it, and only it.
+    seal_january(&app).await;
+    clock.advance(time::Duration::days(2));
+    let review = ok(
+        &app,
+        "POST",
+        "/v1/debits/review",
+        Some(&run_body("2027-03-05")),
+    )
+    .await;
+    let second = ok(
+        &app,
+        "POST",
+        "/v1/debits",
+        Some(&with(
+            &run_body("2027-03-05"),
+            &json!({ "review": review["review"] }),
+        )),
+    )
+    .await;
+    let second_debit = second["debits"][0]["id"].as_str().unwrap().to_owned();
+    let second_amount = second["debits"][0]["amount"].as_str().unwrap().to_owned();
+    assert_ne!(first_debit, second_debit);
+    let mandate_before = ok(
+        &app,
+        "GET",
+        &format!("/v1/accounts/{ACCOUNT}/settings"),
+        None,
+    )
+    .await["payment"]["mandate"]
+        .clone();
+
+    // The bank books the newer collection, and the older one comes back late:
+    // one notification, booked on 2027-03-10, naming the older debit.
+    clock.advance(time::Duration::days(5));
+    let notification = camt054(
+        "NTF-0310",
+        &[
+            Entry {
+                reference: "BANK-1",
+                amount: &second_amount,
+                e2e: Some(&second_debit),
+                ..BLANK
+            },
+            Entry {
+                booked: Some("2027-03-10"),
+                ..back(&first_debit, &plus_fee(&first_amount), "AM04")
+            },
+        ],
+    );
+    let (status, read) = post_raw(&app, "/v1/bank/files", &notification).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+
+    // Only the older debit is returned, with its reason; the newer stays booked.
+    assert_eq!(
+        outcomes(&app, first["id"].as_str().unwrap()).await,
+        vec![("returned".to_owned(), json!("AM04"))],
+    );
+    assert_eq!(
+        outcomes(&app, second["id"].as_str().unwrap()).await,
+        vec![booked()],
+    );
+    let open = ok(
+        &app,
+        "GET",
+        &format!("/v1/accounts/{ACCOUNT}/overview"),
+        None,
+    )
+    .await["open"]
+        .clone();
+    assert_eq!(open["returned"]["debit"], json!(first_debit), "{open}");
+    assert_eq!(open["returned"]["on"], "2027-03-10", "{open}");
+
+    // Every open item is the older debit's return: December's items and the fee.
+    let items = ok(&app, "GET", &format!("/v1/accounts/{ACCOUNT}/items"), None).await;
+    let open_items = items["items"].as_array().unwrap();
+    let prefix = format!("debit-return/{first_debit}#");
+    assert!(
+        open_items
+            .iter()
+            .all(|i| i["key"].as_str().unwrap().starts_with(&prefix)),
+        "{items}"
+    );
+    let bills: Vec<&Value> = open_items.iter().map(|i| &i["bill"]).collect();
+    assert_eq!(bills.last(), Some(&&Value::Null), "the fee: {items}");
+    assert!(
+        bills[..bills.len() - 1]
+            .iter()
+            .all(|b| **b == json!(december_number)),
+        "{items}"
+    );
+
+    // The mandate itself is untouched by the older collection's return.
+    let settings = ok(
+        &app,
+        "GET",
+        &format!("/v1/accounts/{ACCOUNT}/settings"),
+        None,
+    )
+    .await;
+    assert_eq!(settings["payment"]["method"], "direct_debit", "{settings}");
+    assert_eq!(settings["payment"]["mandate"], mandate_before, "{settings}");
+
+    // The same notification again changes nothing.
+    let (status, _) = post_raw(&app, "/v1/bank/files", &notification).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        outcomes(&app, first["id"].as_str().unwrap()).await,
+        vec![("returned".to_owned(), json!("AM04"))],
+    );
+    assert_eq!(
+        outcomes(&app, second["id"].as_str().unwrap()).await,
+        vec![booked()],
+    );
+    let items_again = ok(&app, "GET", &format!("/v1/accounts/{ACCOUNT}/items"), None).await;
+    assert_eq!(items_again, items);
+}
+
 /// A pain.002 on `run`: `file` is its group status, `blocks` its payment information blocks.
 fn pain002(message: &str, run: &str, file: &str, blocks: &str) -> String {
     format!(
